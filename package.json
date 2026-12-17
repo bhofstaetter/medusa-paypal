@@ -59,8 +59,9 @@
   "scripts": {
     "build": "medusa plugin:build && pnpm run build:storefront",
     "build:storefront": "tsc -p storefront/tsconfig.build.json && node -e \"fs.writeFileSync('dist/storefront/package.json', JSON.stringify({ type: 'module' }))\"",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/admin/tsconfig.json && tsc --noEmit -p storefront/tsconfig.json && pnpm -r --filter \"./examples/*\" typecheck",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/admin/tsconfig.json && tsc --noEmit -p storefront/tsconfig.json && tsc --noEmit -p integration-tests/tsconfig.json && pnpm -r --filter \"./examples/*\" typecheck",
     "test": "vitest run && vitest run --root storefront",
+    "test:integration": "pnpm run build && vitest run --config integration-tests/vitest.config.mts",
     "test:mutation": "stryker run",
     "prepack": "pnpm run build",
     "lint": "oxlint",
@@ -74,6 +75,7 @@
     "@medusajs/eslint-plugin": "2.23.2",
     "@medusajs/framework": "2.23.2",
     "@medusajs/medusa": "2.23.2",
+    "@medusajs/test-utils": "2.23.2",
     "@medusajs/types": "2.23.2",
     "@medusajs/ui": "4.3.2",
     "@paypal/react-paypal-js": "^10.6.1",

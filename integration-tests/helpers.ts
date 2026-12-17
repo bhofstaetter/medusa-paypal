@@ -1,0 +1,300 @@
+import type { MedusaContainer } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import {
+  createApiKeysWorkflow,
+  createProductsWorkflow,
+  createRegionsWorkflow,
+  createSalesChannelsWorkflow,
+  createShippingOptionsWorkflow,
+  createStockLocationsWorkflow,
+  createTaxRegionsWorkflow,
+  linkSalesChannelsToApiKeyWorkflow,
+  linkSalesChannelsToStockLocationWorkflow,
+} from '@medusajs/medusa/core-flows';
+import type { medusaIntegrationTestRunner } from '@medusajs/test-utils';
+
+import { mockPayPal } from '../src/providers/paypal/_testing';
+
+export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
+export const PAYPAL_ORDER_ID = 'ORDER1';
+const COUNTRY = 'de';
+
+export type Api = Parameters<Parameters<typeof medusaIntegrationTestRunner>[0]['testSuite']>[0]['api'];
+
+export type Store = {
+  headers: { 'x-publishable-api-key': string };
+  regionId: string;
+  variantId: string;
+  shippingOptionId: string;
+};
+
+function first<T>(items: T[]): T {
+  const [item] = items;
+  if (item === undefined) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Seed returned no result');
+  }
+  return item;
+}
+
+// One product at 100 EUR, flat shipping 10 EUR, no tax: every PayPal cart is worth 110.00 EUR
+export async function seedStore(container: MedusaContainer): Promise<Store> {
+  const link = container.resolve(ContainerRegistrationKeys.LINK);
+  const fulfillment = container.resolve(Modules.FULFILLMENT);
+  const salesChannel = first(
+    (await createSalesChannelsWorkflow(container).run({ input: { salesChannelsData: [{ name: 'Test channel' }] } }))
+      .result,
+  );
+  const apiKey = first(
+    (
+      await createApiKeysWorkflow(container).run({
+        input: { api_keys: [{ title: 'Test key', type: 'publishable', created_by: '' }] },
+      })
+    ).result,
+  );
+  await linkSalesChannelsToApiKeyWorkflow(container).run({ input: { id: apiKey.id, add: [salesChannel.id] } });
+  const region = first(
+    (
+      await createRegionsWorkflow(container).run({
+        input: {
+          regions: [
+            {
+              name: 'Test region',
+              currency_code: 'eur',
+              countries: [COUNTRY],
+              payment_providers: [PAYPAL_PROVIDER_ID],
+            },
+          ],
+        },
+      })
+    ).result,
+  );
+  await createTaxRegionsWorkflow(container).run({ input: [{ country_code: COUNTRY, provider_id: 'tp_system' }] });
+  const stockLocation = first(
+    (
+      await createStockLocationsWorkflow(container).run({
+        input: { locations: [{ name: 'Warehouse', address: { city: 'Berlin', country_code: 'DE', address_1: '' } }] },
+      })
+    ).result,
+  );
+  await link.create({
+    [Modules.STOCK_LOCATION]: { stock_location_id: stockLocation.id },
+    [Modules.FULFILLMENT]: { fulfillment_provider_id: 'manual_manual' },
+  });
+  const fulfillmentSet = await fulfillment.createFulfillmentSets({
+    name: 'Delivery',
+    type: 'shipping',
+    service_zones: [{ name: 'Germany', geo_zones: [{ country_code: COUNTRY, type: 'country' }] }],
+  });
+  await link.create({
+    [Modules.STOCK_LOCATION]: { stock_location_id: stockLocation.id },
+    [Modules.FULFILLMENT]: { fulfillment_set_id: fulfillmentSet.id },
+  });
+  await linkSalesChannelsToStockLocationWorkflow(container).run({
+    input: { id: stockLocation.id, add: [salesChannel.id] },
+  });
+  const shippingProfile = await fulfillment.createShippingProfiles({ name: 'Default', type: 'default' });
+  const shippingOption = first(
+    (
+      await createShippingOptionsWorkflow(container).run({
+        input: [
+          {
+            name: 'Standard',
+            price_type: 'flat',
+            provider_id: 'manual_manual',
+            service_zone_id: first(fulfillmentSet.service_zones).id,
+            shipping_profile_id: shippingProfile.id,
+            type: { label: 'Standard', description: 'Standard', code: 'standard' },
+            prices: [{ currency_code: 'eur', amount: 10 }],
+            rules: [
+              { attribute: 'enabled_in_store', value: 'true', operator: 'eq' },
+              { attribute: 'is_return', value: 'false', operator: 'eq' },
+            ],
+          },
+        ],
+      })
+    ).result,
+  );
+  const product = first(
+    (
+      await createProductsWorkflow(container).run({
+        input: {
+          products: [
+            {
+              title: 'Shirt',
+              status: 'published',
+              shipping_profile_id: shippingProfile.id,
+              options: [{ title: 'Size', values: ['M'] }],
+              variants: [
+                {
+                  title: 'M',
+                  manage_inventory: false,
+                  options: { Size: 'M' },
+                  prices: [{ currency_code: 'eur', amount: 100 }],
+                },
+              ],
+              sales_channels: [{ id: salesChannel.id }],
+            },
+          ],
+        },
+      })
+    ).result,
+  );
+  return {
+    headers: { 'x-publishable-api-key': apiKey.token },
+    regionId: region.id,
+    variantId: first(product.variants).id,
+    shippingOptionId: shippingOption.id,
+  };
+}
+
+const ADDRESS = {
+  first_name: 'Erika',
+  last_name: 'Muster',
+  address_1: 'Musterstrasse 1',
+  city: 'Berlin',
+  postal_code: '10115',
+  country_code: COUNTRY,
+};
+
+export async function createCart(api: Api, store: Store, headers: Record<string, string> = {}): Promise<string> {
+  const { data } = await api.post(
+    '/store/carts',
+    {
+      region_id: store.regionId,
+      email: 'erika@example.com',
+      shipping_address: ADDRESS,
+      billing_address: ADDRESS,
+      items: [{ variant_id: store.variantId, quantity: 1 }],
+    },
+    { headers: { ...store.headers, ...headers } },
+  );
+  await api.post(
+    `/store/carts/${data.cart.id}/shipping-methods`,
+    { option_id: store.shippingOptionId },
+    { headers: store.headers },
+  );
+  return data.cart.id;
+}
+
+export async function startPayPalSession(api: Api, store: Store, cartId: string) {
+  const { data: collection } = await api.post(
+    '/store/payment-collections',
+    { cart_id: cartId },
+    { headers: store.headers },
+  );
+  const { data } = await api.post(
+    `/store/payment-collections/${collection.payment_collection.id}/payment-sessions`,
+    { provider_id: PAYPAL_PROVIDER_ID },
+    { headers: store.headers },
+  );
+  return first<{ id: string; data: Record<string, unknown> }>(data.payment_collection.payment_sessions);
+}
+
+export function completeCart(api: Api, store: Store, cartId: string) {
+  return api.post(`/store/carts/${cartId}/complete`, {}, { headers: store.headers, validateStatus: () => true });
+}
+
+export async function sessionsOfCart(container: MedusaContainer, cartId: string) {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: 'cart',
+    fields: [
+      'completed_at',
+      'payment_collection.status',
+      'payment_collection.payment_sessions.status',
+      'payment_collection.payment_sessions.data',
+      'payment_collection.payment_sessions.payment.captured_at',
+      'payment_collection.payment_sessions.payment.refunds.id',
+      'order.id',
+    ],
+    filters: { id: cartId },
+  });
+  return first(data);
+}
+
+export async function eventually<T>(read: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- polling until Medusa's delayed event has been processed
+    const value = await read();
+    if (value !== undefined) {
+      return value;
+    }
+    if (Date.now() > until) {
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'Condition not met in time');
+    }
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+type Routes = Parameters<typeof mockPayPal>[0];
+type Unit = { custom_id: string; amount: { currency_code: string; value: string } };
+
+// PayPal as seen by one checkout: the order is created from Medusa's request, the test moves its state
+export function fakePayPal() {
+  const state: { status: string; payments?: object; unit?: Unit } = { status: 'CREATED' };
+  const orderBody = () => ({
+    id: PAYPAL_ORDER_ID,
+    status: state.status,
+    purchase_units: [{ ...state.unit, ...(state.payments && { payments: state.payments }) }],
+  });
+  const routes: Routes = {
+    'POST /v2/checkout/orders': (call) => {
+      const [unit] = JSON.parse(call.body ?? '{}').purchase_units;
+      state.unit = {
+        custom_id: unit.custom_id,
+        amount: { currency_code: unit.amount.currency_code, value: unit.amount.value },
+      };
+      return { status: 201, body: orderBody() };
+    },
+    [`GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`]: () => ({ body: orderBody() }),
+    'POST /v1/notifications/verify-webhook-signature': { body: { verification_status: 'SUCCESS' } },
+  };
+  const calls = mockPayPal(routes);
+  const amount = () => state.unit?.amount;
+  // PayPal moves the order to COMPLETED on capture, also when the capture itself stays PENDING
+  const captureWith = (captureStatus: string) => () => {
+    state.status = 'COMPLETED';
+    state.payments = { captures: [{ id: 'CAP1', status: captureStatus, amount: amount() }] };
+    return { status: 201, body: orderBody() };
+  };
+  return { state, routes, calls, orderBody, captureWith, amount };
+}
+
+export const SIGNED_HEADERS = {
+  'paypal-auth-algo': 'SHA256withRSA',
+  'paypal-cert-url': 'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1',
+  'paypal-transmission-id': 'transmission-1',
+  'paypal-transmission-sig': 'signature',
+  'paypal-transmission-time': '2026-12-17T10:00:00Z',
+};
+
+function authIdentityIdOf(token: string): string {
+  const [, payload = ''] = token.split('.');
+  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).auth_identity_id;
+}
+
+export async function loginAsAdmin(api: Api, container: MedusaContainer) {
+  const credentials = { email: 'admin@example.com', password: 'admin-password' };
+  const registration = await api.post('/auth/user/emailpass/register', credentials);
+  const user = await container.resolve(Modules.USER).createUsers({ email: credentials.email });
+  await container
+    .resolve(Modules.AUTH)
+    .updateAuthIdentities({ id: authIdentityIdOf(registration.data.token), app_metadata: { user_id: user.id } });
+  const login = await api.post('/auth/user/emailpass', credentials);
+  return { authorization: `Bearer ${login.data.token}` };
+}
+
+export async function paymentOfCart(container: MedusaContainer, cartId: string) {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: 'cart',
+    fields: [
+      'payment_collection.payments.id',
+      'payment_collection.payments.data',
+      'payment_collection.payments.captured_at',
+      'payment_collection.payments.refunds.amount',
+    ],
+    filters: { id: cartId },
+  });
+  return first(data).payment_collection.payments[0];
+}

@@ -19,5 +19,14 @@
     "swc": true
   },
   "include": ["**/*"],
-  "exclude": ["node_modules", ".medusa", "dist", ".stryker-tmp", "src/admin", "storefront", "examples"]
+  "exclude": [
+    "node_modules",
+    ".medusa",
+    "dist",
+    ".stryker-tmp",
+    "src/admin",
+    "storefront",
+    "examples",
+    "integration-tests"
+  ]
 }
