@@ -126,6 +126,16 @@ To work on the plugin itself, use the Node version from `.node-version` (CI also
 from `packageManager`, then run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database
 or Docker is needed.
 
+`pnpm run test:integration` builds the plugin and runs a few checkout flows (`integration-tests/`) against a real Medusa
+app, the example backend, with only PayPal's HTTP API stubbed. It needs a Postgres server; the runner creates and drops
+its own databases. Connection settings come from `DB_HOST`, `DB_PORT`, `DB_USERNAME` and `DB_PASSWORD` (defaults
+`localhost`, `5432`, `postgres`, no password), for example:
+
+```bash
+docker run -d --name medusa-paypal-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5432:5432 postgres:17
+DB_PASSWORD=postgres pnpm run test:integration
+```
+
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
 release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
 `refactor:` release nothing. Every push or merge to `main` runs the release workflow, which publishes the next version
