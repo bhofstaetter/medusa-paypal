@@ -28,39 +28,39 @@ export type AbandonableCollection = {
 
 const CAPTURED_AUTHORIZATIONS = new Set(['CAPTURED', 'PARTIALLY_CAPTURED']);
 const LIVE_AUTHORIZATIONS = new Set(['CREATED', 'PENDING']);
-const NOTHING_CHANGED = 'Es wurde nichts geändert.';
+const NOTHING_CHANGED = 'Nothing was changed.';
 
 export function stuckPaymentOf(collection: AbandonableCollection, orderCanceled: boolean) {
   if (!isPaymentLinkCollection(collection.metadata)) {
-    throw paymentLinkRefusal(`Das ist keine Zahlungslink-Zahlung. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`This is not a payment-link payment. ${NOTHING_CHANGED}`);
   }
   if (collection.cart) {
     throw paymentLinkRefusal(
-      `Diese Zahlung gehört auch zur Kasse eines Warenkorbs, nicht allein zu einem Zahlungslink. ${NOTHING_CHANGED}`,
+      `This payment also belongs to the checkout of a cart, not only to a payment link. ${NOTHING_CHANGED}`,
     );
   }
   if (orderCanceled) {
-    throw paymentLinkRefusal(`Die Bestellung ist storniert. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`The order is canceled. ${NOTHING_CHANGED}`);
   }
   if (collection.status !== 'authorized') {
     throw paymentLinkRefusal(
-      `Die Zahlung des Links hängt nicht: Sie ist nicht als autorisiert vermerkt. ${NOTHING_CHANGED}`,
+      `The payment of the link is not stuck: it is not recorded as authorized. ${NOTHING_CHANGED}`,
     );
   }
   const payments = collection.payments ?? [];
   const [payment] = payments;
   if (payments.length !== 1 || !payment) {
-    throw paymentLinkRefusal(`Der Link hat nicht genau eine Zahlung. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`The link does not have exactly one payment. ${NOTHING_CHANGED}`);
   }
   if (payment.captured_at) {
-    throw paymentLinkRefusal(`Die Zahlung wurde bereits eingezogen. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`The payment has already been captured. ${NOTHING_CHANGED}`);
   }
   const paypalOrderId = payment.data?.['paypal_order_id'];
   if (payment.provider_id !== PAYPAL_PROVIDER_ID) {
-    throw paymentLinkRefusal(`Die Zahlung ist nicht von PayPal. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`The payment is not from PayPal. ${NOTHING_CHANGED}`);
   }
   if (typeof paypalOrderId !== 'string' || paypalOrderId === '') {
-    throw paymentLinkRefusal(`Zur Zahlung ist keine PayPal-Order gespeichert. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`No PayPal order is stored for the payment. ${NOTHING_CHANGED}`);
   }
   return { payment_id: payment.id, paypal_order_id: paypalOrderId, canceled: Boolean(payment.canceled_at) };
 }
@@ -74,24 +74,24 @@ function refusalOfAuthorization(authorization: Authorization, now: Date): string
     return undefined;
   }
   if (authorization.status === 'CREATED' && Date.parse(authorization.expiration_time ?? '') <= now.getTime()) {
-    return 'Die Autorisierung ist abgelaufen, gilt aber wegen möglicher Uhrenabweichung erst eine Stunde nach Ablauf als tot; in einer Stunde erneut versuchen.';
+    return 'The authorization has expired, but because of possible clock skew it counts as dead only one hour after expiry; try again in an hour.';
   }
   if (CAPTURED_AUTHORIZATIONS.has(authorization.status)) {
-    return 'Die Autorisierung wurde bei PayPal bereits (teilweise) eingezogen.';
+    return 'The authorization has already been (partially) captured at PayPal.';
   }
   return LIVE_AUTHORIZATIONS.has(authorization.status)
-    ? `Die Autorisierung ist bei PayPal noch gültig (Status ${authorization.status}); sie kann noch eingezogen werden. Bitte den Einzug auslösen.`
-    : `Der Status der Autorisierung bei PayPal (${authorization.status}) ist unklar.`;
+    ? `The authorization is still valid at PayPal (status ${authorization.status}) and can still be captured. Please trigger the capture.`
+    : `The status of the authorization at PayPal (${authorization.status}) is unclear.`;
 }
 
 export function lostAuthorizationRefusalOf(order: PayPalOrder, now: Date): string | undefined {
   const payments = order.purchase_units?.[0]?.payments;
   if (payments?.captures?.length) {
-    return 'PayPal hat zu dieser Zahlung Geld eingezogen oder einen Einzug begonnen (auch ein ausstehender oder abgelehnter zählt); es wird nichts storniert, bevor das geklärt ist.';
+    return 'PayPal has captured money for this payment or started a capture (a pending or declined one counts too); nothing is canceled until that is resolved.';
   }
   const authorizations = payments?.authorizations ?? [];
   if (authorizations.length === 0) {
-    return 'PayPal listet keine Autorisierung zu dieser Zahlung; der Zustand ist nicht eindeutig.';
+    return 'PayPal lists no authorization for this payment; the state is ambiguous.';
   }
   return authorizations.map((authorization) => refusalOfAuthorization(authorization, now)).find(Boolean);
 }

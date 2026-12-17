@@ -12,7 +12,7 @@ import { isPaymentLinkCollection } from './token';
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 
 const PAYPAL_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
-const NOTHING_CHANGED = 'Es wurde nichts geändert.';
+const NOTHING_CHANGED = 'Nothing was changed.';
 
 const COLLECTION_FIELDS = [
   'id',
@@ -38,9 +38,7 @@ async function freshPayPalOrderOf(paypalOrderId: string): Promise<PayPalOrder> {
     PAYPAL_ENVIRONMENT: environment,
   } = process.env;
   if (!clientId || !clientSecret) {
-    throw paymentLinkRefusal(
-      `PayPal ist nicht eingerichtet, die Zahlung kann nicht geprüft werden. ${NOTHING_CHANGED}`,
-    );
+    throw paymentLinkRefusal(`PayPal is not set up, the payment cannot be checked. ${NOTHING_CHANGED}`);
   }
   const client = (paypalClient ??= new PayPalClient(
     clientId,
@@ -58,8 +56,8 @@ async function freshPayPalOrderOf(paypalOrderId: string): Promise<PayPalOrder> {
     const unknown = error instanceof PayPalApiError && error.httpStatus === 404;
     throw paymentLinkRefusal(
       unknown
-        ? `PayPal kennt die Order der Zahlung nicht mehr. ${NOTHING_CHANGED}`
-        : `PayPal hat die Prüfung nicht beantwortet. Bitte später erneut versuchen. ${NOTHING_CHANGED}`,
+        ? `PayPal no longer knows the order of the payment. ${NOTHING_CHANGED}`
+        : `PayPal did not answer the check. Please try again later. ${NOTHING_CHANGED}`,
     );
   }
 }
@@ -69,7 +67,7 @@ export async function pendingAmountOf(query: Query, orderId: string): Promise<nu
   const { data } = await query.graph({ entity: 'order', fields: ['id', 'total', 'summary'], filters: { id: orderId } });
   const pending = data[0]?.summary?.pending_difference;
   if (pending === undefined || pending === null) {
-    throw paymentLinkRefusal(`Der offene Betrag der Bestellung ist nicht lesbar. ${NOTHING_CHANGED}`);
+    throw paymentLinkRefusal(`The open amount of the order cannot be read. ${NOTHING_CHANGED}`);
   }
   return pending;
 }

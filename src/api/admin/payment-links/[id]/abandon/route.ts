@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
 import { abandonPaymentLinkPaymentWorkflow, answerPaymentLinkConflict } from '../../../../../workflows/payment-links';
 
-const BUSY_MESSAGE = 'Die Zahlung wird gerade von einem anderen Aufruf bearbeitet. Bitte gleich erneut versuchen.';
+const BUSY_MESSAGE = 'The payment is being processed by another request. Please try again shortly.';
 
 export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const payment_collection_id = req.params['id'] ?? '';

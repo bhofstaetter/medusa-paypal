@@ -29,33 +29,33 @@ describe('lostAuthorizationRefusalOf', () => {
   });
 
   it.each([
-    ['a live authorization', { authorizations: [authorization('CREATED')] }, 'noch gültig'],
-    ['a pending authorization', { authorizations: [authorization('PENDING')] }, 'noch gültig'],
-    ['a captured authorization', { authorizations: [authorization('CAPTURED')] }, 'eingezogen'],
-    ['an unknown status', { authorizations: [authorization('SOMETHING_NEW')] }, 'unklar'],
-    ['an expiration time that cannot be read', { authorizations: [authorization('CREATED', 'soon')] }, 'noch gültig'],
-    ['no authorization', {}, 'keine Autorisierung'],
+    ['a live authorization', { authorizations: [authorization('CREATED')] }, 'still valid'],
+    ['a pending authorization', { authorizations: [authorization('PENDING')] }, 'still valid'],
+    ['a captured authorization', { authorizations: [authorization('CAPTURED')] }, 'already been (partially) captured'],
+    ['an unknown status', { authorizations: [authorization('SOMETHING_NEW')] }, 'is unclear'],
+    ['an expiration time that cannot be read', { authorizations: [authorization('CREATED', 'soon')] }, 'still valid'],
+    ['no authorization', {}, 'lists no authorization'],
     [
       'a dead and a live authorization',
       { authorizations: [authorization('VOIDED'), authorization('CREATED')] },
-      'noch gültig',
+      'still valid',
     ],
     [
       'a pending capture',
       { authorizations: [authorization('VOIDED')], captures: [{ id: 'CAP1', status: 'PENDING' }] },
-      'eingezogen',
+      'has captured money',
     ],
     [
       'a completed capture',
       { authorizations: [authorization('VOIDED')], captures: [{ id: 'CAP1', status: 'COMPLETED' }] },
-      'eingezogen',
+      'has captured money',
     ],
     [
       'a declined capture',
       { authorizations: [authorization('VOIDED')], captures: [{ id: 'CAP1', status: 'DECLINED' }] },
-      'eingezogen',
+      'has captured money',
     ],
-  ])('refuses %s with a German reason', (_name, payments, reason) => {
+  ])('refuses %s with an English reason', (_name, payments, reason) => {
     expect(lostAuthorizationRefusalOf(orderWith(payments), NOW)).toContain(reason);
   });
 
@@ -65,8 +65,8 @@ describe('lostAuthorizationRefusalOf', () => {
       NOW,
     );
 
-    expect(refusal).toContain('in einer Stunde erneut');
-    expect(refusal).not.toContain('Einzug auslösen');
+    expect(refusal).toContain('try again in an hour');
+    expect(refusal).not.toContain('trigger the capture');
   });
 
   it('lets an authorization pass 60 minutes after its expiration time', () => {
@@ -82,7 +82,7 @@ describe('lostAuthorizationRefusalOf', () => {
   });
 
   it('refuses an order without purchase units', () => {
-    expect(lostAuthorizationRefusalOf({ id: 'ORDER1', status: 'CREATED' }, NOW)).toContain('keine Autorisierung');
+    expect(lostAuthorizationRefusalOf({ id: 'ORDER1', status: 'CREATED' }, NOW)).toContain('lists no authorization');
   });
 });
 
@@ -125,25 +125,21 @@ describe('stuckPaymentOf', () => {
   });
 
   it.each([
-    ['a collection without link token', { metadata: {} }, 'keine Zahlungslink-Zahlung'],
-    ['a collection that also belongs to a cart', { cart: { id: 'cart_1' } }, 'Kasse'],
-    ['a collection that is not authorized', { status: 'completed' }, 'hängt nicht'],
-    ['an open collection', { status: 'not_paid' }, 'hängt nicht'],
-    ['a collection without payment', { payments: [] }, 'genau eine Zahlung'],
-    ['a collection with two payments', { payments: [payment({}), payment({ id: 'pay_2' })] }, 'genau eine Zahlung'],
-    ['a captured payment', { payments: [payment({ captured_at: '2026-12-14T11:00:00Z' })] }, 'eingezogen'],
-    [
-      'a payment of another provider',
-      { payments: [payment({ provider_id: 'pp_system_default' })] },
-      'nicht von PayPal',
-    ],
-    ['a payment without PayPal order', { payments: [payment({ data: {} })] }, 'PayPal-Order'],
+    ['a collection without link token', { metadata: {} }, 'not a payment-link payment'],
+    ['a collection that also belongs to a cart', { cart: { id: 'cart_1' } }, 'checkout of a cart'],
+    ['a collection that is not authorized', { status: 'completed' }, 'not stuck'],
+    ['an open collection', { status: 'not_paid' }, 'not stuck'],
+    ['a collection without payment', { payments: [] }, 'exactly one payment'],
+    ['a collection with two payments', { payments: [payment({}), payment({ id: 'pay_2' })] }, 'exactly one payment'],
+    ['a captured payment', { payments: [payment({ captured_at: '2026-12-14T11:00:00Z' })] }, 'already been captured'],
+    ['a payment of another provider', { payments: [payment({ provider_id: 'pp_system_default' })] }, 'not from PayPal'],
+    ['a payment without PayPal order', { payments: [payment({ data: {} })] }, 'No PayPal order'],
   ])('refuses %s', (_name, overrides, reason) => {
     expect(() => stuckPaymentOf(hangingCollection(overrides), false)).toThrow(reason);
   });
 
   it('refuses a canceled order', () => {
-    expect(() => stuckPaymentOf(hangingCollection(), true)).toThrow('storniert');
+    expect(() => stuckPaymentOf(hangingCollection(), true)).toThrow('order is canceled');
   });
 });
 
@@ -163,7 +159,7 @@ describe('pendingAmountOf', () => {
   ])('refuses with a conflict for %s instead of counting 0', async (_name, summary) => {
     await expect(pendingAmountOf(queryAnswering(summary), 'order_1')).rejects.toMatchObject({
       type: 'conflict',
-      message: expect.stringContaining('offene Betrag'),
+      message: expect.stringContaining('open amount'),
     });
   });
 });
@@ -192,7 +188,7 @@ describe('abandonTargetOf without PayPal credentials', () => {
 
     await expect(abandonTargetOf(queryOfLink(hangingCollection()), 'paycol_1')).rejects.toMatchObject({
       type: 'conflict',
-      message: 'PayPal ist nicht eingerichtet, die Zahlung kann nicht geprüft werden. Es wurde nichts geändert.',
+      message: 'PayPal is not set up, the payment cannot be checked. Nothing was changed.',
     });
     expect(fetchStub).not.toHaveBeenCalled();
   });

@@ -239,8 +239,7 @@ translate the namespaces `bhofstaetter-medusa-paypal.OrderPaymentLink` and `bhof
 peer dependency `react-i18next` (`^18.0.1`).
 
 Not translated: when the backend refuses to abandon a payment-link payment, the widget shows the backend's reason. These
-reasons are German, except `Payment link not found`, whatever the admin language. Error messages of the provider, for
-example on capture, are English.
+reasons are English, whatever the admin language. Error messages of the provider, for example on capture, are English.
 
 ## Order confirmation
 

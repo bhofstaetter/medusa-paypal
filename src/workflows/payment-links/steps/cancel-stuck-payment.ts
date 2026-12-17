@@ -12,9 +12,7 @@ export const cancelStuckPaymentLinkPaymentStep = createStep(
       try {
         await container.resolve<IPaymentModuleService>(Modules.PAYMENT).cancelPayment(input.payment_id);
       } catch (error) {
-        throw paymentLinkRefusal(
-          `Die Zahlung konnte nicht storniert werden (${errorMessageOf(error)}). Es wurde nichts geändert.`,
-        );
+        throw paymentLinkRefusal(`The payment could not be canceled (${errorMessageOf(error)}). Nothing was changed.`);
       }
     }
     return new StepResponse(undefined);
