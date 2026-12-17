@@ -118,7 +118,10 @@
             },
             "seller_protection": {
               "status": "ELIGIBLE",
-              "dispute_categories": ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"]
+              "dispute_categories": [
+                "ITEM_NOT_RECEIVED",
+                "UNAUTHORIZED_TRANSACTION"
+              ]
             },
             "update_time": "2019-02-14T22:20:01Z",
             "create_time": "2019-02-14T22:18:14Z",
@@ -205,7 +208,10 @@
             },
             "seller_protection": {
               "status": "ELIGIBLE",
-              "dispute_categories": ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"]
+              "dispute_categories": [
+                "ITEM_NOT_RECEIVED",
+                "UNAUTHORIZED_TRANSACTION"
+              ]
             },
             "create_time": "2022-12-13T19:13:00Z",
             "custom_id": "CUSTOMID-1001",
@@ -229,7 +235,7 @@
                     "value": "0.50"
                   },
                   "payee": {
-                    "merchant_id": "MERCHANT1"
+                    "merchant_id": "MERCHANTAZZZZ"
                   }
                 }
               ],
@@ -571,7 +577,7 @@
               {
                 "seller_transaction_id": "ID6",
                 "seller": {
-                  "merchant_id": "MERCHANT2",
+                  "merchant_id": "MERCHANTBZZZZ",
                   "name": "John Doe"
                 },
                 "items": [],
@@ -656,7 +662,7 @@
               {
                 "seller_transaction_id": "ID6",
                 "seller": {
-                  "merchant_id": "MERCHANT2",
+                  "merchant_id": "MERCHANTBZZZZ",
                   "name": "John Doe"
                 },
                 "items": [],

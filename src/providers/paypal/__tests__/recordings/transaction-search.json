@@ -195,19 +195,19 @@
           "total_pages": 1,
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page=2&page_size=500&start_date=2026-01-01T00%3A00%3A00Z",
               "rel": "last",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page=2&page_size=500&start_date=2026-01-01T00%3A00%3A00Z",
               "rel": "next",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=1",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page=1&page_size=500&start_date=2026-01-01T00%3A00%3A00Z",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
@@ -240,7 +240,7 @@
           "total_pages": 0,
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&start_date=2026-01-07T23%3A59%3A00Z&page_size=500&page=1",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page=1&page_size=500&start_date=2026-01-07T23%3A59%3A00Z",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"

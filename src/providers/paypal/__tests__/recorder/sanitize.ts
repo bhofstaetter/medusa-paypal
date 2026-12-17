@@ -230,6 +230,15 @@ export class Sanitizer {
         Object.entries(value).map(([childKey, child]) => [childKey, this.value(child, childKey)]),
       );
     }
+    if (key === 'expires_in' && typeof value === 'number') {
+      // The rest of a cached token's lifetime, different on every run; PayPal issues tokens for 9 hours
+      return 32_400;
+    }
+    if (key === 'href' && typeof value === 'string' && value.includes('?')) {
+      // PayPal lists the query parameters of links in a different order on every answer
+      const [base, query] = value.split('?');
+      return this.text(`${base}?${new URLSearchParams([...new URLSearchParams(query)].toSorted(([a], [b]) => a.localeCompare(b)))}`);
+    }
     if (typeof value !== 'string') {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed JSON holds only JSON values
       return value as Json;
