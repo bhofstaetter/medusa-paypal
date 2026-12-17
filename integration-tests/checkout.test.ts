@@ -1,6 +1,9 @@
+import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
+import { MedusaError } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it } from 'vitest';
 
+import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import {
   PAYPAL_ORDER_ID,
   SIGNED_HEADERS,
@@ -15,6 +18,15 @@ import {
   startPayPalSession,
 } from './helpers';
 import type { Store } from './helpers';
+
+const REFUSED_EMAIL = 'refused@example.com';
+
+// Registered the way a shop does it, next to the plugin's own validate hook
+addCompleteCartValidation(({ cart }) => {
+  if (cart.email === REFUSED_EMAIL) {
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'The shop refuses this cart');
+  }
+});
 
 // PAYPAL_AUTO_CAPTURE unset: the example backend creates PayPal orders with intent CAPTURE
 medusaIntegrationTestRunner({
@@ -50,6 +62,21 @@ medusaIntegrationTestRunner({
         capture_id: null,
         paypal_checkout: session.data['paypal_checkout'],
       });
+
+      // payPalClientOf in the request scope (middleware) and in the job container, credentials from provider options
+      const orderReads = () => paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}`);
+      const readsBefore = orderReads().length;
+      const change = await api.post(
+        `/store/carts/${cartId}/line-items`,
+        { variant_id: store.variantId, quantity: 1 },
+        { headers: store.headers, validateStatus: () => true },
+      );
+      expect([change.status, change.data.message]).toEqual([
+        400,
+        'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again',
+      ]);
+      await reconcilePayPalPaymentsJob(getContainer());
+      expect(orderReads().length).toBe(readsBefore + 2);
 
       paypal.state.payments = { captures: [{ id: 'CAP1', status: 'COMPLETED', amount: paypal.amount() }] };
       const event = {
@@ -124,6 +151,22 @@ medusaIntegrationTestRunner({
       const after = await paymentOfCart(getContainer(), cartId);
       expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([30]);
       expect(after.data?.['paypal_refund_ids']).toEqual(['REF1']);
+    });
+
+    it('runs a shop validation added with addCompleteCartValidation before PayPal is charged', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      await api.post(`/store/carts/${cartId}`, { email: REFUSED_EMAIL }, { headers: store.headers });
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+
+      const refused = await completeCart(api, store, cartId);
+
+      expect([refused.status, refused.data.message]).toEqual([400, 'The shop refuses this cart']);
+      expect(paypal.calls.map((call) => `${call.method} ${call.path}`)).not.toContain(
+        `POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`,
+      );
     });
   },
 });

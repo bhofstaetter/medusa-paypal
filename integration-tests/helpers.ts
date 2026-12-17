@@ -298,3 +298,15 @@ export async function paymentOfCart(container: MedusaContainer, cartId: string) 
   });
   return first(data).payment_collection.payments[0];
 }
+
+export async function loginAsCustomer(api: Api, store: Store) {
+  const credentials = { email: 'erika@example.com', password: 'customer-password' };
+  const registration = await api.post('/auth/customer/emailpass/register', credentials);
+  await api.post(
+    '/store/customers',
+    { email: credentials.email },
+    { headers: { ...store.headers, authorization: `Bearer ${registration.data.token}` } },
+  );
+  const login = await api.post('/auth/customer/emailpass', credentials);
+  return { authorization: `Bearer ${login.data.token}` };
+}
