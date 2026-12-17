@@ -131,7 +131,7 @@ jobs:
           name: package
           path: package
       # Trusted publishing (OIDC) authenticates and adds provenance; npm >= 11.5.1 ships with Node 26
-      - run: npm publish package/*.tgz --ignore-scripts
+      - run: npm publish ./package/*.tgz --ignore-scripts
 
   # No checkout and no install: only the notes from build and the gh CLI of the runner
   github-release:
