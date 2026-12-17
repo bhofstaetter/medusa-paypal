@@ -50,8 +50,8 @@ PAYMENT.AUTHORIZATION.VOIDED
 
 The first three events of a session that the database does not hold count as events of a deleted session: the plugin
 raises `money-for-deleted-session` or `approval-for-deleted-session` ([alerts](alerts.md)) and does not pass them to
-Medusa. So the webhooks of one app should reach only the backend of one database; a second shop or a staging backend
-needs its own app.
+Medusa. So use one PayPal app per shop: its webhooks must reach only that shop's backend. A second shop, or a second
+backend with its own database such as staging, needs its own app.
 
 Other `CUSTOMER.DISPUTE.*` events are optional too. Pick them from the list in the PayPal dashboard.
 
