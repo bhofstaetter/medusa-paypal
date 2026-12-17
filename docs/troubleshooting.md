@@ -224,6 +224,7 @@ This applies to an outage, restart or crash of the backend.
 | --------------------------------- | ------------------------------------------------------------------------------- |
 | Checkout                          | No payment session; the component shows an error with a retry button            |
 | Cart with a paid payment session  | Changes fail with 500; the cart stays unchanged                                 |
+| Cart whose charge got no answer   | The same, while `data.payment_requested_at` is set                              |
 | Capture, refund in the admin      | Error `PayPal <action> failed: …`, possibly with a PayPal debug ID              |
 | Cancel in manual-capture mode     | Order canceled, alert `void-failed`                                             |
 | Abandoning a payment-link payment | 409, PayPal did not answer the check; try again later                           |

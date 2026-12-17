@@ -83,8 +83,11 @@ async function rejectionOf(cartId: string, approvedPayPalOrderId: string) {
   );
   if (session && session.data['paypal_order_id'] !== approvedPayPalOrderId) return 'sessionReplaced';
   const paidInMedusa = session?.status === 'authorized' || session?.status === 'captured';
+  // payment_requested_at: the backend asked PayPal for the money and has not recorded the answer
   const paypalHoldsMoney =
-    session?.status === 'pending' && !PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data['status']));
+    session?.status === 'pending' &&
+    (!PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data['status'])) ||
+      typeof session.data['payment_requested_at'] === 'string');
   return paidInMedusa || paypalHoldsMoney ? 'paymentPending' : 'paymentFailed';
 }
 

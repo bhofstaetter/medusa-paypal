@@ -107,6 +107,8 @@ Responses of `POST /store/carts/:id/complete`:
   - `status` is `authorized` or `captured`, or `status` is `pending` and `data.status` is none of `CREATED`, `SAVED`,
     `APPROVED`, `PAYER_ACTION_REQUIRED`: PayPal holds money or is still reviewing it (`PENDING`). Show the
     `onCompletionUnconfirmed` text: do not pay again.
+  - `status` is `pending` and `data.payment_requested_at` is set (not `null`): the backend asked PayPal for the money
+    and PayPal's answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well.
   - Otherwise PayPal declined and nothing was charged. Show a notice and call `restart()`.
 - **Outcome unclear.** After throwing, the component calls `onCompletionUnconfirmed`.
 
@@ -131,8 +133,13 @@ While the cart is not completed and PayPal holds money for it, the backend refus
 - `POST /store/carts/:id/shipping-methods`, `POST /store/carts/:id/taxes`, `POST /store/carts/:id/customer`
 - `POST /store/payment-collections/:id/payment-sessions`
 
-The backend asks PayPal live, but only if the stored PayPal status of the session is past payment. If PayPal does not
-answer within 5 s, the route fails with 500.
+The backend asks PayPal live, but only if the stored PayPal status of the session is past payment, or if the backend
+asked PayPal for the money and has no answer recorded. Before the provider authorizes or captures, it sets
+`data.payment_requested_at` on the session. If PayPal's answer is lost (completion fails with 500, the session stays
+`pending` with `data.status` `APPROVED` or `CREATED`), the next change asks PayPal. If PayPal holds no money, the change
+goes through and the backend sets `payment_requested_at` to `null`, so later changes ask PayPal nothing again. Changes
+before the buyer has approved cost no PayPal call. If PayPal does not answer within 5 s, the route fails with 500 and
+nothing is changed.
 
 ### What the backend checks
 
