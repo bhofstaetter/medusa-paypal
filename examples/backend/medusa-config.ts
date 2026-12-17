@@ -3,9 +3,34 @@ import { defineConfig, loadEnv } from '@medusajs/framework/utils';
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd());
 
+// Several backend processes share locks, events and workflows only through Redis: docs/setup.md#redis
+const redisUrl = process.env.REDIS_URL;
+
 module.exports = defineConfig({
   plugins: [{ resolve: '@bhofstaetter/medusa-paypal', options: {} }],
   modules: [
+    ...(redisUrl
+      ? [
+          {
+            resolve: '@medusajs/medusa/event-bus-redis',
+            options: { redisUrl, jobOptions: { backoff: { type: 'fixed', delay: 60_000 } } },
+          },
+          { resolve: '@medusajs/medusa/workflow-engine-redis', options: { redis: { redisUrl } } },
+          {
+            resolve: '@medusajs/medusa/locking',
+            options: {
+              providers: [
+                {
+                  resolve: '@medusajs/medusa/locking-redis',
+                  id: 'locking-redis',
+                  is_default: true,
+                  options: { redisUrl },
+                },
+              ],
+            },
+          },
+        ]
+      : []),
     ...(process.env.PAYPAL_CLIENT_ID
       ? [
           {

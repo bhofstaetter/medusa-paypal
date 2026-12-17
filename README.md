@@ -136,6 +136,9 @@ docker run -d --name medusa-paypal-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1
 DB_PASSWORD=postgres pnpm run test:integration
 ```
 
+With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine and locking, as several backend
+processes would; the suite passes either way.
+
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
 release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
 `refactor:` release nothing. Every push or merge to `main` runs the release workflow, which publishes the next version

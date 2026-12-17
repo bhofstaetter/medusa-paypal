@@ -47,8 +47,26 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
   return calls;
 }
 
-export function createService(options: { auto_capture?: boolean; failingEventBus?: boolean } = {}) {
-  const { failingEventBus, ...providerOptions } = options;
+type ServiceOptions = {
+  auto_capture?: boolean;
+  failingEventBus?: boolean;
+  // Sessions Medusa's database does not hold, e.g. deleted by another backend process
+  missingSessions?: string[];
+  failingSessionLookup?: boolean;
+};
+
+export function createService(options: ServiceOptions = {}) {
+  const { failingEventBus, missingSessions = [], failingSessionLookup, ...providerOptions } = options;
+  const sessionLookups: unknown[] = [];
+  const paymentSessionService = {
+    list: async (filters: { id: string }, config: unknown) => {
+      sessionLookups.push([filters, config]);
+      if (failingSessionLookup) {
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down');
+      }
+      return missingSessions.includes(filters.id) ? [] : [{ id: filters.id }];
+    },
+  };
   const logged: string[] = [];
   const emitted: { name: string; data: unknown }[] = [];
   const log = (message: string) => {
@@ -66,10 +84,10 @@ export function createService(options: { auto_capture?: boolean; failingEventBus
   };
   const service = new PayPalProviderService(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only emit of the event bus
-    { logger, event_bus: eventBus as unknown as IEventBusModuleService },
+    { logger, event_bus: eventBus as unknown as IEventBusModuleService, paymentSessionService },
     { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', ...providerOptions },
   );
-  return { service, logged, emitted };
+  return { service, logged, emitted, sessionLookups };
 }
 
 export function sessionData(overrides: Record<string, unknown> = {}): Record<string, unknown> {

@@ -95,6 +95,7 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
 - [ ] Webhook on `https://<backend>/hooks/payment/paypal_paypal` with the [events](setup.md#webhook).
 - [ ] `PAYPAL_AUTO_CAPTURE` chosen on purpose ([capture mode](admin.md#capture-mode)). For manual capture: it is clear
       who captures daily.
+- [ ] The webhooks of this PayPal app reach only backends of this database ([webhook](setup.md#webhook)).
 - [ ] Exactly one Medusa instance on this PayPal account. Then Transaction Search permitted and
       `PAYPAL_TRANSACTION_SEARCH=true`. After the first run, no warning `Transaction Search not permitted`.
 - [ ] `PAYPAL_RECONCILIATION_AUTO_VOID` empty or missing, not `false` from a test or restore.

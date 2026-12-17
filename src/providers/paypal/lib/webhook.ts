@@ -16,8 +16,18 @@ type Resource = {
 export type WebhookEvent = {
   id?: string;
   event_type?: string;
-  resource?: Resource & { purchase_units?: Resource[] };
+  resource?: Resource & {
+    purchase_units?: Resource[];
+    supplementary_data?: { related_ids?: { order_id?: string } };
+  };
 };
+
+export function orderIdOf(event: WebhookEvent): string | undefined {
+  const { resource } = event;
+  return event.event_type === 'CHECKOUT.ORDER.APPROVED'
+    ? resource?.id
+    : resource?.supplementary_data?.related_ids?.order_id;
+}
 
 const ACTIONS = new Map<string, PaymentActions>([
   ['CHECKOUT.ORDER.APPROVED', PaymentActions.AUTHORIZED],

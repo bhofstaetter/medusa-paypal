@@ -39,6 +39,15 @@ const capturedOf = (sessionId: string) => ({
   event_type: 'PAYMENT.CAPTURE.COMPLETED',
   resource: { id: 'CAP1', custom_id: sessionId, amount },
 });
+const capturedWithOrderOf = (sessionId: string) => ({
+  event_type: 'PAYMENT.CAPTURE.COMPLETED',
+  resource: {
+    id: 'CAP1',
+    custom_id: sessionId,
+    amount,
+    supplementary_data: { related_ids: { order_id: 'ORDER1' } },
+  },
+});
 const deliver = (service: ReturnType<typeof createService>['service'], event: Record<string, unknown>) =>
   service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers });
 
@@ -157,6 +166,76 @@ describe('webhook for a deleted payment session', () => {
 
     expect(result.action).toBe(PaymentActions.AUTHORIZED);
     expect(logged).toEqual([]);
+  });
+
+  it('looks the session up in Medusa once, only for events it does not remember as deleted', async () => {
+    mockPayPal(routesOf({ body: order('APPROVED') }));
+    const { service, sessionLookups } = createService();
+    await service.deletePayment({ data: sessionData({ session_id: 'payses_deleted' }) });
+
+    await deliver(service, approvedOf('payses_deleted'));
+    const result = await deliver(service, approvedOf('payses_1'));
+
+    expect(result.action).toBe(PaymentActions.AUTHORIZED);
+    expect(sessionLookups).toEqual([[{ id: 'payses_1' }, { select: ['id'] }]]);
+  });
+
+  it('passes the event on as before when Medusa cannot say whether the session exists', async () => {
+    mockPayPal(routesOf({ body: order('APPROVED') }));
+    const { service, logged, emitted } = createService({ failingSessionLookup: true });
+
+    const result = await deliver(service, approvedOf('payses_1'));
+
+    expect(result.action).toBe(PaymentActions.AUTHORIZED);
+    expect([logged, emitted]).toEqual([[], []]);
+  });
+
+  describe('deleted by another backend process or before a restart', () => {
+    it('raises the mail alert when PayPal holds money, reading the order named by the capture', async () => {
+      const calls = mockPayPal(routesOf({ body: order('COMPLETED', capturedPayments) }));
+      const { service, logged, emitted } = createService({ missingSessions: ['payses_1'] });
+
+      const result = await deliver(service, capturedWithOrderOf('payses_1'));
+
+      expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
+      expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([VERIFY, ORDER]);
+      expect(logged).toEqual([expect.stringMatching(/^\[paypal\] ALERT deleted-session .*"payses_1"/)]);
+      expect(emitted).toEqual([
+        {
+          name: 'paypal.alert',
+          data: {
+            kind: 'money-for-deleted-session',
+            reference: 'ORDER1',
+            ids: { session_id: 'payses_1', resource_id: 'CAP1' },
+            amount,
+          },
+        },
+      ]);
+    });
+
+    it('reports an approval without money for the feed by the approved order', async () => {
+      mockPayPal(routesOf({ body: order('APPROVED') }));
+      const { service, logged, emitted } = createService({ missingSessions: ['payses_1'] });
+
+      const result = await deliver(service, approvedOf('payses_1'));
+
+      expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
+      expect(logged).toEqual([ignored('CHECKOUT.ORDER.APPROVED')]);
+      expect(emitted).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ kind: 'approval-for-deleted-session' }) }),
+      ]);
+    });
+
+    it('ignores an event that names no PayPal order, without asking PayPal', async () => {
+      const calls = mockPayPal(routesOf({ body: order('APPROVED') }));
+      const { service, logged, emitted } = createService({ missingSessions: ['payses_1'] });
+
+      const result = await deliver(service, authorizedOf('payses_1'));
+
+      expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
+      expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([VERIFY]);
+      expect([logged, emitted]).toEqual([[ignored('PAYMENT.AUTHORIZATION.CREATED')], []]);
+    });
   });
 
   it('remembers only the last 1000 deleted sessions', async () => {

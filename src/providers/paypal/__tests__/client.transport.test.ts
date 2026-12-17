@@ -127,8 +127,8 @@ describe('environment', () => {
       info: vi.fn<() => void>(),
     } as unknown as Logger;
     const service = new PayPalProviderService(
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this test does not trigger an event
-      { logger, event_bus: {} as IEventBusModuleService },
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this test neither emits nor looks up sessions
+      { logger, event_bus: {} as IEventBusModuleService, paymentSessionService: { list: async () => [] } },
       { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', environment: 'production' },
     );
 

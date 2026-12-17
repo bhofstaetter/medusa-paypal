@@ -6,6 +6,8 @@ export default defineConfig({
     globals: true,
     include: ['integration-tests/**/*.test.ts'],
     setupFiles: ['integration-tests/setup.ts'],
+    // Parallel apps on one Redis would take each other's queued events
+    fileParallelism: !process.env['REDIS_URL'],
     testTimeout: 60_000,
     hookTimeout: 180_000,
   },

@@ -48,6 +48,11 @@ PAYMENT.CAPTURE.DENIED
 PAYMENT.AUTHORIZATION.VOIDED
 ```
 
+The first three events of a session that the database does not hold count as events of a deleted session: the plugin
+raises `money-for-deleted-session` or `approval-for-deleted-session` ([alerts](alerts.md)) and does not pass them to
+Medusa. So the webhooks of one app should reach only the backend of one database; a second shop or a staging backend
+needs its own app.
+
 Other `CUSTOMER.DISPUTE.*` events are optional too. Pick them from the list in the PayPal dashboard.
 
 The plugin drops every other event after the signature check. A wrong webhook ID shows only in the log:

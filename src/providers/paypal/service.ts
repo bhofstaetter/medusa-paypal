@@ -59,6 +59,7 @@ import { voidAuthorization } from './lib/void-authorization';
 import {
   deletedSessionAlertOf,
   failedWebhookLogOf,
+  orderIdOf,
   rejectedWebhookLogOf,
   requiresManualAction,
   unsignedWebhookLogOf,
@@ -77,13 +78,21 @@ type Options = {
   auto_capture?: boolean;
 };
 
-type InjectedDependencies = { logger: Logger; [Modules.EVENT_BUS]: IEventBusModuleService };
+// The payment module's own service for its sessions, from the module container every provider receives
+type PaymentSessions = { list(filters: { id: string }, config: { select: string[] }): Promise<unknown[]> };
+
+type InjectedDependencies = {
+  logger: Logger;
+  [Modules.EVENT_BUS]: IEventBusModuleService;
+  paymentSessionService: PaymentSessions;
+};
 
 class PayPalProviderService extends AbstractPaymentProvider<Options> {
   static override identifier = 'paypal';
 
   private readonly logger: Logger;
   private readonly eventBus: IEventBusModuleService;
+  private readonly moduleContainer: InjectedDependencies;
   private readonly settings: Required<Options>;
   private readonly client: PayPalClient;
   private readonly moneyClient: PayPalClient;
@@ -98,6 +107,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     super(container, options);
     this.logger = container.logger;
     this.eventBus = container[Modules.EVENT_BUS];
+    this.moduleContainer = container;
     this.settings = {
       ...options,
       environment: options.environment ?? 'sandbox',
@@ -454,7 +464,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       }
       const result = webhookActionResultOf(event);
       const sessionId = result.data?.session_id;
-      if (sessionId && this.deletedSessions.has(sessionId)) {
+      if (sessionId && (this.deletedSessions.has(sessionId) || !(await this.sessionExists(sessionId)))) {
         return await this.settleDeletedSession(event, sessionId);
       }
       return result;
@@ -474,8 +484,22 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     }
   }
 
+  // Another backend process, or this one before a restart, may have deleted it; Medusa deletes sessions for good
+  private async sessionExists(sessionId: string): Promise<boolean> {
+    try {
+      // Resolved per call: the module registers its services after its providers
+      const sessions = await this.moduleContainer.paymentSessionService.list({ id: sessionId }, { select: ['id'] });
+      return sessions.length > 0;
+    } catch {
+      return true;
+    }
+  }
+
   private async settleDeletedSession(event: WebhookEvent, sessionId: string): Promise<WebhookActionResult> {
-    const { orderId, declined } = this.deletedSessions.entryOf(sessionId) ?? { orderId: undefined, declined: false };
+    const { orderId, declined } = this.deletedSessions.entryOf(sessionId) ?? {
+      orderId: orderIdOf(event),
+      declined: false,
+    };
     const paypalHoldsMoney = orderId !== undefined && (await this.holdsMoneyAt(orderId));
     if (declined && !paypalHoldsMoney) {
       this.logger.info(

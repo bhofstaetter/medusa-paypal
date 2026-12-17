@@ -209,10 +209,10 @@ This applies to an outage, restart or crash of the backend.
 3. **Buyers who approved during the outage:** nothing was charged as long as completion did not run. If
    `CHECKOUT.ORDER.APPROVED` arrives later, Medusa completes the purchase then, so the order is created later.
 4. **Reconciliation:** the next run checks all sessions in its windows. After the next full hour, look at feed and log.
-5. **Deleted sessions:** the backend remembers up to 1000 deleted sessions, only in memory and per process. A webhook
-   for one of them gives `money-for-deleted-session` or `approval-for-deleted-session`. After a restart, or in another
-   process, only Transaction Search detects money for them. Medusa assigns webhooks for unknown sessions to no cart and
-   records nothing. If Transaction Search is off, compare the PayPal transactions of the outage with the orders by hand.
+5. **Deleted sessions:** a webhook for a session that the database no longer holds gives `money-for-deleted-session` or
+   `approval-for-deleted-session`, also after a restart and in every backend process. It is not passed to Medusa. A
+   webhook lost in the outage reports nothing; only Transaction Search then detects money for deleted sessions. If it is
+   off, compare the PayPal transactions of the outage with the orders by hand.
 6. **Completion that ran during the crash:** with Redis, the webhook records the payment as soon as Medusa's lock on the
    cart is free, after up to 120 s. Without Redis, a webhook accepted before the crash is lost. Reconciliation then
    reports the case after 1 hour, for example `payment-not-recorded`, `capture-without-order-transaction` or
