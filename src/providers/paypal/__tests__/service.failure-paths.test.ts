@@ -111,7 +111,7 @@ describe('PayPal errors name the failed operation', () => {
   });
 
   it('update order', async () => {
-    mockPayPal({ 'PATCH /v2/checkout/orders/ORDER1': notFound });
+    mockPayPal({ ...getOrder(order('CREATED')), 'PATCH /v2/checkout/orders/ORDER1': notFound });
     const { service } = createService();
 
     await expect(

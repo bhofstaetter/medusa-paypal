@@ -116,7 +116,10 @@ describe('initiatePayment', () => {
   });
 
   it('formats a TWD update without decimals and refuses an unsupported refund currency', async () => {
-    const calls = mockPayPal({ 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } });
+    const calls = mockPayPal({
+      'GET /v2/checkout/orders/ORDER1': { body: order('CREATED') },
+      'PATCH /v2/checkout/orders/ORDER1': { status: 204 },
+    });
     const { service } = createService();
     const twd = sessionData({ currency_code: 'TWD', amount: '100', capture_id: 'CAP1' });
 
@@ -130,7 +133,7 @@ describe('initiatePayment', () => {
     ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA });
 
     expect(result.data).toMatchObject({ amount: '250' });
-    expect(calls).toHaveLength(1);
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'PATCH']);
   });
 
   it('throws without a session id', async () => {
@@ -141,22 +144,70 @@ describe('initiatePayment', () => {
   });
 });
 
+const UNIT = "/purchase_units/@reference_id=='default'";
+const orderOf = (items?: unknown[]) => {
+  const created = order('CREATED');
+  return { ...created, purchase_units: [{ ...created.purchase_units[0], ...(items && { items }) }] };
+};
+const tile = { name: 'Tile', quantity: '1', unit_amount: { currency_code: 'EUR', value: '10.50' } };
+const checkoutAt = (unitPrice: string) => ({
+  shipping_address: null,
+  items: [{ title: 'Ofen', quantity: 2, unit_price: unitPrice }],
+  totals: { item_subtotal: (Number(unitPrice) * 2).toFixed(2), shipping_subtotal: '0.00', discount_subtotal: '0.00' },
+});
+const amountOnly = { op: 'replace', path: `${UNIT}/amount`, value: { currency_code: 'EUR', value: '20.00' } };
+const patchOf = async (items: unknown[] | undefined, paypalCheckout?: unknown) => {
+  const calls = mockPayPal({
+    'GET /v2/checkout/orders/ORDER1': { body: orderOf(items) },
+    'PATCH /v2/checkout/orders/ORDER1': { status: 204 },
+  });
+  const data = sessionData(paypalCheckout === undefined ? {} : { paypal_checkout: paypalCheckout });
+  const result = await createService().service.updatePayment({ amount: 20, currency_code: 'EUR', data });
+  expect(result.data).toEqual(sessionData({ amount: '20.00' }));
+  expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+    'GET /v2/checkout/orders/ORDER1',
+    'PATCH /v2/checkout/orders/ORDER1',
+  ]);
+  return JSON.parse(calls[1]?.body ?? '');
+};
+
 describe('updatePayment', () => {
-  it('patches only the amount of the existing order', async () => {
-    const calls = mockPayPal({ 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } });
-    const { service } = createService();
+  it('patches only the amount of an order without items', async () => {
+    expect(await patchOf(undefined)).toEqual([amountOnly]);
+  });
 
-    const result = await service.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() });
+  it('patches only the amount of an order without items even when the lines add up', async () => {
+    expect(await patchOf(undefined, checkoutAt('10.00'))).toEqual([amountOnly]);
+  });
 
-    expect(result.data).toEqual(sessionData({ amount: '20.00' }));
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['PATCH /v2/checkout/orders/ORDER1']);
-    expect(JSON.parse(calls[0]?.body ?? '')).toEqual([
+  it('replaces items and breakdown of an order with items when the lines add up to the new amount', async () => {
+    expect(await patchOf([tile], checkoutAt('10.00'))).toEqual([
       {
         op: 'replace',
-        path: "/purchase_units/@reference_id=='default'/amount",
-        value: { currency_code: 'EUR', value: '20.00' },
+        path: `${UNIT}/items`,
+        value: [{ name: 'Ofen', quantity: '2', unit_amount: { currency_code: 'EUR', value: '10.00' } }],
+      },
+      {
+        op: 'replace',
+        path: `${UNIT}/amount`,
+        value: {
+          currency_code: 'EUR',
+          value: '20.00',
+          breakdown: {
+            item_total: { currency_code: 'EUR', value: '20.00' },
+            shipping: { currency_code: 'EUR', value: '0.00' },
+            discount: { currency_code: 'EUR', value: '0.00' },
+          },
+        },
       },
     ]);
+  });
+
+  it.each([
+    ['stale lines that add up to the old amount', checkoutAt('5.25')],
+    ['no lines', undefined],
+  ])('removes the items of an order with items given %s', async (_name, paypalCheckout) => {
+    expect(await patchOf([tile], paypalCheckout)).toEqual([{ op: 'remove', path: `${UNIT}/items` }, amountOnly]);
   });
 
   it('sends nothing when the amount is unchanged', async () => {
@@ -403,7 +454,7 @@ describe('PayPal endpoints used by the provider', () => {
     ['retrievePayment', authorizedOrder, (s) => s.retrievePayment({ data: sessionData() })],
     [
       'updatePayment',
-      { 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } },
+      { ...authorizedOrder, 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } },
       (s) => s.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() }),
     ],
     [

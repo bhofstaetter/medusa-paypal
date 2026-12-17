@@ -13,6 +13,7 @@ export type PayPalOrderPayment = {
 type PayPalPurchaseUnit = {
   custom_id?: string;
   amount?: PayPalAmount;
+  items?: unknown[];
   payments?: { authorizations?: PayPalOrderPayment[]; captures?: PayPalOrderPayment[] };
 };
 

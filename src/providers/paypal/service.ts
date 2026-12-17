@@ -345,14 +345,17 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     if (value === optionalString(data, 'amount')) {
       return { data: sessionDataOf(data) };
     }
+    const details = checkoutDetailsOf(data);
+    const lines = details && orderLinesOf(details, currencyCode, value);
+    const hasItems = ((await this.getOrder(orderId)).purchase_units?.[0]?.items?.length ?? 0) > 0;
+    // PayPal refuses a new amount that its items do not add up to (ITEM_TOTAL_REQUIRED) and replace/remove on absent items
+    const unit = "/purchase_units/@reference_id=='default'";
+    const itemsOp = lines
+      ? { op: 'replace', path: `${unit}/items`, value: lines.items }
+      : { op: 'remove', path: `${unit}/items` };
+    const amount = { currency_code: currencyCode, value, ...(hasItems && lines && { breakdown: lines.breakdown }) };
     await this.client.request('update order', 'PATCH', `/v2/checkout/orders/${pathId('order', orderId)}`, {
-      body: [
-        {
-          op: 'replace',
-          path: "/purchase_units/@reference_id=='default'/amount",
-          value: { currency_code: currencyCode, value },
-        },
-      ],
+      body: [...(hasItems ? [itemsOp] : []), { op: 'replace', path: `${unit}/amount`, value: amount }],
     });
     return { data: sessionDataOf(data, { amount: value }) };
   }

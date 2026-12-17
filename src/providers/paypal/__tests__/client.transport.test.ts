@@ -217,14 +217,17 @@ describe('retries', () => {
       () => new PayPalClient('id', 'secret', 'sandbox').request('create order', 'POST', '/v2/checkout/orders', {}),
     ],
     ['a PATCH', () => createService().service.updatePayment(priceChange)],
-  ])('does not repeat %s after a server error', async (_name, send) => {
-    const { apiRequests } = stubPayPal({ api: [json({ name: 'INTERNAL_SERVER_ERROR' }, 500), json({}), json({})] });
+  ])('does not repeat %s after a server error', async (name, send) => {
+    const getFirst = name === 'a PATCH' ? [json(order('CREATED'))] : [];
+    const { apiRequests } = stubPayPal({
+      api: [...getFirst, json({ name: 'INTERNAL_SERVER_ERROR' }, 500), json({}), json({})],
+    });
     const done = send().catch((error: unknown) => error);
 
     await vi.runAllTimersAsync();
     await done;
 
-    expect(apiRequests()).toHaveLength(1);
+    expect(apiRequests()).toHaveLength(1 + getFirst.length);
   });
 
   it('asks only once with a client limited to no retries', async () => {

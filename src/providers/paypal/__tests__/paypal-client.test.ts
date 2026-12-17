@@ -250,10 +250,10 @@ describe('retries', () => {
   });
 
   it('does not retry a PATCH', async () => {
-    const calls = stubPayPal({ status: 503 }, okOrder);
+    const calls = stubPayPal(okOrder, { status: 503 }, okOrder);
 
     await expect(update()).rejects.toMatchObject({ httpStatus: 503 });
-    expect(calls).toHaveLength(1);
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'PATCH']);
   });
 
   it('does not retry a 4xx', async () => {
