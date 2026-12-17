@@ -52,6 +52,20 @@ describe('paypal.alert events of the reconciliation', () => {
     vi.unstubAllGlobals();
   });
 
+  it('names the voided authorization in the alert about an authorization lost at PayPal', async () => {
+    const order = paypalOrder({ authorizations: [authorization('VOIDED')] });
+    const { container, events, fetchStub } = setup([sessionRow({ payment: paymentRow(), ...withOrder })], {
+      ORDER1: order,
+    });
+    vi.stubGlobal('fetch', fetchStub);
+
+    await reconcilePayPalPayments(container, ENV);
+
+    expect(events).toMatchObject([
+      { data: { kind: 'authorization-lost-at-paypal', ids: { authorization_id: authorization('VOIDED').id } } },
+    ]);
+  });
+
   it('emits a capture without an order with its references and amount', async () => {
     const order = paypalOrder({ captures: [capture('COMPLETED', '10.50', 5)] });
     const { container, events, fetchStub } = setup([sessionRow()], { ORDER1: order });

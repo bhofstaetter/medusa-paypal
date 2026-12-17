@@ -45,7 +45,9 @@ function referencesOf(session: SessionState, order: PayPalOrderState) {
   return {
     session_id: session.id,
     paypal_order_id: session.paypal_order_id,
-    authorization_id: activeAuthorization?.id ?? null,
+    // An alert about a lost authorization has no active one left: name the last one PayPal lists
+    authorization_id:
+      activeAuthorization?.id ?? order.purchase_units?.[0]?.payments?.authorizations?.at(-1)?.id ?? null,
     capture_id: capture?.id ?? null,
     payment_id: session.payment?.id ?? null,
     order_id: session.order_id,
@@ -63,7 +65,7 @@ async function voidOrphanedAuthorization(
     await container.resolve<IPaymentModuleService>(Modules.PAYMENT).cancelPayment(payment.id);
     return;
   }
-  const authorizationId = referencesOf(session, order).authorization_id;
+  const authorizationId = paypalFactsOf(order).activeAuthorization?.id;
   if (authorizationId) {
     await voidAuthorization(client, session.id, authorizationId);
   }
