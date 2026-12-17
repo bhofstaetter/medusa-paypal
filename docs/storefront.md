@@ -30,9 +30,11 @@ await medusa().store.cart.update(cartId, { locale: 'de-DE' });
 
 ## Component `PayPalPayment`
 
-`PayPalPayment` loads the PayPal JS SDK with client ID, currency and intent, and shows the PayPal buttons. The browser
-never creates the PayPal order: `start` returns the order ID that the server created with the payment session. Import it
-from `@bhofstaetter/medusa-paypal/storefront`. The component needs no particular router.
+`PayPalPayment` loads the PayPal JS SDK with client ID, currency and intent, and shows every button PayPal offers the
+buyer (for example PayPal, SEPA direct debit, card); all of them pay the order the server created. Bank methods such as
+SEPA can end in a `PENDING` capture: the plugin places the order once PayPal confirms the payment ([Admin](admin.md)).
+The browser never creates the PayPal order: `start` returns the order ID that the server created with the payment
+session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component needs no particular router.
 
 | Prop                      | Required | Called or used                                                       |
 | ------------------------- | -------- | -------------------------------------------------------------------- |

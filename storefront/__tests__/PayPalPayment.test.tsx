@@ -270,6 +270,13 @@ describe('PayPalPayment', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('shows all buttons PayPal offers instead of restricting the funding source', async () => {
+    setup();
+    await approveButton();
+
+    expect(buttonProps.mock.lastCall?.[0]).not.toHaveProperty('fundingSource');
+  });
+
   it('hands onCancel to PayPal only when the caller passes one', async () => {
     const { props, view } = setup();
     await approveButton();
