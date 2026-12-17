@@ -1,0 +1,146 @@
+{
+  "scenario": "order-created-with-details",
+  "exchanges": [
+    {
+      "name": "create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "SET_PROVIDED_ADDRESS"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {
+                  "item_total": {
+                    "currency_code": "EUR",
+                    "value": "10.00"
+                  },
+                  "shipping": {
+                    "currency_code": "EUR",
+                    "value": "0.50"
+                  },
+                  "discount": {
+                    "currency_code": "EUR",
+                    "value": "0.00"
+                  }
+                }
+              },
+              "items": [
+                {
+                  "name": "Ofen",
+                  "quantity": "1",
+                  "unit_amount": {
+                    "currency_code": "EUR",
+                    "value": "10.00"
+                  }
+                }
+              ],
+              "shipping": {
+                "name": {
+                  "full_name": "John Doe"
+                },
+                "address": {
+                  "address_line_1": "Street 1",
+                  "admin_area_2": "City",
+                  "postal_code": "12345",
+                  "country_code": "DE"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {
+                  "item_total": {
+                    "currency_code": "EUR",
+                    "value": "10.00"
+                  },
+                  "shipping": {
+                    "currency_code": "EUR",
+                    "value": "0.50"
+                  },
+                  "discount": {
+                    "currency_code": "EUR",
+                    "value": "0.00"
+                  }
+                }
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "items": [
+                {
+                  "name": "Ofen",
+                  "unit_amount": {
+                    "currency_code": "EUR",
+                    "value": "10.00"
+                  },
+                  "quantity": "1"
+                }
+              ],
+              "shipping": {
+                "name": {
+                  "full_name": "John Doe"
+                },
+                "address": {
+                  "address_line_1": "Street 1",
+                  "admin_area_2": "City",
+                  "postal_code": "12345",
+                  "country_code": "DE"
+                }
+              }
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

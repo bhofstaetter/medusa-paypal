@@ -1,0 +1,203 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { MedusaError } from '@medusajs/framework/utils';
+
+import { PayPalClient } from '../../lib/paypal-client';
+import PayPalProviderService from '../../service';
+import { approveAsBuyer } from './approve';
+import { Sanitizer } from './sanitize';
+import type { Exchange } from './sanitize';
+
+export const RECORDINGS_DIR = join(__dirname, '..', 'recordings');
+const SANDBOX = 'https://api-m.sandbox.paypal.com';
+const KEPT_REQUEST_HEADERS = ['content-type', 'paypal-request-id', 'prefer', 'paypal-mock-response'];
+const KEPT_RESPONSE_HEADERS = ['paypal-debug-id', 'retry-after'];
+
+export function requiredEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, `Recording needs the environment variable ${name}`);
+  }
+  return value;
+}
+
+const pick = (headers: Headers, names: string[]) =>
+  Object.fromEntries(names.flatMap((name) => (headers.has(name) ? [[name, headers.get(name) ?? '']] : [])));
+
+const parsed = (text: string | undefined): unknown => {
+  if (text === undefined || text === '') {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+type StepOptions = {
+  mockResponse?: object;
+  // Shrinks a long answer before it is stored, e.g. a Transaction Search page of the whole account to one row per kind
+  keep?: (body: unknown) => unknown;
+};
+
+export type Scenario = {
+  // A sandbox client with the plugin's own request code and limits
+  client: PayPalClient;
+  // Random per run, so PayPal does not replay answers stored for the request ids of an earlier run
+  sessionId: (placeholder: string) => string;
+  // Records every PayPal request fn makes under this name ("name #2" for the second one)
+  step: <T>(name: string, fn: () => Promise<T>, options?: StepOptions) => Promise<T>;
+  // Requests that do not belong into the recording, e.g. searching the webhook event list
+  quietly: <T>(fn: () => Promise<T>) => Promise<T>;
+  approve: (orderId: string) => Promise<void>;
+  alias: (real: string, placeholder: string) => void;
+};
+
+// Runs one scenario against the PayPal sandbox and writes its sanitized recording to recordings/<name>.json
+export async function recordScenario(
+  name: string,
+  run: (scenario: Scenario) => Promise<void>,
+  // PayPal's static samples keep their times, they do not change between recordings
+  { keepTimes = false } = {},
+): Promise<Exchange[]> {
+  // No retries: a recorded error answer is one exchange
+  const client = new PayPalClient(requiredEnv('PAYPAL_CLIENT_ID'), requiredEnv('PAYPAL_CLIENT_SECRET'), 'sandbox', {
+    timeoutMs: 30_000,
+    retries: 0,
+  });
+  const exchanges: Exchange[] = [];
+  const aliases: Record<string, string> = {};
+  const realFetch = globalThis.fetch;
+  let current: ({ name: string; count: number } & StepOptions) | undefined;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const active = current;
+    const headers = new Headers(init?.headers);
+    if (active?.mockResponse) {
+      headers.set('PayPal-Mock-Response', JSON.stringify(active.mockResponse));
+    }
+    const response = await realFetch(input, { ...init, headers });
+    if (!active || url.endsWith('/v1/oauth2/token') || !url.startsWith(SANDBOX)) {
+      return response;
+    }
+    const text = await response.text();
+    active.count += 1;
+    exchanges.push({
+      name: active.count === 1 ? active.name : `${active.name} #${active.count}`,
+      request: {
+        method: init?.method ?? 'GET',
+        path: url.slice(SANDBOX.length),
+        headers: pick(headers, KEPT_REQUEST_HEADERS),
+        ...(typeof init?.body === 'string' ? { body: parsed(init.body) } : {}),
+      },
+      response: {
+        status: response.status,
+        headers: pick(response.headers, KEPT_RESPONSE_HEADERS),
+        ...(text === '' ? {} : { body: active.keep ? active.keep(parsed(text)) : parsed(text) }),
+      },
+    });
+    return new Response(text === '' ? null : text, { status: response.status, headers: response.headers });
+  };
+  const scenario: Scenario = {
+    client,
+    sessionId: (placeholder) => {
+      const real = `payses_rec${randomBytes(8).toString('hex')}`;
+      aliases[real] = placeholder;
+      return real;
+    },
+    step: async (stepName, fn, options = {}) => {
+      if (exchanges.some((exchange) => exchange.name === stepName)) {
+        throw new MedusaError(MedusaError.Types.INVALID_DATA, `Step "${stepName}" is recorded twice in ${name}`);
+      }
+      current = { name: stepName, count: 0, ...options };
+      try {
+        return await fn();
+      } finally {
+        current = undefined;
+      }
+    },
+    quietly: async (fn) => {
+      const outer = current;
+      current = undefined;
+      try {
+        return await fn();
+      } finally {
+        current = outer;
+      }
+    },
+    approve: async (orderId) => {
+      const isApproved = async () =>
+        (
+          await scenario.quietly(() =>
+            client.request<{ status?: string }>('get order', 'GET', `/v2/checkout/orders/${orderId}`),
+          )
+        ).status === 'APPROVED';
+      await approveAsBuyer(orderId, isApproved);
+      await poll(async () => ((await isApproved()) ? true : undefined), 30_000);
+    },
+    alias: (real, placeholder) => {
+      aliases[real] = placeholder;
+    },
+  };
+  try {
+    await run(scenario);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const recording = new Sanitizer(aliases, { keepTimes }).sanitize(exchanges);
+  mkdirSync(RECORDINGS_DIR, { recursive: true });
+  writeFileSync(
+    join(RECORDINGS_DIR, `${name}.json`),
+    `${JSON.stringify({ scenario: name, exchanges: recording }, null, 2)}\n`,
+  );
+  return recording;
+}
+
+// Expected failures are part of a recording; the plugin's client throws on them
+export async function settled<T>(promise: Promise<T>): Promise<T | Error> {
+  try {
+    return await promise;
+  } catch (error) {
+    return error instanceof Error ? error : new MedusaError(MedusaError.Types.UNEXPECTED_STATE, String(error));
+  }
+}
+
+export async function poll<T>(read: () => Promise<T | undefined>, timeoutMs = 120_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- polling PayPal until the state appears
+    const found = await read();
+    if (found !== undefined) {
+      return found;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- polling PayPal until the state appears
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'PayPal did not reach the expected state in time');
+}
+
+const ignore = async () => {};
+const log = () => {};
+
+// The plugin's provider against the sandbox, for the requests whose body the provider builds (create order, update)
+export function sandboxService(options: { auto_capture: boolean }) {
+  const container = {
+    logger: { error: log, warn: log, info: log },
+    event_bus: { emit: ignore },
+    paymentSessionService: { list: async ({ id }: { id: string }) => [{ id }], update: async (data: unknown) => data },
+  };
+  return new PayPalProviderService(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only what the provider calls
+    container as unknown as ConstructorParameters<typeof PayPalProviderService>[0],
+    {
+      client_id: requiredEnv('PAYPAL_CLIENT_ID'),
+      client_secret: requiredEnv('PAYPAL_CLIENT_SECRET'),
+      environment: 'sandbox',
+      webhook_id: requiredEnv('PAYPAL_WEBHOOK_ID'),
+      ...options,
+    },
+  );
+}

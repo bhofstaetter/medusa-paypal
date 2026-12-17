@@ -1,0 +1,792 @@
+{
+  "scenario": "webhook-events-simulated",
+  "exchanges": [
+    {
+      "name": "PAYMENT.CAPTURE.REVERSED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "PAYMENT.CAPTURE.REVERSED",
+          "resource_version": "2.0"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "WH-1",
+          "create_time": "2018-08-15T21:30:35.780Z",
+          "resource_type": "refund",
+          "event_type": "PAYMENT.CAPTURE.REVERSED",
+          "summary": "A $ 2.51 USD capture payment was reversed",
+          "resource": {
+            "seller_payable_breakdown": {
+              "gross_amount": {
+                "currency_code": "USD",
+                "value": "2.51"
+              },
+              "paypal_fee": {
+                "currency_code": "USD",
+                "value": "0.00"
+              },
+              "net_amount": {
+                "currency_code": "USD",
+                "value": "2.51"
+              },
+              "total_refunded_amount": {
+                "currency_code": "USD",
+                "value": "2.51"
+              }
+            },
+            "amount": {
+              "currency_code": "USD",
+              "value": "2.51"
+            },
+            "update_time": "2018-08-15T14:30:10-07:00",
+            "create_time": "2018-08-15T14:30:10-07:00",
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REF1",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/ID1",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "id": "REF1",
+            "note_to_payer": "Payment reversed",
+            "status": "COMPLETED"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-1",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-1/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0",
+          "resource_version": "2.0"
+        }
+      }
+    },
+    {
+      "name": "PAYMENT.CAPTURE.DENIED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "PAYMENT.CAPTURE.DENIED",
+          "resource_version": "2.0"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "WH-2",
+          "create_time": "2019-02-14T22:20:08.370Z",
+          "resource_type": "capture",
+          "event_type": "PAYMENT.CAPTURE.DENIED",
+          "summary": "A AUD 2.51 AUD capture payment was denied",
+          "resource": {
+            "amount": {
+              "currency_code": "AUD",
+              "value": "2.51"
+            },
+            "seller_protection": {
+              "status": "ELIGIBLE",
+              "dispute_categories": ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"]
+            },
+            "update_time": "2019-02-14T22:20:01Z",
+            "create_time": "2019-02-14T22:18:14Z",
+            "final_capture": true,
+            "seller_receivable_breakdown": {
+              "gross_amount": {
+                "currency_code": "AUD",
+                "value": "2.51"
+              },
+              "net_amount": {
+                "currency_code": "AUD",
+                "value": "2.51"
+              }
+            },
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+                "rel": "refund",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/ID2",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "id": "CAP1",
+            "status": "DECLINED"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0",
+          "resource_version": "2.0"
+        }
+      }
+    },
+    {
+      "name": "PAYMENT.CAPTURE.DECLINED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "PAYMENT.CAPTURE.DECLINED",
+          "resource_version": "2.0"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        },
+        "body": {
+          "id": "WH-3",
+          "create_time": "2022-12-13T19:13:07.251Z",
+          "resource_type": "capture",
+          "event_type": "PAYMENT.CAPTURE.DECLINED",
+          "summary": "A payment capture for $ 185.1 USD was declined.",
+          "resource": {
+            "disbursement_mode": "INSTANT",
+            "amount": {
+              "currency_code": "USD",
+              "value": "185.10"
+            },
+            "seller_protection": {
+              "status": "ELIGIBLE",
+              "dispute_categories": ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"]
+            },
+            "create_time": "2022-12-13T19:13:00Z",
+            "custom_id": "CUSTOMID-1001",
+            "supplementary_data": {
+              "related_ids": {
+                "order_id": "ORDER1",
+                "authorization_id": "AUTH1"
+              }
+            },
+            "update_time": "2022-12-13T19:13:00Z",
+            "final_capture": false,
+            "seller_receivable_breakdown": {
+              "gross_amount": {
+                "currency_code": "USD",
+                "value": "185.10"
+              },
+              "platform_fees": [
+                {
+                  "amount": {
+                    "currency_code": "USD",
+                    "value": "0.50"
+                  },
+                  "payee": {
+                    "merchant_id": "MERCHANT1"
+                  }
+                }
+              ],
+              "net_amount": {
+                "currency_code": "USD",
+                "value": "184.60"
+              },
+              "receivable_amount": {
+                "currency_code": "EUR",
+                "value": "115.98"
+              },
+              "exchange_rate": {
+                "source_currency": "USD",
+                "target_currency": "EUR",
+                "value": "0.628281035098039"
+              }
+            },
+            "invoice_id": "ARG0-2022-12-08T21:00:21.564Z-435",
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP2",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP2/refund",
+                "rel": "refund",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "id": "CAP2",
+            "status": "DECLINED"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-3",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-3/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0",
+          "resource_version": "2.0"
+        }
+      }
+    },
+    {
+      "name": "PAYMENT.CAPTURE.PENDING",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "PAYMENT.CAPTURE.PENDING",
+          "resource_version": "2.0"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        },
+        "body": {
+          "id": "WH-4",
+          "create_time": "2018-08-15T20:03:06.086Z",
+          "resource_type": "capture",
+          "event_type": "PAYMENT.CAPTURE.PENDING",
+          "summary": "Payment pending for $ 2.51 USD",
+          "resource": {
+            "amount": {
+              "currency_code": "USD",
+              "value": "2.51"
+            },
+            "seller_protection": {
+              "status": "NOT_ELIGIBLE"
+            },
+            "update_time": "2018-08-15T20:02:40Z",
+            "create_time": "2018-08-15T20:02:40Z",
+            "final_capture": true,
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP3",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP3/refund",
+                "rel": "refund",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ID3",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "id": "CAP3",
+            "status_details": {
+              "reason": "UNILATERAL"
+            },
+            "status": "PENDING"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-4",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-4/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0",
+          "resource_version": "2.0"
+        }
+      }
+    },
+    {
+      "name": "PAYMENT.REFUND.PENDING",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "PAYMENT.REFUND.PENDING"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug5"
+        },
+        "body": {
+          "id": "WH-5",
+          "create_time": "2023-03-16T12:30:12.929Z",
+          "resource_type": "refund",
+          "event_type": "PAYMENT.REFUND.PENDING",
+          "summary": "Refund is pending for $ 226.0 USD",
+          "resource": {
+            "seller_payable_breakdown": {
+              "gross_amount": {
+                "currency_code": "USD",
+                "value": "226.00"
+              },
+              "paypal_fee": {
+                "currency_code": "USD",
+                "value": "0.00"
+              },
+              "net_amount": {
+                "currency_code": "USD",
+                "value": "226.00"
+              },
+              "total_refunded_amount": {
+                "currency_code": "USD",
+                "value": "231.00"
+              }
+            },
+            "amount": {
+              "currency_code": "USD",
+              "value": "226.00"
+            },
+            "update_time": "2023-03-16T05:30:06-07:00",
+            "create_time": "2023-03-16T05:30:06-07:00",
+            "custom_id": "RefundCustom-16_03_2023_5_59_58_pm",
+            "invoice_id": "RefundInvoice-16_03_2023_5_59_58_pm",
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REF2",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/captures/ID4",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "id": "REF2",
+            "status_details": {
+              "reason": "ECHECK"
+            },
+            "status": "PENDING"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-5",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-5/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0",
+          "resource_version": "2.0"
+        }
+      }
+    },
+    {
+      "name": "PAYMENT.REFUND.FAILED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "PAYMENT.REFUND.FAILED"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug6"
+        },
+        "body": {
+          "id": "WH-6",
+          "create_time": "2022-08-25T08:15:12.627Z",
+          "resource_type": "refund",
+          "event_type": "PAYMENT.REFUND.FAILED",
+          "summary": "A $ -79.99 USD sale payment was refunded",
+          "resource": {
+            "sale_id": "ID5",
+            "refund_reason_code": "BUYER_COMPLAINT",
+            "amount": {
+              "total": "79.99",
+              "currency": "USD"
+            },
+            "refund_from_received_amount": {
+              "value": "79.99",
+              "currency": "USD"
+            },
+            "create_time": "2022-08-21T03:02:29Z",
+            "refund_from_transaction_fee": {
+              "value": "0.00",
+              "currency": "USD"
+            },
+            "parent_payment": "PAYID-MLRFQUI8P328803GH544941C",
+            "update_time": "2022-08-25T08:15:08Z",
+            "total_refunded_amount": {
+              "value": "0.00",
+              "currency": "USD"
+            },
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v1/payments/refund/REF3",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v1/payments/payment/PAYID-MLRFQUI8P328803GH544941C",
+                "rel": "parent_payment",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v1/payments/sale/ID5",
+                "rel": "sale",
+                "method": "GET"
+              }
+            ],
+            "id": "REF3",
+            "state": "failed",
+            "refund_to_payer": {
+              "value": "79.99",
+              "currency": "USD"
+            },
+            "invoice_number": "OR2022072800001645"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-6",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-6/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0"
+        }
+      }
+    },
+    {
+      "name": "CUSTOMER.DISPUTE.CREATED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "CUSTOMER.DISPUTE.CREATED"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug7"
+        },
+        "body": {
+          "id": "WH-7",
+          "create_time": "2018-06-21T13:36:33.000Z",
+          "resource_type": "dispute",
+          "event_type": "CUSTOMER.DISPUTE.CREATED",
+          "summary": "A new dispute opened with Case # PP-000-042-663-135",
+          "resource": {
+            "disputed_transactions": [
+              {
+                "seller_transaction_id": "ID6",
+                "seller": {
+                  "merchant_id": "MERCHANT2",
+                  "name": "John Doe"
+                },
+                "items": [],
+                "seller_protection_eligible": true
+              }
+            ],
+            "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+            "dispute_channel": "INTERNAL",
+            "update_time": "2018-06-21T13:35:44.000Z",
+            "create_time": "2018-06-21T13:35:44.000Z",
+            "messages": [
+              {
+                "posted_by": "BUYER",
+                "time_posted": "2018-06-21T13:35:52.000Z",
+                "content": "qwqwqwq"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v1/customer/disputes/PP-000-042-663-135",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v1/customer/disputes/PP-000-042-663-135/send-message",
+                "rel": "send_message",
+                "method": "POST"
+              }
+            ],
+            "dispute_amount": {
+              "currency_code": "USD",
+              "value": "3.00"
+            },
+            "dispute_id": "PP-000-042-663-135",
+            "dispute_life_cycle_stage": "INQUIRY",
+            "status": "OPEN"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-7",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-7/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0"
+        }
+      }
+    },
+    {
+      "name": "CUSTOMER.DISPUTE.UPDATED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "CUSTOMER.DISPUTE.UPDATED"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug8"
+        },
+        "body": {
+          "id": "WH-8",
+          "create_time": "2018-06-21T13:41:45.000Z",
+          "resource_type": "dispute",
+          "event_type": "CUSTOMER.DISPUTE.UPDATED",
+          "summary": "A dispute was updated with case # PP-000-042-663-135",
+          "resource": {
+            "disputed_transactions": [
+              {
+                "seller_transaction_id": "ID6",
+                "seller": {
+                  "merchant_id": "MERCHANT2",
+                  "name": "John Doe"
+                },
+                "items": [],
+                "seller_protection_eligible": true
+              }
+            ],
+            "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+            "dispute_channel": "INTERNAL",
+            "update_time": "2018-06-21T13:37:55.000Z",
+            "create_time": "2018-06-21T13:35:44.000Z",
+            "messages": [
+              {
+                "posted_by": "BUYER",
+                "time_posted": "2018-06-21T13:35:52.000Z",
+                "content": "qwqwqwq"
+              },
+              {
+                "posted_by": "SELLER",
+                "time_posted": "2018-06-21T13:41:36.000Z",
+                "content": "Escalating to paypal"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v1/customer/disputes/PP-000-042-663-135",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v1/customer/disputes/PP-000-042-663-135/accept-claim",
+                "rel": "accept_claim",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v1/customer/disputes/PP-000-042-663-135/send-message",
+                "rel": "send_message",
+                "method": "POST"
+              }
+            ],
+            "dispute_amount": {
+              "currency_code": "USD",
+              "value": "3.00"
+            },
+            "dispute_id": "PP-000-042-663-135",
+            "dispute_life_cycle_stage": "INQUIRY",
+            "status": "OPEN"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-8",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-8/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0"
+        }
+      }
+    },
+    {
+      "name": "RISK.DISPUTE.CREATED",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/simulate-event",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "url": "https://example.com/paypal-webhook",
+          "event_type": "RISK.DISPUTE.CREATED"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "paypal-debug-id": "debug9"
+        },
+        "body": {
+          "id": "WH-9",
+          "create_time": "2015-04-27T12:27:59Z",
+          "resource_type": "dispute",
+          "event_type": "RISK.DISPUTE.CREATED",
+          "summary": "A new dispute opened with Case # PP-000-001-202-018",
+          "resource": {
+            "buyer_account_number": "1680371069474696023",
+            "buyer_email": "coolbuyer@example.com",
+            "buyer_payment_id": "ID7",
+            "dispute_channel": 1,
+            "seller_email": "coolseller@example.com",
+            "dispute_reason": 2,
+            "seller_account_number": "1741545641006354220",
+            "dispute_id": "PP-000-001-202-018",
+            "dispute_creation_date": 1430132049000,
+            "dispute_status": 1000,
+            "dispute_message_history": [
+              {
+                "message": "Tamil testing. Making INR to SNAD.",
+                "actor": 1
+              }
+            ],
+            "dispute_category": 1,
+            "dispute_amount": {
+              "currency": "USD",
+              "value": "1001"
+            },
+            "seller_payment_id": "ID8"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-9",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-9/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0"
+        }
+      }
+    }
+  ]
+}
