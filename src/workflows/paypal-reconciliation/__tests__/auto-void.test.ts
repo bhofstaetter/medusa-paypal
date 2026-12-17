@@ -9,6 +9,7 @@ import {
   canceledOrderSince,
   paymentRow,
   paypalOrder,
+  emptyHistory,
   searchRoute,
   sessionRow,
   setup,
@@ -94,26 +95,23 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID with Transaction Search', () => {
     },
   };
 
-  it.each([
-    ['false', 0, 'authorization-void-disabled'],
-    [undefined, 1, 'authorization-without-session'],
-  ])('with "%s" sends %i void requests for a session-less authorization', async (value, voids, kind) => {
-    const calls = mockPayPal({
-      [searchRoute()]: { body: { transaction_details: [TX], total_pages: 1 } },
-      'GET /v2/payments/authorizations/TX1': { body: { id: 'TX1', status: 'CREATED' } },
-      'POST /v2/payments/authorizations/TX1/void': { status: 204 },
-    });
-    const world = setup([], {});
+  // It may belong to another shop or app on the same PayPal account
+  it.each(['false', undefined])(
+    'with "%s" never voids a session-less authorization, only reports it',
+    async (value) => {
+      const calls = mockPayPal({
+        [searchRoute()]: { body: { transaction_details: [TX], total_pages: 1 } },
+        ...emptyHistory,
+        'GET /v2/payments/authorizations/TX1': { body: { id: 'TX1', status: 'CREATED' } },
+      });
+      const world = setup([], {});
 
-    await reconcilePayPalPayments(
-      world.container,
-      { ...ENV, PAYPAL_TRANSACTION_SEARCH: 'true', PAYPAL_RECONCILIATION_AUTO_VOID: value },
-      NOW,
-    );
+      await reconcilePayPalPayments(world.container, { ...ENV, PAYPAL_RECONCILIATION_AUTO_VOID: value }, NOW);
 
-    expect({
-      voids: calls.filter(({ path }) => path.endsWith('/void')).length,
-      kinds: kindsOf(world.events),
-    }).toEqual({ voids, kinds: [kind] });
-  });
+      expect({
+        voids: calls.filter(({ path }) => path.endsWith('/void')).length,
+        kinds: kindsOf(world.events),
+      }).toEqual({ voids: 0, kinds: ['authorization-without-session'] });
+    },
+  );
 });

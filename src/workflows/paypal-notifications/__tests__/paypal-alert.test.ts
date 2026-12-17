@@ -37,6 +37,8 @@ const MAIL_KINDS = [
   'authorization-expiring-payment-link',
   'authorization-void-disabled',
   'transaction-search-not-permitted',
+  'capture-without-session',
+  'webhook-events-missing',
 ];
 const FEED_ONLY_KINDS = [
   'refund-not-recorded',
@@ -245,7 +247,7 @@ describe('meaning of an alert', () => {
     ],
     [
       'authorization-without-session',
-      'PayPal führte eine Autorisierung ohne bekannte Zahlungssitzung; der Abgleich hat sie bereits storniert.',
+      'PayPal hält eine Autorisierung (CREATED), deren Zahlungssitzung die Datenbank dieses Shops nicht kennt. Sie kann zu einem anderen Shop oder einer anderen App auf demselben PayPal-Konto gehören, darum storniert der Abgleich sie nicht; das Geld des Käufers bleibt reserviert, bis sie storniert wird oder nach 29 Tagen verfällt.',
     ],
     [
       'authorization-without-order',

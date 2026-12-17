@@ -27,8 +27,13 @@ describe('reconcilePayPalPaymentsJob', () => {
     await reconcilePayPalPaymentsJob(container);
 
     expect([queries.length, requests.map(({ method, url }) => `${method} ${new URL(url).pathname}`)]).toEqual([
-      4,
-      ['POST /v1/oauth2/token', 'GET /v1/reporting/transactions', 'GET /v2/checkout/orders/ORDER1'],
+      5,
+      [
+        'POST /v1/oauth2/token',
+        'GET /v1/reporting/transactions',
+        'GET /v1/reporting/transactions',
+        'GET /v2/checkout/orders/ORDER1',
+      ],
     ]);
   });
 

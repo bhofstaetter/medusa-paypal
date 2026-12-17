@@ -2,12 +2,17 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { findPayPalSessionsToReconcile } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/sessions';
+import {
+  findPayPalSessionsByPayPalIds,
+  findPayPalSessionsToReconcile,
+} from '../.medusa/server/src/workflows/paypal-reconciliation/lib/sessions';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
   createCart,
   fakePayPal,
+  loginAsAdmin,
+  paymentOfCart,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
@@ -54,6 +59,53 @@ medusaIntegrationTestRunner({
         before: [true, false, true, false],
         afterCancel: true,
         dayAfterCancel: false,
+      });
+    });
+
+    it('finds a session by the PayPal ids Medusa stores and selects it hourly for 6 hours after a refund', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      const session = await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call) => ({
+        status: 201,
+        body: { id: 'REF1', status: 'COMPLETED', amount: JSON.parse(call.body ?? '{}').amount },
+      });
+      const payment = await paymentOfCart(container, cartId);
+      const headers = await loginAsAdmin(api, container);
+      expect((await api.post(`/admin/payments/${payment.id}/refund`, { amount: 30 }, { headers })).status).toBe(200);
+      const query = container.resolve(ContainerRegistrationKeys.QUERY);
+      const found = async (paypalIds: string[]) =>
+        (await findPayPalSessionsByPayPalIds(query, paypalIds)).map(({ id, paypal_ids, payment: paid }) => ({
+          id,
+          paypal_ids,
+          refund_ids: paid?.refund_ids,
+        }));
+      const selectedAt = async (ms: number) =>
+        (await findPayPalSessionsToReconcile(query, new Date(ms))).some(({ id }) => id === session.id);
+      const sessionOf = { id: session.id, paypal_ids: [PAYPAL_ORDER_ID, 'CAP1'], refund_ids: ['REF1'] };
+      // Session and capture 40 days old (not in this hour of the week), so that only the refund selects it
+      const fortyDaysAgo = new Date(Date.now() - 40 * 24 * HOUR_MS);
+      const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
+      await pg('payment_session').where({ id: session.id }).update({ created_at: fortyDaysAgo });
+      await pg('payment').where({ id: payment.id }).update({ created_at: fortyDaysAgo, captured_at: fortyDaysAgo });
+
+      expect({
+        byCapture: await found(['CAP1']),
+        byOrder: await found([PAYPAL_ORDER_ID]),
+        unknown: await found(['CAP9']),
+        inSixHours: await selectedAt(Date.now() + 5 * HOUR_MS),
+        afterSixHours: await selectedAt(Date.now() + 7 * HOUR_MS),
+      }).toEqual({
+        byCapture: [sessionOf],
+        byOrder: [sessionOf],
+        unknown: [],
+        inSixHours: true,
+        afterSixHours: false,
       });
     });
   },

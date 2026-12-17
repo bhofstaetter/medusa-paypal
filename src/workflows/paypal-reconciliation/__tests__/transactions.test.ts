@@ -67,13 +67,12 @@ describe('classifyTransactions authorizations', () => {
 });
 
 describe('classifyTransactions captures', () => {
-  it.each([
-    ['S', 'capture-without-order'],
-    ['P', 'payment-pending-without-order'],
-  ])('names an unknown session for a capture with status %s as %s', (status, kind) => {
+  it.each(['S', 'P'])('names an unknown session for a capture with status %s as capture-without-session', (status) => {
     const transaction = captureTransactionOf({ transaction_status: status });
 
-    expect(classifyTransactions([transaction], NONE, NOW)).toEqual([{ kind, customField: SESSION, transaction }]);
+    expect(classifyTransactions([transaction], NONE, NOW)).toEqual([
+      { kind: 'capture-without-session', customField: SESSION, transaction },
+    ]);
   });
 
   it.each(['D', undefined])('ignores a capture with status %s', (status) => {
@@ -156,6 +155,12 @@ describe('isExplainedBy', () => {
     ],
     ['a void event of a captured payment', { transaction_event_code: 'T9900' }, captured, false],
     ['a refund recorded in Medusa', { transaction_event_code: 'T1107' }, recorded, true],
+    [
+      'a refund Medusa made',
+      { transaction_event_code: 'T1107' },
+      sessionStateOf({ payment: paymentStateOf({ refund_ids: ['TX1'] }) }),
+      true,
+    ],
     ['a refund not recorded in Medusa', { transaction_event_code: 'T1107' }, captured, false],
     ['a refund without a payment', { transaction_event_code: 'T1107' }, withoutOrder, false],
     ['a pending refund', { transaction_event_code: 'T1107', transaction_status: 'P' }, recorded, false],

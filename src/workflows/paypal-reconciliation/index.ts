@@ -1,1 +1,1 @@
-export { reconcilePayPalPayments } from './lib/reconcile';
+export { reconcilePayPalPayments, reconcilePayPalSessionsOf } from './lib/reconcile';

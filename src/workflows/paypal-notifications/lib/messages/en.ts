@@ -72,8 +72,8 @@ export const enMessages = {
       'What to do: do not cancel the order, as that also refunds the paid main payment. In the admin, on the order, choose "Abandon link payment" at the payment link; the server first checks with PayPal again that no money is held any more, voids only this payment and makes the order editable again. Then create a new payment link. If the button is missing or the action is refused (for example for a failed or pending capture), check the payment in PayPal and resolve it there; still do not cancel the order.',
     ],
     'authorization-without-session': [
-      'PayPal had an authorization without a known payment session; the reconciliation has already voided it.',
-      'What to do: nothing if no other shop uses the same PayPal account; if one does, check in that shop whether an order lost its payment.',
+      "PayPal holds an authorization (CREATED) whose payment session this shop's database does not know. It can belong to another shop or app on the same PayPal account, so the reconciliation does not void it; the buyer's money stays on hold until it is voided or expires after 29 days.",
+      'What to do: check whether another shop, app or test setup uses the same PayPal account and owns it (custom_field below). If none does, void it in PayPal (Activity → Void) and let the buyer order again if needed.',
     ],
     'void-failed': [
       "Medusa tried to void a PayPal authorization (order canceled or order completion aborted), but PayPal did not confirm the void; the buyer's money stays on hold. For a canceled order, the reconciliation retries on its own after 1 hour if the case is unambiguous and PAYPAL_RECONCILIATION_AUTO_VOID is not set to false; otherwise it reports it as canceled-order-authorization-open.",
@@ -96,12 +96,20 @@ export const enMessages = {
       'What to do: start the capture in the admin; do not cancel the order, as that also refunds the paid main payment. If the capture fails because the authorization has expired, in the admin, on the order, choose "Abandon link payment" at the payment link and then create a new payment link.',
     ],
     'transaction-search-not-permitted': [
-      'PayPal refuses Transaction Search to the REST app of the shop. The reconciliation needs it: without it, it checks payments older than 6 hours only once a week, so refunds, voids and captures made directly in PayPal and other changes at PayPal are found late.',
+      'PayPal refuses Transaction Search to the REST app of the shop. The reconciliation needs it: without it, changes at PayPal whose webhook is lost, such as refunds, voids and captures made directly in PayPal, are found only by its weekly check.',
       'What to do: in the PayPal developer dashboard, open the REST app whose client ID the shop uses, enable "Transaction Search" under its features and save. PayPal can take a few hours to apply it. This alert comes again every day until the reconciliation can use Transaction Search.',
     ],
+    'capture-without-session': [
+      "PayPal took money (or is still reviewing it, PENDING) for a payment session this shop's database does not know. It can belong to another shop or app on the same PayPal account, so the reconciliation changes nothing.",
+      'What to do: check whether another shop, app or test setup uses the same PayPal account and has an order for it (custom_field below). If none does, find the buyer in PayPal and refund the payment there, or create the order by hand.',
+    ],
+    'webhook-events-missing': [
+      'The PayPal webhook of the shop does not send all events the plugin needs (missing below). Changes at PayPal such as refunds or voids made in PayPal then reach the shop only through the hourly reconciliation, hours later.',
+      'What to do: in the PayPal developer dashboard, open the REST app whose client ID the shop uses, edit its webhook and tick the missing events. This alert comes again every day until they are added.',
+    ],
     'authorization-void-disabled': [
-      "A PayPal authorization exists without an order (or without a payment session in Medusa). The automatic void is switched off with PAYPAL_RECONCILIATION_AUTO_VOID=false, so the reconciliation voided nothing; the buyer's money stays on hold.",
-      'What to do: decide yourself. If the order is missing, for example after a database restore, create the order again or contact the buyer, and capture the authorization (authorization_id or transaction_id below) before it expires after 29 days; if it is no longer wanted, void it in PayPal (Activity → Void). Once the variable is removed, the reconciliation voids such authorizations on its own again.',
+      "A PayPal authorization exists without an order. The automatic void is switched off with PAYPAL_RECONCILIATION_AUTO_VOID=false, so the reconciliation voided nothing; the buyer's money stays on hold.",
+      'What to do: decide yourself. If the order is missing, for example after a database restore, create the order again or contact the buyer, and capture the authorization (authorization_id below) before it expires after 29 days; if it is no longer wanted, void it in PayPal (Activity → Void). Once the variable is removed, the reconciliation voids such authorizations on its own again.',
     ],
     'authorization-expiring': [
       'The authorization is not captured yet and expires for good in less than 24 hours; after that the money can no longer be captured and the buyer has to pay again.',

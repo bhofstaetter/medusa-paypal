@@ -1,41 +1,48 @@
 import type { Logger, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
-import {
-  PayPalApiError,
-  PayPalClient,
-  errorMessageOf,
-  isMedusaRefund,
-  pathId,
-  voidAuthorization,
-} from '../../../providers/paypal/client';
+import { PayPalApiError, PayPalClient, errorMessageOf, pathId } from '../../../providers/paypal/client';
 import { emitPayPalAlert } from '../../paypal-checkout';
-import { findPayPalSessionsByIds } from './sessions';
+import { findPayPalSessionsByIds, findPayPalSessionsByPayPalIds } from './sessions';
 import { classifyTransactions, isExplainedBy, latestVersionsOf, sessionIdOf } from './transactions';
 import type { SessionState, TransactionFinding, TransactionInfo } from './types';
 
 type SearchPage = { transaction_details?: { transaction_info?: TransactionInfo }[]; total_pages?: number };
 
-// Overlaps 24 runs: a transaction PayPal lists late, or a run that fails or is missed, is still read by a later run
-export const TRANSACTION_WINDOW_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+// Read every run: a transaction PayPal lists late, or a run that fails or is missed for up to a week, is still read
+export const TRANSACTION_WINDOW_MS = 7 * DAY_MS;
+// Older transactions up to 180 days are read once a day, one slice per hour of the day; slices overlap by 1 hour
+const HISTORY_SLICE_MS = 7.5 * DAY_MS;
 const NOT_PERMITTED_KIND = 'transaction-search-not-permitted';
-const FAILED_REFUND_STATUSES = new Set(['D', 'V']);
 
 const rfc3339 = (date: Date) => date.toISOString().replace(/\.\d+Z$/, 'Z');
 
+export function searchWindowsOf(now: Date) {
+  const recentStart = now.getTime() - TRANSACTION_WINDOW_MS;
+  const slice = new Date(now).getUTCHours();
+  const historyEnd = recentStart - slice * HISTORY_SLICE_MS;
+  return [
+    { start: new Date(recentStart), end: now },
+    { start: new Date(historyEnd - HISTORY_SLICE_MS), end: new Date(historyEnd) },
+  ];
+}
+
 async function alertNotPermitted(container: MedusaContainer, logger: Logger, error: PayPalApiError, now: Date) {
   logger.error(
-    `[paypal] ALERT ${NOT_PERMITTED_KIND}: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal to payments older than 6 hours are found only by the weekly check (${errorMessageOf(error)})`,
+    `[paypal] ALERT ${NOT_PERMITTED_KIND}: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (${errorMessageOf(error)})`,
   );
   // One alert per day while it lasts
   await emitPayPalAlert(container, { kind: NOT_PERMITTED_KIND, reference: now.toISOString().slice(0, 10), ids: {} });
 }
 
-async function searchTransactions(container: MedusaContainer, client: PayPalClient, now: Date) {
-  const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
+class NotPermitted extends Error {}
+
+async function searchWindow(logger: Logger, client: PayPalClient, start: Date, end: Date) {
   const window = new URLSearchParams({
-    start_date: rfc3339(new Date(now.getTime() - TRANSACTION_WINDOW_MS)),
-    end_date: rfc3339(now),
+    start_date: rfc3339(start),
+    end_date: rfc3339(end),
     fields: 'transaction_info',
     balance_affecting_records_only: 'N',
     page_size: '500',
@@ -54,9 +61,7 @@ async function searchTransactions(container: MedusaContainer, client: PayPalClie
       totalPages = body.total_pages ?? 1;
     } catch (error) {
       if (error instanceof PayPalApiError && error.httpStatus === 403) {
-        // oxlint-disable-next-line no-await-in-loop -- ends the search
-        await alertNotPermitted(container, logger, error, now);
-        return transactions;
+        throw new NotPermitted(errorMessageOf(error), { cause: error });
       }
       // A failed page does not hide the later ones; the next runs read it again
       logger.error(`[paypal] transaction-search failed for page ${page}: ${errorMessageOf(error)}`);
@@ -65,129 +70,106 @@ async function searchTransactions(container: MedusaContainer, client: PayPalClie
   return transactions;
 }
 
-// A Medusa refund carries no session id; the capture it refunds does
-async function sessionIdsOfFailedMedusaRefunds(logger: Logger, client: PayPalClient, transactions: TransactionInfo[]) {
-  const captureIds = transactions.flatMap((transaction) =>
-    isMedusaRefund({ custom_id: transaction.custom_field }) &&
-    FAILED_REFUND_STATUSES.has(transaction.transaction_status ?? '') &&
-    transaction.paypal_reference_id
-      ? [transaction.paypal_reference_id]
-      : [],
-  );
-  const sessionIds: string[] = [];
-  for (const captureId of new Set(captureIds)) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- failed refunds are rare
-      const capture = await client.request<{ custom_id?: string }>(
-        'get capture',
-        'GET',
-        `/v2/payments/captures/${pathId('payment', captureId)}`,
-      );
-      sessionIds.push(...(capture.custom_id ? [capture.custom_id] : []));
-    } catch (error) {
-      logger.error(`[paypal] transaction-search failed for capture ${captureId}: ${errorMessageOf(error)}`);
+async function searchTransactions(container: MedusaContainer, client: PayPalClient, now: Date) {
+  const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
+  const transactions: TransactionInfo[] = [];
+  try {
+    for (const { start, end } of searchWindowsOf(now)) {
+      // oxlint-disable-next-line no-await-in-loop -- windows sequentially, to spare PayPal rate limits
+      transactions.push(...(await searchWindow(logger, client, start, end)));
     }
+  } catch (error) {
+    if (!(error instanceof NotPermitted) || !(error.cause instanceof PayPalApiError)) {
+      throw error;
+    }
+    await alertNotPermitted(container, logger, error.cause, now);
   }
-  return sessionIds;
+  return transactions;
 }
 
-async function actOnTransactionFinding(
+// Never voids: Transaction Search lists the whole PayPal account, also payments of other shops or apps on it
+async function reportTransactionFinding(
   container: MedusaContainer,
   logger: Logger,
   client: PayPalClient,
   finding: TransactionFinding,
-  autoVoid: boolean,
 ) {
   const { customField, transaction } = finding;
-  if (finding.kind !== 'authorization-without-session') {
-    logger.error(
-      `[paypal] ALERT transaction-search ${finding.kind} ${JSON.stringify({
-        custom_field: customField,
-        transaction_id: transaction.transaction_id,
-        paypal_reference_id: transaction.paypal_reference_id,
-        amount: transaction.transaction_amount,
-      })}`,
-    );
-    await emitPayPalAlert(container, {
-      kind: finding.kind,
-      reference: customField,
-      ids: {
-        transaction_id: transaction.transaction_id,
-        paypal_reference_id: transaction.paypal_reference_id,
-        custom_field: customField,
-      },
-      amount: transaction.transaction_amount,
-    });
-    return;
+  const isAuthorization = finding.kind === 'authorization-without-session';
+  if (isAuthorization) {
+    const authorizationPath = `/v2/payments/authorizations/${pathId('payment', transaction.transaction_id)}`;
+    const { status } = await client.request<{ status?: string }>('get authorization', 'GET', authorizationPath);
+    if (status !== 'CREATED') {
+      return;
+    }
   }
-  const authorizationPath = `/v2/payments/authorizations/${pathId('payment', transaction.transaction_id)}`;
-  const { status } = await client.request<{ status?: string }>('get authorization', 'GET', authorizationPath);
-  if (status !== 'CREATED') {
-    return;
-  }
-  if (!autoVoid) {
-    logger.error(
-      `[paypal] ALERT transaction-search authorization-void-disabled ${JSON.stringify({ custom_field: customField, transaction_id: transaction.transaction_id })}: no Medusa session exists, PAYPAL_RECONCILIATION_AUTO_VOID=false keeps the authorization`,
-    );
-    await emitPayPalAlert(container, {
-      kind: 'authorization-void-disabled',
-      reference: transaction.transaction_id,
-      ids: { transaction_id: transaction.transaction_id, custom_field: customField },
-      amount: transaction.transaction_amount,
-    });
-    return;
-  }
-  await voidAuthorization(client, customField, transaction.transaction_id);
-  logger.info(
-    `[paypal] transaction-search voided authorization ${transaction.transaction_id} of ${customField}: no Medusa session exists`,
+  const reference = isAuthorization ? {} : { paypal_reference_id: transaction.paypal_reference_id };
+  logger.error(
+    `[paypal] ALERT transaction-search ${finding.kind} ${JSON.stringify({ custom_field: customField, transaction_id: transaction.transaction_id, ...reference, amount: transaction.transaction_amount })}`,
   );
+  // Captures by session, as the reconciliation of a session names them; authorizations by their own id
   await emitPayPalAlert(container, {
     kind: finding.kind,
-    reference: transaction.transaction_id,
-    ids: { transaction_id: transaction.transaction_id, custom_field: customField },
+    reference: isAuthorization ? transaction.transaction_id : customField,
+    ids: { transaction_id: transaction.transaction_id, ...reference, custom_field: customField },
     amount: transaction.transaction_amount,
   });
 }
 
-// Sessions whose PayPal transactions changed in the window in a way Medusa does not show yet
+function sessionOf(
+  transaction: TransactionInfo,
+  byId: Map<string, SessionState>,
+  byPayPalId: Map<string, SessionState>,
+) {
+  const sessionId = sessionIdOf(transaction);
+  return sessionId === undefined ? byPayPalId.get(transaction.paypal_reference_id ?? '') : byId.get(sessionId);
+}
+
+// Sessions whose PayPal transactions changed in a way Medusa does not show yet
 export async function changedSessionsOf(
   container: MedusaContainer,
   client: PayPalClient,
   now: Date,
-  options: { autoVoid: boolean; unknownSessions: boolean },
 ): Promise<SessionState[]> {
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const transactions = latestVersionsOf(await searchTransactions(container, client, now));
-  const refundSessionIds = await sessionIdsOfFailedMedusaRefunds(logger, client, transactions);
-  const sessionIds = [
-    ...new Set([...transactions.flatMap((transaction) => sessionIdOf(transaction) ?? []), ...refundSessionIds]),
-  ];
-  let sessions: SessionState[];
+  const query = container.resolve(ContainerRegistrationKeys.QUERY);
+  const sessionIds = new Set(transactions.flatMap((transaction) => sessionIdOf(transaction) ?? []));
+  // Rows without a session id, such as refunds Medusa made, name the capture, authorization or order they belong to
+  const paypalIds = new Set(
+    transactions.flatMap((transaction) =>
+      sessionIdOf(transaction) === undefined && transaction.paypal_reference_id
+        ? [transaction.paypal_reference_id]
+        : [],
+    ),
+  );
+  let byId: Map<string, SessionState>;
+  let byPayPalId: Map<string, SessionState>;
   try {
-    sessions = await findPayPalSessionsByIds(container.resolve(ContainerRegistrationKeys.QUERY), sessionIds);
+    const sessions = await findPayPalSessionsByIds(query, [...sessionIds]);
+    byId = new Map(sessions.map((session) => [session.id, session]));
+    const referenced = await findPayPalSessionsByPayPalIds(query, [...paypalIds]);
+    byPayPalId = new Map(referenced.flatMap((session) => session.paypal_ids.map((id) => [id, session])));
   } catch (error) {
     logger.error(`[paypal] transaction-search failed: ${errorMessageOf(error)}`);
     return [];
   }
-  const known = new Set(sessions.map(({ id }) => id));
-  const findings = options.unknownSessions ? classifyTransactions(transactions, known, now) : [];
-  for (const finding of findings) {
+  for (const finding of classifyTransactions(transactions, new Set(byId.keys()), now)) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
-      await actOnTransactionFinding(container, logger, client, finding, options.autoVoid);
+      await reportTransactionFinding(container, logger, client, finding);
     } catch (error) {
       logger.error(
         `[paypal] transaction-search failed for transaction ${finding.transaction.transaction_id}: ${errorMessageOf(error)}`,
       );
     }
   }
-  const byId = new Map(sessions.map((session) => [session.id, session]));
-  const changed = new Set(refundSessionIds);
+  const changed = new Map<string, SessionState>();
   for (const transaction of transactions) {
-    const session = byId.get(sessionIdOf(transaction) ?? '');
+    const session = sessionOf(transaction, byId, byPayPalId);
     if (session && !isExplainedBy(transaction, session)) {
-      changed.add(session.id);
+      changed.set(session.id, session);
     }
   }
-  return sessions.filter(({ id }) => changed.has(id));
+  return [...changed.values()];
 }

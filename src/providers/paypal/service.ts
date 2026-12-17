@@ -62,6 +62,8 @@ import {
   deletedSessionAlertOf,
   failedWebhookLogOf,
   orderIdOf,
+  PAYPAL_RECONCILE_EVENT,
+  reconcileRequestOf,
   rejectedWebhookLogOf,
   requiresManualAction,
   unsignedWebhookLogOf,
@@ -69,7 +71,7 @@ import {
   webhookAlertLogOf,
   webhookAlertOf,
 } from './lib/webhook';
-import type { WebhookEvent } from './lib/webhook';
+import type { ReconcileRequest, WebhookEvent } from './lib/webhook';
 import { checkWebhookSignature, isJson } from './lib/webhook-signature';
 
 type Options = {
@@ -473,6 +475,10 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         return { action: PaymentActions.FAILED };
       }
       const event = payload.data as WebhookEvent;
+      const reconcileRequest = reconcileRequestOf(event);
+      if (reconcileRequest) {
+        await this.emitReconcileRequest(reconcileRequest);
+      }
       if (requiresManualAction(event)) {
         this.logger.error(webhookAlertLogOf(event));
         await this.emitAlert(webhookAlertOf(event));
@@ -540,6 +546,15 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       await this.eventBus.emit({ name: PAYPAL_ALERT_EVENT, data: alert });
     } catch (error) {
       this.logger.warn(`[paypal] Alert event failed: ${errorMessageOf(error)}`);
+    }
+  }
+
+  // Without it, reconciliation still finds the change through Transaction Search, only later
+  private async emitReconcileRequest(request: ReconcileRequest): Promise<void> {
+    try {
+      await this.eventBus.emit({ name: PAYPAL_RECONCILE_EVENT, data: request });
+    } catch (error) {
+      this.logger.warn(`[paypal] Reconcile event failed: ${errorMessageOf(error)}`);
     }
   }
 

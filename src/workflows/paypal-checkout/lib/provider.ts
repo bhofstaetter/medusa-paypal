@@ -17,6 +17,7 @@ const ProviderOptions = z.object({
   client_id: z.string(),
   client_secret: z.string(),
   environment: z.enum(['sandbox', 'production']).optional(),
+  webhook_id: z.string().optional(),
 });
 
 type Limits = ConstructorParameters<typeof PayPalClient>[3];
@@ -24,9 +25,7 @@ type Limits = ConstructorParameters<typeof PayPalClient>[3];
 // Keyed by the loaded configuration, so the client and its OAuth token live as long as it
 const clients = new WeakMap<ConfigModule, Map<Limits, PayPalClient>>();
 
-// The provider options in medusa-config.ts are the only source of the PayPal credentials, also for the plugin parts
-export function payPalClientOf(container: Pick<MedusaContainer, 'resolve'>, limits?: Limits): PayPalClient | undefined {
-  const config = container.resolve<ConfigModule>(ContainerRegistrationKeys.CONFIG_MODULE);
+function providerEntryOf(config: ConfigModule) {
   const payment = PaymentModuleConfig.safeParse(config.modules?.[Modules.PAYMENT]);
   const entry = payment.data?.options.providers.find(
     ({ resolve, id }) => resolve === PROVIDER_RESOLVE || id === PROVIDER_CONFIG_ID,
@@ -39,6 +38,21 @@ export function payPalClientOf(container: Pick<MedusaContainer, 'resolve'>, limi
       MedusaError.Types.INVALID_DATA,
       `Register the PayPal provider with id "${PROVIDER_CONFIG_ID}" (provider ID ${PAYPAL_PROVIDER_ID}); found id "${String(entry.id)}"`,
     );
+  }
+  return entry;
+}
+
+export function payPalWebhookIdOf(container: Pick<MedusaContainer, 'resolve'>): string | undefined {
+  const entry = providerEntryOf(container.resolve<ConfigModule>(ContainerRegistrationKeys.CONFIG_MODULE));
+  return entry && ProviderOptions.parse(entry['options']).webhook_id;
+}
+
+// The provider options in medusa-config.ts are the only source of the PayPal credentials, also for the plugin parts
+export function payPalClientOf(container: Pick<MedusaContainer, 'resolve'>, limits?: Limits): PayPalClient | undefined {
+  const config = container.resolve<ConfigModule>(ContainerRegistrationKeys.CONFIG_MODULE);
+  const entry = providerEntryOf(config);
+  if (!entry) {
+    return undefined;
   }
   const byLimits = clients.get(config) ?? new Map<Limits, PayPalClient>();
   clients.set(config, byLimits);

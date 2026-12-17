@@ -23,6 +23,7 @@ const MIN_ATTEMPT_MS = 1000;
 const ID_PATTERNS = {
   order: /^[A-Z0-9]{1,36}$/,
   payment: /^[A-Za-z0-9_-]{1,64}$/,
+  webhook: /^[A-Za-z0-9_-]{1,50}$/,
 };
 
 export function pathId(kind: keyof typeof ID_PATTERNS, id: string): string {

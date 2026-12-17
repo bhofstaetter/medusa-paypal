@@ -72,8 +72,8 @@ export const deMessages = {
       'Was tun: die Bestellung nicht stornieren, das erstattet auch die bezahlte Hauptzahlung. Im Admin an der Bestellung beim Zahlungslink „Link-Zahlung aufgeben“ wählen; der Server prüft vorher frisch bei PayPal, dass kein Geld mehr gehalten wird, storniert nur diese Zahlung und gibt die Bestellung wieder zur Bearbeitung frei. Danach einen neuen Zahlungslink erstellen. Fehlt der Knopf oder lehnt die Aktion ab (z. B. bei einem gescheiterten oder ausstehenden Einzug), die Zahlung in PayPal prüfen und dort klären; die Bestellung trotzdem nicht stornieren.',
     ],
     'authorization-without-session': [
-      'PayPal führte eine Autorisierung ohne bekannte Zahlungssitzung; der Abgleich hat sie bereits storniert.',
-      'Was tun: nichts, solange kein anderer Shop dasselbe PayPal-Konto nutzt; sonst dort prüfen, ob eine Bestellung ihre Zahlung verloren hat.',
+      'PayPal hält eine Autorisierung (CREATED), deren Zahlungssitzung die Datenbank dieses Shops nicht kennt. Sie kann zu einem anderen Shop oder einer anderen App auf demselben PayPal-Konto gehören, darum storniert der Abgleich sie nicht; das Geld des Käufers bleibt reserviert, bis sie storniert wird oder nach 29 Tagen verfällt.',
+      'Was tun: prüfen, ob ein anderer Shop, eine andere App oder ein Testaufbau dasselbe PayPal-Konto nutzt und sie dort hingehört (custom_field unten). Gehört sie nirgends hin, in PayPal stornieren (Aktivität → Stornieren) und den Käufer bei Bedarf neu bestellen lassen.',
     ],
     'void-failed': [
       'Medusa wollte eine PayPal-Autorisierung stornieren (Bestellung storniert oder Bestellabschluss abgebrochen), PayPal hat das Stornieren nicht bestätigt; das Geld des Käufers bleibt reserviert. Bei einer stornierten Bestellung versucht der Abgleich es nach 1 Stunde selbst erneut, wenn der Fall eindeutig ist und PAYPAL_RECONCILIATION_AUTO_VOID nicht auf false steht, sonst meldet er ihn als canceled-order-authorization-open.',
@@ -96,12 +96,20 @@ export const deMessages = {
       'Was tun: den Einzug im Admin auslösen; die Bestellung nicht stornieren, das erstattet auch die bezahlte Hauptzahlung. Scheitert der Einzug, weil die Autorisierung abgelaufen ist, im Admin an der Bestellung beim Zahlungslink „Link-Zahlung aufgeben“ wählen und danach einen neuen Zahlungslink erstellen.',
     ],
     'transaction-search-not-permitted': [
-      'PayPal verweigert der REST-App des Shops die Transaktionssuche (Transaction Search). Der Abgleich braucht sie: ohne sie prüft er Zahlungen, die älter als 6 Stunden sind, nur einmal pro Woche; Erstattungen, Stornos und Einzüge direkt in PayPal und andere Änderungen bei PayPal fallen dann spät auf.',
+      'PayPal verweigert der REST-App des Shops die Transaktionssuche (Transaction Search). Der Abgleich braucht sie: ohne sie findet er Änderungen bei PayPal, deren Webhook verloren geht, etwa Erstattungen, Stornos und Einzüge direkt in PayPal, erst bei seiner wöchentlichen Prüfung.',
       'Was tun: im PayPal Developer Dashboard die REST-App öffnen, deren Client-ID der Shop verwendet, bei ihren Funktionen "Transaction Search" aktivieren und speichern. PayPal kann einige Stunden brauchen, bis es wirkt. Dieser Alarm kommt jeden Tag wieder, bis der Abgleich die Transaktionssuche nutzen kann.',
     ],
+    'capture-without-session': [
+      'PayPal hat Geld eingezogen (oder prüft es noch, PENDING) für eine Zahlungssitzung, die die Datenbank dieses Shops nicht kennt. Es kann zu einem anderen Shop oder einer anderen App auf demselben PayPal-Konto gehören, darum ändert der Abgleich nichts.',
+      'Was tun: prüfen, ob ein anderer Shop, eine andere App oder ein Testaufbau dasselbe PayPal-Konto nutzt und dort eine Bestellung dazu hat (custom_field unten). Gehört es nirgends hin, den Käufer in PayPal suchen und die Zahlung dort erstatten oder die Bestellung von Hand anlegen.',
+    ],
+    'webhook-events-missing': [
+      'Der PayPal-Webhook des Shops sendet nicht alle Ereignisse, die das Plugin braucht (missing unten). Änderungen bei PayPal wie Erstattungen oder Stornos direkt in PayPal kommen dann erst über den stündlichen Abgleich an, Stunden später.',
+      'Was tun: im PayPal Developer Dashboard die REST-App öffnen, deren Client-ID der Shop verwendet, ihren Webhook bearbeiten und die fehlenden Ereignisse anhaken. Dieser Alarm kommt jeden Tag wieder, bis sie ergänzt sind.',
+    ],
     'authorization-void-disabled': [
-      'Eine PayPal-Autorisierung besteht, zu ihr gibt es keine Bestellung (bzw. keine Zahlungssitzung in Medusa). Der automatische Storno ist mit PAYPAL_RECONCILIATION_AUTO_VOID=false abgeschaltet, der Abgleich hat nichts storniert; das Geld des Käufers bleibt reserviert.',
-      'Was tun: selbst entscheiden. Fehlt die Bestellung z. B. nach einer Datenbank-Wiederherstellung, die Bestellung neu anlegen oder den Käufer kontaktieren und die Autorisierung (authorization_id bzw. transaction_id unten) bis zum Verfall nach 29 Tagen einziehen; ist sie nicht mehr gewollt, in PayPal stornieren (Aktivität → Stornieren). Nach dem Entfernen der Variable storniert der Abgleich solche Autorisierungen wieder selbst.',
+      'Eine PayPal-Autorisierung besteht, zu ihr gibt es keine Bestellung. Der automatische Storno ist mit PAYPAL_RECONCILIATION_AUTO_VOID=false abgeschaltet, der Abgleich hat nichts storniert; das Geld des Käufers bleibt reserviert.',
+      'Was tun: selbst entscheiden. Fehlt die Bestellung z. B. nach einer Datenbank-Wiederherstellung, die Bestellung neu anlegen oder den Käufer kontaktieren und die Autorisierung (authorization_id unten) bis zum Verfall nach 29 Tagen einziehen; ist sie nicht mehr gewollt, in PayPal stornieren (Aktivität → Stornieren). Nach dem Entfernen der Variable storniert der Abgleich solche Autorisierungen wieder selbst.',
     ],
     'authorization-expiring': [
       'Die Autorisierung ist noch nicht eingezogen und verfällt in weniger als 24 Stunden endgültig; danach ist das Geld nicht mehr einziehbar und der Käufer muss neu zahlen.',

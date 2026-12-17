@@ -9,13 +9,7 @@ const VOID_EVENT_CODES = new Set(['T1302', 'T9900']);
 const REFUND_EVENT_CODE = 'T1107';
 // Currency conversions accompany a payment or refund of the same session and change nothing
 const CONVERSION_EVENT_CODE = /^T02/;
-const CAPTURE_KINDS: ReadonlyMap<
-  string,
-  Exclude<TransactionFinding['kind'], 'authorization-without-session'>
-> = new Map([
-  ['S', 'capture-without-order'],
-  ['P', 'payment-pending-without-order'],
-]);
+const OPEN_CAPTURE_STATUSES = new Set(['S', 'P']);
 
 export const sessionIdOf = ({ custom_field }: TransactionInfo) =>
   custom_field !== undefined && SESSION_ID.test(custom_field) ? custom_field : undefined;
@@ -58,12 +52,17 @@ export function isExplainedBy(transaction: TransactionInfo, session: SessionStat
     return payment === null || payment.canceled_at !== null;
   }
   if (code === REFUND_EVENT_CODE && status === 'S') {
-    return payment?.refund_keys.some((key) => recordedRefundIdOf(key) === transaction.transaction_id) ?? false;
+    // Refunds Medusa made are in the payment data; refunds made in PayPal and booked by the plugin are in the refund keys
+    return (
+      (payment?.refund_ids.includes(transaction.transaction_id) ||
+        payment?.refund_keys.some((key) => recordedRefundIdOf(key) === transaction.transaction_id)) ??
+      false
+    );
   }
   return false;
 }
 
-// Transactions of sessions this database does not know (deleted, or of another shop on the same PayPal account)
+// Transactions of sessions this database does not know (deleted, or of another shop or app on the same PayPal account)
 export function classifyTransactions(
   transactions: TransactionInfo[],
   knownSessionIds: ReadonlySet<string>,
@@ -80,9 +79,8 @@ export function classifyTransactions(
         ? [{ kind: 'authorization-without-session', customField, transaction }]
         : [];
     }
-    const captureKind = CAPTURE_KINDS.get(transaction.transaction_status ?? '');
-    return code === CAPTURE_EVENT_CODE && captureKind !== undefined
-      ? [{ kind: captureKind, customField, transaction }]
+    return code === CAPTURE_EVENT_CODE && OPEN_CAPTURE_STATUSES.has(transaction.transaction_status ?? '')
+      ? [{ kind: 'capture-without-session', customField, transaction }]
       : [];
   });
 }

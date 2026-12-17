@@ -1,6 +1,6 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 
-import { formatAmount } from '../../../providers/paypal/client';
+import { formatAmount, refundIdsOf } from '../../../providers/paypal/client';
 import { isPaymentLinkCollection } from '../../payment-links';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import type { SessionState } from './types';
@@ -57,13 +57,28 @@ function refundKeysOf(refunds: unknown): string[] {
 }
 
 type Range = { $gte?: Date; $lt?: Date };
+type PaymentFilters = {
+  captured_at?: Range | null;
+  canceled_at?: Range | null;
+  data?: Record<string, { $in: string[] }>;
+  refunds?: { created_at: Range };
+};
 type SessionFilters = {
   created_at?: Range;
   status?: 'authorized';
   id?: string | string[];
-  $or?: { created_at: Range }[];
-  payment?: { captured_at: null; canceled_at: null };
+  data?: Record<string, { $in: string[] }>;
+  $or?: SessionFilters[];
+  payment?: PaymentFilters;
 };
+
+const REFERENCE_FIELDS = ['paypal_order_id', 'authorization_id', 'capture_id'];
+
+// The PayPal ids Transaction Search names as paypal_reference_id: order, authorization, capture
+function paypalIdsOf(...sources: (Record<string, unknown> | undefined)[]): string[] {
+  const ids = sources.flatMap((data) => REFERENCE_FIELDS.map((field) => data?.[field]));
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))];
+}
 
 async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, filters: SessionFilters) {
   const { data } = await query.graph({
@@ -77,6 +92,7 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
       'payment.currency_code',
       'payment.captured_at',
       'payment.canceled_at',
+      'payment.data',
       'payment.captures.id',
       'payment.captures.created_at',
       'payment.refunds.amount',
@@ -92,10 +108,12 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
   });
   return data.map((row): SessionState => {
     const orderId: unknown = row.data.paypal_order_id;
+    const paymentData: Record<string, unknown> | undefined = row.payment?.data ?? undefined;
     return {
       id: row.id,
       created_at: new Date(row.created_at),
       paypal_order_id: typeof orderId === 'string' && orderId !== '' ? orderId : null,
+      paypal_ids: paypalIdsOf(row.data, paymentData),
       order_id: row.payment_collection.order?.id ?? null,
       order_canceled:
         row.payment_collection.order?.status === 'canceled' || row.payment_collection.order?.canceled_at != null,
@@ -113,6 +131,7 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
             capture_rows: captureRowsOf(row.payment.captures),
             refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
             refund_keys: refundKeysOf(row.payment.refunds),
+            refund_ids: refundIdsOf(paymentData),
           }
         : null,
     };
@@ -126,8 +145,31 @@ export async function findPayPalSession(query: Pick<RemoteQueryFunction, 'graph'
 
 const since = (now: Date, ageMs: number) => ({ $gte: new Date(now.getTime() - ageMs) });
 
+const CHUNK = 1000;
+
+async function inChunks(ids: string[], find: (chunk: string[]) => Promise<SessionState[]>) {
+  const sessions: SessionState[] = [];
+  for (let start = 0; start < ids.length; start += CHUNK) {
+    // oxlint-disable-next-line no-await-in-loop -- one query at a time spares the database
+    sessions.push(...(await find(ids.slice(start, start + CHUNK))));
+  }
+  return sessions;
+}
+
 export function findPayPalSessionsByIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: string[]) {
-  return ids.length === 0 ? Promise.resolve([]) : findPayPalSessions(query, { id: ids });
+  return inChunks(ids, (chunk) => findPayPalSessions(query, { id: chunk }));
+}
+
+// Sessions whose PayPal order, authorization or capture has one of these ids
+export function findPayPalSessionsByPayPalIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: string[]) {
+  return inChunks(ids, (chunk) =>
+    findPayPalSessions(query, {
+      $or: [
+        { data: { paypal_order_id: { $in: chunk } } },
+        ...REFERENCE_FIELDS.map((field) => ({ payment: { data: { [field]: { $in: chunk } } } })),
+      ],
+    }),
+  );
 }
 
 function isInOldWindows({ created_at, payment, order_id }: SessionState, now: Date) {
@@ -163,7 +205,7 @@ async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'gr
   return findPayPalSessionsByIds(query, ids);
 }
 
-// Everything else reaches reconciliation through Transaction Search, as a change at PayPal
+// Everything else reaches reconciliation as a change at PayPal: by webhook or through Transaction Search
 export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const recent = await findPayPalSessions(query, { created_at: since(now, RECENT_MS) });
   // After authorizing, every session with a payment is authorized (payment-module.js authorizePaymentSession_)
@@ -172,10 +214,18 @@ export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunct
     created_at: since(now, LOOKBACK_MS),
     payment: { captured_at: null, canceled_at: null },
   });
+  // A capture, void or refund in Medusa can show a finding only after the 1-hour wait, or none at PayPal at all
+  const changedInMedusa = await findPayPalSessions(query, {
+    $or: [
+      { payment: { captured_at: since(now, RECENT_MS) } },
+      { payment: { canceled_at: since(now, RECENT_MS) } },
+      { payment: { refunds: { created_at: since(now, RECENT_MS) } } },
+    ],
+  });
   const canceledOrders = await findSessionsOfCanceledOrders(query, now);
   const sweep = (await findPayPalSessions(query, { $or: sweepRangesOf(now) })).filter((session) =>
     isInOldWindows(session, now),
   );
-  const sessions = [...recent, ...openAuthorizations, ...canceledOrders, ...sweep];
+  const sessions = [...recent, ...openAuthorizations, ...changedInMedusa, ...canceledOrders, ...sweep];
   return [...new Map(sessions.map((session) => [session.id, session])).values()];
 }

@@ -12,7 +12,7 @@ import {
   recordedRefundKeyOf,
   voidAuthorization,
 } from '../../../providers/paypal/client';
-import type { PayPalAlert, PayPalClient } from '../../../providers/paypal/client';
+import type { PayPalAlert, PayPalClient, ReconcileRequest } from '../../../providers/paypal/client';
 import {
   emitPayPalAlert,
   isOrderOfPaymentCanceled,
@@ -22,9 +22,15 @@ import {
 } from '../../paypal-checkout';
 import { flagOf } from '../env-flag';
 import { REFUND_TOLERANCE, classify, canceledOrderVoidVerdictOf, paypalFactsOf, refundsToRecordOf } from './classify';
-import { findPayPalSession, findPayPalSessionsToReconcile } from './sessions';
+import {
+  findPayPalSession,
+  findPayPalSessionsByIds,
+  findPayPalSessionsByPayPalIds,
+  findPayPalSessionsToReconcile,
+} from './sessions';
 import { changedSessionsOf } from './transaction-search';
 import type { FindingKind, PayPalOrderState, SessionState } from './types';
+import { checkWebhookSubscription } from './webhook-subscription';
 
 type Env = Record<string, string | undefined>;
 
@@ -250,7 +256,7 @@ async function settledFindingsOf(
   };
 }
 
-async function reconcileSession(
+async function reconcileSessionNow(
   container: MedusaContainer,
   client: PayPalClient,
   session: SessionState,
@@ -276,6 +282,31 @@ async function reconcileSession(
   }
 }
 
+const SESSION_LOCK_EXPIRE_SECONDS = 10 * 60;
+
+// The hourly run and a webhook can name the same session at once; one reconciles it, the other skips it
+async function reconcileSession(
+  container: MedusaContainer,
+  client: PayPalClient,
+  session: SessionState,
+  now: Date,
+  autoVoid: boolean,
+) {
+  const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+  const key = `paypal-reconciliation:${session.id}`;
+  const ownerId = randomUUID();
+  try {
+    await locking.acquire(key, { ownerId, expire: SESSION_LOCK_EXPIRE_SECONDS });
+  } catch {
+    return;
+  }
+  try {
+    await reconcileSessionNow(container, client, session, now, autoVoid);
+  } finally {
+    await locking.release(key, { ownerId }).catch(() => undefined);
+  }
+}
+
 // Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
 export const PARALLEL_SESSIONS = 8;
 
@@ -292,6 +323,20 @@ async function forEachBounded<T>(items: T[], work: (item: T) => Promise<void>) {
 }
 
 const RUN_LOCK = 'paypal-reconciliation';
+const REMOVED_FLAG = 'PAYPAL_TRANSACTION_SEARCH';
+let removedFlagLogged = false;
+
+function autoVoidOf(container: MedusaContainer, env: Env) {
+  if (env[REMOVED_FLAG] !== undefined && !removedFlagLogged) {
+    removedFlagLogged = true;
+    container
+      .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+      .info(
+        `[paypal] ${REMOVED_FLAG} no longer has an effect: reconciliation always uses Transaction Search and only reports transactions of unknown payment sessions; remove the variable`,
+      );
+  }
+  return flagOf('PAYPAL_RECONCILIATION_AUTO_VOID', env.PAYPAL_RECONCILIATION_AUTO_VOID) !== false;
+}
 const RUN_LOCK_EXPIRE_SECONDS = 60 * 60;
 
 export async function reconcilePayPalPayments(container: MedusaContainer, env: Env, now = new Date()) {
@@ -300,9 +345,7 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
     return;
   }
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
-  const autoVoid = flagOf('PAYPAL_RECONCILIATION_AUTO_VOID', env.PAYPAL_RECONCILIATION_AUTO_VOID) !== false;
-  // Transaction Search is required; false only keeps reconciliation away from transactions of unknown sessions
-  const unknownSessions = flagOf('PAYPAL_TRANSACTION_SEARCH', env.PAYPAL_TRANSACTION_SEARCH) !== false;
+  const autoVoid = autoVoidOf(container, env);
   const locking = container.resolve<ILockingModule>(Modules.LOCKING);
   const ownerId = randomUUID();
   try {
@@ -312,11 +355,39 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
     return;
   }
   try {
-    const changed = await changedSessionsOf(container, client, now, { autoVoid, unknownSessions });
+    await checkWebhookSubscription(container, client, now);
+    const changed = await changedSessionsOf(container, client, now);
     const selected = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
     const sessions = [...new Map([...selected, ...changed].map((session) => [session.id, session])).values()];
     await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
   } finally {
     await locking.release(RUN_LOCK, { ownerId }).catch(() => undefined);
   }
+}
+
+// For a webhook whose change Medusa does not book: reconciles the sessions it names right away
+export async function reconcilePayPalSessionsOf(
+  container: MedusaContainer,
+  request: ReconcileRequest,
+  env: Env,
+  now = new Date(),
+) {
+  const client = payPalClientOf(container);
+  if (!client) {
+    return;
+  }
+  const autoVoid = autoVoidOf(container, env);
+  const query = container.resolve(ContainerRegistrationKeys.QUERY);
+  let sessions: SessionState[];
+  try {
+    const named = await findPayPalSessionsByIds(query, request.session_ids);
+    const referenced = await findPayPalSessionsByPayPalIds(query, request.paypal_ids);
+    sessions = [...new Map([...named, ...referenced].map((session) => [session.id, session])).values()];
+  } catch (error) {
+    container
+      .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+      .error(`[paypal] reconciliation failed for webhook ${JSON.stringify(request)}: ${errorMessageOf(error)}`);
+    return;
+  }
+  await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
 }

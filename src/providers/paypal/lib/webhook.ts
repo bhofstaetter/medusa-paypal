@@ -2,6 +2,7 @@ import type { WebhookActionResult } from '@medusajs/framework/types';
 import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
 
 import type { PayPalAlert } from './alerts';
+import { isMedusaRefund } from './refunds';
 import type { PayPalAmount } from './types';
 
 type Resource = {
@@ -11,6 +12,8 @@ type Resource = {
   amount?: Partial<PayPalAmount>;
   dispute_amount?: Partial<PayPalAmount>;
   disputed_transactions?: { seller_transaction_id?: string }[];
+  status?: string;
+  links?: { href: string; rel: string }[];
 };
 
 export type WebhookEvent = {
@@ -45,6 +48,42 @@ const MANUAL_EVENTS = new Set([
   'PAYMENT.REFUND.FAILED',
   'RISK.DISPUTE.CREATED',
 ]);
+
+export const PAYPAL_RECONCILE_EVENT = 'paypal.reconcile-session';
+
+// Payment session ids and PayPal ids (order, authorization, capture) that name the session to reconcile
+export type ReconcileRequest = { session_ids: string[]; paypal_ids: string[] };
+
+// Changes Medusa does not book from a webhook; reconciling the session at once books or reports them
+const RECONCILED_EVENTS = new Set([
+  'PAYMENT.AUTHORIZATION.VOIDED',
+  'PAYMENT.CAPTURE.REFUNDED',
+  'PAYMENT.CAPTURE.REVERSED',
+  'PAYMENT.CAPTURE.DECLINED',
+  'PAYMENT.CAPTURE.DENIED',
+  'PAYMENT.REFUND.FAILED',
+]);
+
+export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | undefined {
+  const { resource } = event;
+  if (!RECONCILED_EVENTS.has(event.event_type ?? '') || !resource) {
+    return undefined;
+  }
+  // Medusa books its own completed refunds; reading the order then would race that booking
+  if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED' && resource.status === 'COMPLETED' && isMedusaRefund(resource)) {
+    return undefined;
+  }
+  // A refund names its capture only by the link up
+  const upId = resource.links
+    ?.find(({ rel }) => rel === 'up')
+    ?.href.split('/')
+    .pop();
+  const ids = [resource.id, upId, resource.supplementary_data?.related_ids?.order_id];
+  return {
+    session_ids: resource.custom_id && !isMedusaRefund(resource) ? [resource.custom_id] : [],
+    paypal_ids: ids.filter((id): id is string => typeof id === 'string' && id !== ''),
+  };
+}
 
 export function requiresManualAction(event: WebhookEvent): boolean {
   const type = event.event_type ?? '';

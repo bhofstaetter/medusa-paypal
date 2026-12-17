@@ -23,12 +23,14 @@ type MedusaPaymentState = {
   capture_rows: { id: string; created_at: Date | null }[];
   refunded_amount: number;
   refund_keys: string[];
+  refund_ids: string[];
 };
 
 export type SessionState = {
   id: string;
   created_at: Date;
   paypal_order_id: string | null;
+  paypal_ids: string[];
   order_id: string | null;
   order_canceled: boolean;
   order_status: string | null;
@@ -69,10 +71,8 @@ export type TransactionInfo = {
   custom_field?: string;
 };
 
-export type TransactionFinding =
-  | { kind: 'authorization-without-session'; customField: string; transaction: TransactionInfo }
-  | {
-      kind: 'capture-without-order' | 'payment-pending-without-order';
-      customField: string;
-      transaction: TransactionInfo;
-    };
+export type TransactionFinding = {
+  kind: 'authorization-without-session' | 'capture-without-session';
+  customField: string;
+  transaction: TransactionInfo;
+};

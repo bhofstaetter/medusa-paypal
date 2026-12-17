@@ -44,7 +44,7 @@ describe('reconcilePayPalPayments', () => {
     vi.unstubAllGlobals();
   });
 
-  it('queries recent sessions, open authorizations, canceled orders and this hour of the weekly check', async () => {
+  it('queries recent sessions, open authorizations, payments captured, canceled or refunded in Medusa, canceled orders and this hour of the weekly check', async () => {
     const { container, queries, fetchStub } = setup([], {});
     vi.stubGlobal('fetch', fetchStub);
 
@@ -65,6 +65,18 @@ describe('reconcilePayPalPayments', () => {
           status: 'authorized',
           created_at: { $gte: new Date('2025-12-11T12:00:00Z') },
           payment: { captured_at: null, canceled_at: null },
+        },
+      },
+      {
+        entity: 'payment_session',
+        fields: expect.any(Array),
+        filters: {
+          provider_id: 'pp_paypal_paypal',
+          $or: [
+            { payment: { captured_at: { $gte: new Date('2026-01-10T06:00:00Z') } } },
+            { payment: { canceled_at: { $gte: new Date('2026-01-10T06:00:00Z') } } },
+            { payment: { refunds: { created_at: { $gte: new Date('2026-01-10T06:00:00Z') } } } },
+          ],
         },
       },
       {
@@ -94,6 +106,20 @@ describe('reconcilePayPalPayments', () => {
     await reconcilePayPalPayments(container, ENV);
 
     expect(outcomesOf(logs)).toEqual(['canceled-order-not-refunded']);
+  });
+
+  it('finds a refund in Medusa of an old payment that never reached PayPal within the hour', async () => {
+    const refunds = [{ amount: 2, idempotency_key: 'ref_1', created_at: HOURS_AGO(2).toISOString() }];
+    const payment = paymentRow({ created_at: DAYS_AGO(40), captured_at: DAYS_AGO(40), refunds });
+    const row = sessionRow({ created_at: DAYS_AGO(40), status: 'authorized', payment, ...withOrder });
+    const { container, logs, fetchStub } = setup([row], {
+      ORDER1: paypalOrder({ captures: [capture('COMPLETED', '10.50', 40 * 24)] }),
+    });
+    vi.stubGlobal('fetch', fetchStub);
+
+    await reconcilePayPalPayments(container, ENV);
+
+    expect(outcomesOf(logs)).toEqual(['refund-missing-at-paypal']);
   });
 
   it('reads the PayPal order of a session both lookups find only once', async () => {

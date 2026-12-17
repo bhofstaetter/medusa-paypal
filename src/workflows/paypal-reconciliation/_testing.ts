@@ -18,6 +18,7 @@ export const paymentStateOf = (overrides: Partial<MedusaPaymentState> = {}): Med
   capture_rows: [],
   refunded_amount: 0,
   refund_keys: [],
+  refund_ids: [],
   ...overrides,
 });
 
@@ -25,6 +26,7 @@ export const sessionStateOf = (overrides: Partial<SessionState> = {}): SessionSt
   id: 'payses_1',
   created_at: HOURS_AGO(5),
   paypal_order_id: 'ORDER1',
+  paypal_ids: ['ORDER1'],
   order_id: 'order_1',
   order_canceled: false,
   order_status: null,
@@ -35,35 +37,61 @@ export const sessionStateOf = (overrides: Partial<SessionState> = {}): SessionSt
   ...overrides,
 });
 
-// Transaction Search window of a run at NOW: the last 24 hours
+// Transaction Search windows of a run at NOW: the last 7 days, and the history slice of UTC hour 12
 export const searchRoute = (page = 1) =>
-  `GET /v1/reporting/transactions?start_date=2026-01-09T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
+  `GET /v1/reporting/transactions?start_date=2026-01-03T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
+export const historyRoute = (page = 1) =>
+  `GET /v1/reporting/transactions?start_date=2025-09-28T00%3A00%3A00Z&end_date=2025-10-05T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
+export const EMPTY_SEARCH = { body: { page: 1, total_items: 0, total_pages: 0 } };
+export const emptyHistory = { [historyRoute()]: EMPTY_SEARCH };
 
 // PayPal credentials come from the provider options in the container, not from the environment
 export const ENV: Record<string, string | undefined> = {};
 
 type Row = Record<string, unknown>;
 type Range = { $gte?: Date; $lt?: Date };
+type JsonFilter = Record<string, { $in: string[] }>;
+type PaymentFilter = {
+  captured_at?: Range | null;
+  canceled_at?: Range | null;
+  data?: JsonFilter;
+  refunds?: { created_at: Range };
+};
 type GraphFilters = {
   created_at?: Range;
   canceled_at?: Range;
   status?: string;
   id?: string | string[];
+  data?: JsonFilter;
   $or?: GraphFilters[];
-  payment?: { captured_at: null; canceled_at: null };
+  payment?: PaymentFilter;
 };
 type GraphQuery = { entity: string; filters: GraphFilters; withDeleted?: boolean };
 
 const dateOf = (value: unknown) => (value instanceof Date ? value : new Date(String(value)));
 const inRange = (value: unknown, { $gte, $lt }: Range) =>
   value != null && ($gte === undefined || dateOf(value) >= $gte) && ($lt === undefined || dateOf(value) < $lt);
+const matchesDate = (value: unknown, filter: Range | null | undefined) =>
+  filter === undefined || (filter === null ? value == null : inRange(value, filter));
+const matchesJson = (data: unknown, filter: JsonFilter | undefined) =>
+  filter === undefined ||
+  Object.entries(filter).every(([field, { $in }]) => {
+    const value: unknown = data !== null && typeof data === 'object' ? Reflect.get(data, field) : undefined;
+    return typeof value === 'string' && $in.includes(value);
+  });
 
-type Payment = { captured_at?: unknown; canceled_at?: unknown } | null;
+type Payment = {
+  captured_at?: unknown;
+  canceled_at?: unknown;
+  data?: unknown;
+  refunds?: { created_at?: unknown }[];
+} | null;
 
 // Mirrors the filters of the reconciliation queries the way Postgres applies them
 export function matcherOf(filters: GraphFilters): (row: Row) => boolean {
   const ids = filters.id === undefined ? undefined : new Set([filters.id].flat());
   const alternatives = filters.$or?.map(matcherOf);
+  const paymentFilter = filters.payment;
   return (row) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- rows are built by sessionRow and paymentRow
     const payment = row.payment as Payment;
@@ -71,8 +99,17 @@ export function matcherOf(filters: GraphFilters): (row: Row) => boolean {
       (filters.created_at === undefined || inRange(row.created_at, filters.created_at)) &&
       (filters.status === undefined || row.status === filters.status) &&
       (ids === undefined || ids.has(String(row.id))) &&
+      matchesJson(row.data, filters.data) &&
       (alternatives === undefined || alternatives.some((matches) => matches(row))) &&
-      (filters.payment === undefined || (payment != null && payment.captured_at == null && payment.canceled_at == null))
+      (paymentFilter === undefined ||
+        (payment != null &&
+          matchesDate(payment.captured_at, paymentFilter.captured_at) &&
+          matchesDate(payment.canceled_at, paymentFilter.canceled_at) &&
+          matchesJson(payment.data, paymentFilter.data) &&
+          (paymentFilter.refunds === undefined ||
+            (payment.refunds ?? []).some(({ created_at }) =>
+              inRange(created_at, paymentFilter.refunds?.created_at ?? {}),
+            ))))
     );
   };
 }

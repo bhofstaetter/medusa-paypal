@@ -183,18 +183,88 @@ describe('getWebhookActionAndData', () => {
     });
   });
 
-  it('raises no alert for a refund, which the reconciliation covers', async () => {
+  it('asks for reconciliation of the session at once for a refund made in PayPal, without an alert', async () => {
     mockPayPal(verified);
     const { service, logged, emitted } = createService();
+    const refund = {
+      id: 'REF1',
+      status: 'COMPLETED',
+      custom_id: 'payses_1',
+      links: [{ rel: 'up', href: 'https://api-m.paypal.com/v2/payments/captures/CAP1', method: 'GET' }],
+    };
 
     const result = await service.getWebhookActionAndData(
-      payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: captureResource }),
+      payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: refund }),
     );
 
     expect({ result, logged, emitted }).toEqual({
       result: { action: PaymentActions.NOT_SUPPORTED },
       logged: [],
-      emitted: [],
+      emitted: [
+        { name: 'paypal.reconcile-session', data: { session_ids: ['payses_1'], paypal_ids: ['REF1', 'CAP1'] } },
+      ],
+    });
+  });
+
+  it('leaves a completed refund Medusa made to Medusa', async () => {
+    mockPayPal(verified);
+    const { service, emitted } = createService();
+    const refund = { id: 'REF1', status: 'COMPLETED', custom_id: 'medusa-refund.ref_1' };
+
+    await service.getWebhookActionAndData(payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: refund }));
+
+    expect(emitted).toEqual([]);
+  });
+
+  it('asks for reconciliation of the session of a void at PayPal by session, authorization and order id', async () => {
+    mockPayPal(verified);
+    const { service, emitted } = createService();
+    const voided = {
+      id: 'AUTH1',
+      status: 'VOIDED',
+      custom_id: 'payses_1',
+      supplementary_data: { related_ids: { order_id: 'ORDER1' } },
+      amount: captureResource.amount,
+    };
+
+    const result = await service.getWebhookActionAndData(
+      payload({ event_type: 'PAYMENT.AUTHORIZATION.VOIDED', resource: voided }),
+    );
+
+    expect({ action: result.action, emitted }).toEqual({
+      action: PaymentActions.CANCELED,
+      emitted: [
+        {
+          name: 'paypal.reconcile-session',
+          data: { session_ids: ['payses_1'], paypal_ids: ['AUTH1', 'ORDER1'] },
+        },
+      ],
+    });
+  });
+
+  it.each(['PAYMENT.CAPTURE.REVERSED', 'PAYMENT.CAPTURE.DECLINED', 'PAYMENT.CAPTURE.DENIED', 'PAYMENT.REFUND.FAILED'])(
+    'asks for reconciliation of the session and alerts for %s',
+    async (event_type) => {
+      mockPayPal(verified);
+      const { service, emitted } = createService();
+
+      await service.getWebhookActionAndData(payload({ event_type, resource: captureResource }));
+
+      expect(emitted.map(({ name }) => name)).toEqual(['paypal.reconcile-session', 'paypal.alert']);
+    },
+  );
+
+  it('logs when the reconcile event cannot be emitted and still answers', async () => {
+    mockPayPal(verified);
+    const { service, logged } = createService({ failingEventBus: true });
+
+    const result = await service.getWebhookActionAndData(
+      payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { id: 'REF1', custom_id: 'payses_1' } }),
+    );
+
+    expect({ result, logged }).toEqual({
+      result: { action: PaymentActions.NOT_SUPPORTED },
+      logged: [expect.stringMatching(/^\[paypal\] Reconcile event failed: /)],
     });
   });
 

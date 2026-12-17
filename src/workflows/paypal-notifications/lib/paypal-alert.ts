@@ -28,6 +28,8 @@ const MAIL_KINDS = new Set([
   'authorization-expiring-payment-link',
   'authorization-void-disabled',
   'transaction-search-not-permitted',
+  'capture-without-session',
+  'webhook-events-missing',
   'PAYMENT.CAPTURE.REVERSED',
   'PAYMENT.CAPTURE.DENIED',
   'PAYMENT.CAPTURE.DECLINED',

@@ -2,9 +2,9 @@ import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
-import { errorBody, mockPayPal } from '../../../providers/paypal/_testing';
+import { errorBody, mockPayPal as mockRoutes } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
-import { graphOf, lockingOf, searchRoute } from '../_testing';
+import { EMPTY_SEARCH, emptyHistory, graphOf, historyRoute, lockingOf, searchRoute } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 const NOW = new Date('2026-01-10T12:00:00Z');
@@ -45,7 +45,6 @@ const paypalOrderRoute = (payments: object) => ({
 const authorizationStatus = (id: string, status: string) => ({
   [`GET /v2/payments/authorizations/${id}`]: { body: { id, status } },
 });
-const voidRoute = (id: string) => ({ [`POST /v2/payments/authorizations/${id}/void`]: { status: 204 } });
 
 type SessionRow = {
   id: string;
@@ -99,15 +98,16 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
   return logs;
 }
 
+// Every run also reads the history slice of its hour; empty unless a test gives it rows
+const mockPayPal = (routes: Parameters<typeof mockRoutes>[0]) => mockRoutes({ ...emptyHistory, ...routes });
 const paths = (calls: { method: string; path: string }[]) => calls.map(({ method, path }) => `${method} ${path}`);
 
 describe('PayPal Transaction Search reconciliation', () => {
-  it('reads every page of the last 24 hours in one window', async () => {
+  it('reads every page of the last 7 days, then the history slice of this hour', async () => {
     const calls = mockPayPal({
       [searchRoute(1)]: page([transaction({ custom_field: 'INVOICE-1' })], 1, 2),
       [searchRoute(2)]: page([transaction({ transaction_id: 'TX2' })], 2, 2),
       ...authorizationStatus('TX2', 'CREATED'),
-      ...voidRoute('TX2'),
     });
 
     await run([]);
@@ -115,42 +115,50 @@ describe('PayPal Transaction Search reconciliation', () => {
     expect(paths(calls)).toEqual([
       searchRoute(1),
       searchRoute(2),
+      historyRoute(1),
       'GET /v2/payments/authorizations/TX2',
-      'POST /v2/payments/authorizations/TX2/void',
     ]);
   });
 
-  it.each(['T1300', 'T1301'])('voids a %s authorization without a Medusa session with a request id', async (code) => {
-    const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_event_code: code })]),
+  it.each(['T1300', 'T1301'])(
+    'reports a %s authorization without a Medusa session and never voids it: it may belong to another shop or app',
+    async (code) => {
+      const calls = mockPayPal({
+        [searchRoute(1)]: page([transaction({ transaction_event_code: code })]),
+        ...authorizationStatus('TX1', 'CREATED'),
+      });
+
+      const logs = await run([]);
+
+      expect({ posts: paths(calls).filter((call) => call.startsWith('POST')), logs, events }).toEqual({
+        posts: [],
+        logs: [
+          `error [paypal] ALERT transaction-search authorization-without-session ${JSON.stringify({
+            custom_field: SESSION,
+            transaction_id: 'TX1',
+            amount: { currency_code: 'EUR', value: '10.50' },
+          })}`,
+        ],
+        events: [
+          {
+            kind: 'authorization-without-session',
+            reference: 'TX1',
+            ids: { transaction_id: 'TX1', custom_field: SESSION },
+            amount: { currency_code: 'EUR', value: '10.50' },
+          },
+        ],
+      });
+    },
+  );
+
+  it('reports an authorization found in the history slice too', async () => {
+    mockPayPal({
+      [searchRoute(1)]: EMPTY_SEARCH,
+      [historyRoute(1)]: page([transaction({ transaction_initiation_date: hoursAgo(60 * 24) })]),
       ...authorizationStatus('TX1', 'CREATED'),
-      ...voidRoute('TX1'),
     });
 
-    const logs = await run([]);
-
-    expect({ requestId: calls.at(-1)?.headers['paypal-request-id'], logs }).toEqual({
-      requestId: expect.stringMatching(new RegExp(`^${SESSION}-void-[0-9a-f-]{36}$`)),
-      logs: [expect.stringMatching(/^info \[paypal\] transaction-search voided authorization TX1 .*payses_01HZ/)],
-    });
-  });
-
-  it('still reports a voided authorization of a session-less transaction when the void response is lost', async () => {
-    let voidSent = false;
-    const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_event_code: 'T1300' })]),
-      'GET /v2/payments/authorizations/TX1': () => ({ body: { id: 'TX1', status: voidSent ? 'VOIDED' : 'CREATED' } }),
-      'POST /v2/payments/authorizations/TX1/void': () => {
-        voidSent = true;
-        return { status: 422, body: errorBody('UNPROCESSABLE_ENTITY') };
-      },
-    });
-    const logs = await run([]);
-
-    expect({ voidRequests: calls.filter((call) => call.path.endsWith('/void')).length, logs }).toEqual({
-      voidRequests: 1,
-      logs: [expect.stringMatching(/^info \[paypal\] transaction-search voided authorization TX1/)],
-    });
+    expect(await run([])).toEqual([expect.stringContaining('ALERT transaction-search authorization-without-session')]);
   });
 
   it('ignores transactions whose custom_field is no Medusa session id', async () => {
@@ -165,7 +173,7 @@ describe('PayPal Transaction Search reconciliation', () => {
     const logs = await run([]);
 
     expect({ calls: paths(calls), logs }).toEqual({
-      calls: [searchRoute(1)],
+      calls: [searchRoute(1), historyRoute(1)],
       logs: [],
     });
   });
@@ -177,31 +185,32 @@ describe('PayPal Transaction Search reconciliation', () => {
 
     await run([]);
 
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 
-  it('reads the PayPal order of an existing session instead of voiding its authorization', async () => {
+  it('reads the PayPal order of an existing session', async () => {
     const calls = mockPayPal({ [searchRoute(1)]: page([transaction()]), ...paypalOrderRoute({}) });
 
     await run([sessionRow(SESSION)]);
 
-    expect(paths(calls)).toEqual([searchRoute(1), 'GET /v2/checkout/orders/ORDER1']);
+    expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1), 'GET /v2/checkout/orders/ORDER1']);
   });
 
-  it.each(['VOIDED', 'CAPTURED'])('does not void an authorization PayPal reports as %s', async (status) => {
+  it.each(['VOIDED', 'CAPTURED'])('does not report an authorization PayPal shows as %s', async (status) => {
     const calls = mockPayPal({ [searchRoute(1)]: page([transaction()]), ...authorizationStatus('TX1', status) });
 
-    await run([]);
+    const logs = await run([]);
 
-    expect(paths(calls).filter((call) => call.startsWith('POST'))).toEqual([]);
+    expect({ posts: paths(calls).filter((call) => call.startsWith('POST')), logs }).toEqual({ posts: [], logs: [] });
   });
 
-  it('alerts a capture without a Medusa session', async () => {
+  it.each(['S', 'P'])('reports a capture with status %s without a Medusa session', async (status) => {
     mockPayPal({
       [searchRoute(1)]: page([
         transaction({
           transaction_event_code: 'T0006',
-          paypal_reference_id: 'ORDER1',
+          transaction_status: status,
+          paypal_reference_id: 'ORDER9',
           paypal_reference_id_type: 'ODR',
         }),
       ]),
@@ -210,10 +219,10 @@ describe('PayPal Transaction Search reconciliation', () => {
     const logs = await run([]);
 
     expect(logs).toEqual([
-      `error [paypal] ALERT transaction-search capture-without-order ${JSON.stringify({
+      `error [paypal] ALERT transaction-search capture-without-session ${JSON.stringify({
         custom_field: SESSION,
         transaction_id: 'TX1',
-        paypal_reference_id: 'ORDER1',
+        paypal_reference_id: 'ORDER9',
         amount: { currency_code: 'EUR', value: '10.50' },
       })}`,
     ]);
@@ -228,7 +237,7 @@ describe('PayPal Transaction Search reconciliation', () => {
     const logs = await run([sessionRow(SESSION)]);
 
     expect({ calls: paths(calls), logs }).toEqual({
-      calls: [searchRoute(1), 'GET /v2/checkout/orders/ORDER1', 'GET /v2/checkout/orders/ORDER1'],
+      calls: [searchRoute(1), historyRoute(1), 'GET /v2/checkout/orders/ORDER1', 'GET /v2/checkout/orders/ORDER1'],
       logs: [expect.stringContaining('ALERT reconciliation capture-without-order')],
     });
   });
@@ -253,118 +262,79 @@ describe('PayPal Transaction Search reconciliation', () => {
     expect({ calls: paths(calls), logs, events }).toEqual({
       calls: [searchRoute(1), 'GET /v2/checkout/orders/ORDER1'],
       logs: [
-        'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal to payments older than 6 hours are found only by the weekly check (PayPal transaction search failed: 403 NOT_AUTHORIZED (debug id debug1))',
+        'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (PayPal transaction search failed: 403 NOT_AUTHORIZED (debug id debug1))',
       ],
       events: [{ kind: 'transaction-search-not-permitted', reference: '2026-01-10', ids: {} }],
     });
   });
 
-  it('logs other search failures as errors', async () => {
-    mockPayPal({ [searchRoute(1)]: { status: 400, body: invalidRequest } });
+  it('logs other search failures as errors and still reads the history slice', async () => {
+    const calls = mockPayPal({ [searchRoute(1)]: { status: 400, body: invalidRequest } });
 
     const logs = await run([]);
 
-    expect(logs).toEqual([
-      'error [paypal] transaction-search failed for page 1: PayPal transaction search failed: 400 INVALID_REQUEST (debug id debug1)',
-    ]);
-  });
-
-  it('reads the pages after a failed one; the next runs read the failed one again', async () => {
-    const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_id: 'TX1' })], 1, 3),
-      [searchRoute(2)]: { status: 400, body: invalidRequest },
-      [searchRoute(3)]: page([transaction({ transaction_id: 'TX3', custom_field: OTHER_SESSION })], 3, 3),
-      ...authorizationStatus('TX1', 'CREATED'),
-      ...voidRoute('TX1'),
-      ...authorizationStatus('TX3', 'CREATED'),
-      ...voidRoute('TX3'),
-    });
-
-    const logs = await run([]);
-
-    expect({ voids: paths(calls).filter((call) => call.startsWith('POST')), logs }).toEqual({
-      voids: ['POST /v2/payments/authorizations/TX1/void', 'POST /v2/payments/authorizations/TX3/void'],
+    expect({ calls: paths(calls), logs }).toEqual({
+      calls: [searchRoute(1), historyRoute(1)],
       logs: [
-        'error [paypal] transaction-search failed for page 2: PayPal transaction search failed: 400 INVALID_REQUEST (debug id debug1)',
-        `info [paypal] transaction-search voided authorization TX1 of ${SESSION}: no Medusa session exists`,
-        `info [paypal] transaction-search voided authorization TX3 of ${OTHER_SESSION}: no Medusa session exists`,
+        'error [paypal] transaction-search failed for page 1: PayPal transaction search failed: 400 INVALID_REQUEST (debug id debug1)',
       ],
     });
   });
 
-  it('continues with the next authorization when one cannot be voided', async () => {
-    const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction(), transaction({ transaction_id: 'TX2', custom_field: OTHER_SESSION })]),
-      'GET /v2/payments/authorizations/TX1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
-      ...authorizationStatus('TX2', 'CREATED'),
-      ...voidRoute('TX2'),
+  it('reads the pages after a failed one; the next runs read the failed one again', async () => {
+    mockPayPal({
+      [searchRoute(1)]: page([transaction({ transaction_id: 'TX1' })], 1, 3),
+      [searchRoute(2)]: { status: 400, body: invalidRequest },
+      [searchRoute(3)]: page([transaction({ transaction_id: 'TX3', custom_field: OTHER_SESSION })], 3, 3),
+      ...authorizationStatus('TX1', 'CREATED'),
+      ...authorizationStatus('TX3', 'CREATED'),
     });
 
     const logs = await run([]);
 
-    expect({ voided: paths(calls).includes('POST /v2/payments/authorizations/TX2/void'), logs: logs.length }).toEqual({
-      voided: true,
-      logs: 2,
-    });
+    expect(logs).toEqual([
+      'error [paypal] transaction-search failed for page 2: PayPal transaction search failed: 400 INVALID_REQUEST (debug id debug1)',
+      expect.stringContaining(`authorization-without-session {"custom_field":"${SESSION}","transaction_id":"TX1"`),
+      expect.stringContaining(
+        `authorization-without-session {"custom_field":"${OTHER_SESSION}","transaction_id":"TX3"`,
+      ),
+    ]);
   });
 
-  it.each(['', 'true'])(
-    'voids an authorization of an unknown session when PAYPAL_TRANSACTION_SEARCH is "%s"',
-    async (value) => {
-      const calls = mockPayPal({
-        [searchRoute(1)]: page([transaction()]),
-        ...authorizationStatus('TX1', 'CREATED'),
-        ...voidRoute('TX1'),
-      });
-
-      await run([], { PAYPAL_TRANSACTION_SEARCH: value });
-
-      expect(paths(calls)).toContain('POST /v2/payments/authorizations/TX1/void');
-    },
-  );
-
-  it('still searches with PAYPAL_TRANSACTION_SEARCH=false, but leaves transactions of unknown sessions alone', async () => {
-    const calls = mockPayPal({
-      [searchRoute(1)]: page([
-        transaction(),
-        transaction({ transaction_id: 'TX2', transaction_event_code: 'T0006', custom_field: OTHER_SESSION }),
-      ]),
-    });
-
-    const logs = await run([], { PAYPAL_TRANSACTION_SEARCH: 'false' });
-
-    expect({ calls: paths(calls), logs }).toEqual({ calls: [searchRoute(1)], logs: [] });
-  });
-});
-
-describe('PayPal Transaction Search reconciliation details', () => {
-  it('names the failed PayPal operation when the authorization cannot be read', async () => {
+  it('continues with the next authorization when one cannot be read', async () => {
     mockPayPal({
-      [searchRoute(1)]: page([transaction()]),
+      [searchRoute(1)]: page([transaction(), transaction({ transaction_id: 'TX2', custom_field: OTHER_SESSION })]),
       'GET /v2/payments/authorizations/TX1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
+      ...authorizationStatus('TX2', 'CREATED'),
     });
 
     const logs = await run([]);
 
     expect(logs).toEqual([
       'error [paypal] transaction-search failed for transaction TX1: PayPal get authorization failed: 404 RESOURCE_NOT_FOUND (debug id debug1)',
+      expect.stringContaining(
+        `authorization-without-session {"custom_field":"${OTHER_SESSION}","transaction_id":"TX2"`,
+      ),
     ]);
   });
 
-  it('names the failed PayPal operation when the authorization cannot be voided', async () => {
-    mockPayPal({
-      [searchRoute(1)]: page([transaction()]),
-      ...authorizationStatus('TX1', 'CREATED'),
-      'POST /v2/payments/authorizations/TX1/void': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
-    });
+  it('ignores a still-set PAYPAL_TRANSACTION_SEARCH and says once per process that it no longer has an effect', async () => {
+    mockPayPal({ [searchRoute(1)]: page([transaction()]), ...authorizationStatus('TX1', 'CREATED') });
 
-    const logs = await run([]);
+    const logs = [
+      ...(await run([], { PAYPAL_TRANSACTION_SEARCH: 'false' })),
+      ...(await run([], { PAYPAL_TRANSACTION_SEARCH: '' })),
+    ];
 
     expect(logs).toEqual([
-      'error [paypal] transaction-search failed for transaction TX1: PayPal void failed: 404 RESOURCE_NOT_FOUND (debug id debug1)',
+      'info [paypal] PAYPAL_TRANSACTION_SEARCH no longer has an effect: reconciliation always uses Transaction Search and only reports transactions of unknown payment sessions; remove the variable',
+      expect.stringContaining('ALERT transaction-search authorization-without-session'),
+      expect.stringContaining('ALERT transaction-search authorization-without-session'),
     ]);
   });
+});
 
+describe('PayPal Transaction Search reconciliation details', () => {
   it('logs a failure that is not an Error as unknown', async () => {
     mockPayPal({ [searchRoute(1)]: page([transaction()]) });
 

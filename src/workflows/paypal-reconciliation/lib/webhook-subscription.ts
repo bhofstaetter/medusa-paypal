@@ -1,0 +1,59 @@
+import type { Logger, MedusaContainer } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
+
+import { errorMessageOf, pathId } from '../../../providers/paypal/client';
+import type { PayPalClient } from '../../../providers/paypal/client';
+import { emitPayPalAlert, payPalWebhookIdOf } from '../../paypal-checkout';
+
+// Events the plugin needs; without them changes at PayPal are found only by Transaction Search, hours later
+export const REQUIRED_WEBHOOK_EVENTS = [
+  'CHECKOUT.ORDER.APPROVED',
+  'PAYMENT.AUTHORIZATION.CREATED',
+  'PAYMENT.AUTHORIZATION.VOIDED',
+  'PAYMENT.CAPTURE.COMPLETED',
+  'PAYMENT.CAPTURE.PENDING',
+  'PAYMENT.CAPTURE.REFUNDED',
+  'PAYMENT.CAPTURE.REVERSED',
+  'PAYMENT.CAPTURE.DECLINED',
+  'PAYMENT.REFUND.PENDING',
+  'PAYMENT.REFUND.FAILED',
+  'CUSTOMER.DISPUTE.CREATED',
+];
+const MISSING_KIND = 'webhook-events-missing';
+// Once a day, in the run of this UTC hour
+const CHECK_HOUR = 0;
+
+export async function checkWebhookSubscription(container: MedusaContainer, client: PayPalClient, now: Date) {
+  if (now.getUTCHours() !== CHECK_HOUR) {
+    return;
+  }
+  const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
+  const webhookId = payPalWebhookIdOf(container);
+  if (!webhookId) {
+    return;
+  }
+  let subscribed: Set<string>;
+  try {
+    const { event_types = [] } = await client.request<{ event_types?: { name: string }[] }>(
+      'get webhook',
+      'GET',
+      `/v1/notifications/webhooks/${pathId('webhook', webhookId)}`,
+    );
+    subscribed = new Set(event_types.map(({ name }) => name));
+  } catch (error) {
+    logger.error(`[paypal] webhook check failed: ${errorMessageOf(error)}`);
+    return;
+  }
+  const missing = subscribed.has('*') ? [] : REQUIRED_WEBHOOK_EVENTS.filter((name) => !subscribed.has(name));
+  if (missing.length === 0) {
+    return;
+  }
+  logger.error(
+    `[paypal] ALERT ${MISSING_KIND}: the PayPal webhook does not send ${missing.join(', ')}; add them to the webhook in the PayPal developer dashboard`,
+  );
+  await emitPayPalAlert(container, {
+    kind: MISSING_KIND,
+    reference: now.toISOString().slice(0, 10),
+    ids: { missing: missing.join(', ') },
+  });
+}

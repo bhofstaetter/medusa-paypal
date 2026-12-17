@@ -258,7 +258,7 @@ describe('paypal.alert events of the reconciliation', () => {
     ]);
   });
 
-  it('emits Transaction Search captures by session id like the session reconciliation, authorizations by transaction id', async () => {
+  it('emits Transaction Search captures of unknown sessions by session id, authorizations by transaction id', async () => {
     const { container, events, fetchStub } = setup([], {});
     const transactions = [
       transactionOf({ paypal_reference_id: 'ORDER9' }),
@@ -271,17 +271,17 @@ describe('paypal.alert events of the reconciliation', () => {
         : withTransactions(fetchStub, transactions)(url, init);
     vi.stubGlobal('fetch', stub);
 
-    await reconcilePayPalPayments(container, { ...ENV, PAYPAL_TRANSACTION_SEARCH: 'true' });
+    await reconcilePayPalPayments(container, ENV);
 
     expect(events.map(({ data }) => data)).toEqual([
       {
-        kind: 'capture-without-order',
+        kind: 'capture-without-session',
         reference: 'payses_unknown',
         ids: { transaction_id: 'TX1', paypal_reference_id: 'ORDER9', custom_field: 'payses_unknown' },
         amount: { currency_code: 'EUR', value: '10.50' },
       },
       {
-        kind: 'payment-pending-without-order',
+        kind: 'capture-without-session',
         reference: 'payses_pending',
         ids: { transaction_id: 'TXP', paypal_reference_id: undefined, custom_field: 'payses_pending' },
         amount: { currency_code: 'EUR', value: '10.50' },
