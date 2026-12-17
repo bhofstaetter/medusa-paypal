@@ -25,9 +25,10 @@ const TEN_SECONDS = 10;
 const TWO_MINUTES = 120;
 
 type LinkAccess = { payment_collection_id: string; token: string };
+type LinkCompletion = LinkAccess & { paypal_funding_source?: string | undefined };
 
 export { paymentLinkOfCollection, paymentLinkViewOf } from './lib/collections';
-export { orderIdOf, tokenOf } from './lib/requests';
+export { completionOf, orderIdOf, tokenOf } from './lib/requests';
 export { paymentLinkCompletionErrorOf } from './lib/completion-error';
 export { ADMIN_BUSY_MESSAGE, answerPaymentLinkConflict } from './lib/conflict';
 export { PAYPAL_CHECK_LIMITS, stuckPaymentLinkOfOrder } from './lib/abandon-target';
@@ -72,7 +73,7 @@ export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
   },
 );
 
-export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link', function (input: LinkAccess) {
+export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link', function (input: LinkCompletion) {
   acquireLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
   const settlement = preparePaymentLinkCompletionStep(input);
   const processInput = transform({ settlement }, (data) => ({

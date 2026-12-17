@@ -14,6 +14,7 @@ import {
   findOrderIdOf,
   payPalClientOf,
   paymentSessionDataWithCartDetails,
+  recordCartFundingSource,
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
@@ -42,6 +43,17 @@ async function bindPayPalCartDetails(req: MedusaRequest, _res: MedusaResponse, n
   // the store route reads req.body, the admin route req.validatedBody
   req.body = { ...SessionBody.parse(req.body), data };
   req.validatedBody = { ...SessionBody.parse(req.validatedBody), data };
+  next();
+}
+
+async function recordPayPalFundingSourceOfCart(req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) {
+  const deps = {
+    query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
+    locking: req.scope.resolve(Modules.LOCKING),
+    payment: req.scope.resolve(Modules.PAYMENT),
+    logger: req.scope.resolve(ContainerRegistrationKeys.LOGGER),
+  };
+  await recordCartFundingSource(deps, req.params['id'] ?? '', req.body);
   next();
 }
 
@@ -175,6 +187,7 @@ export default defineMiddlewares({
       methods: ['POST'],
       middlewares: [lockCompletionUntilAnswered],
     },
+    { matcher: '/store/carts/:id/complete', methods: ['POST'], middlewares: [recordPayPalFundingSourceOfCart] },
     { matcher: '/admin/workflows-executions/:workflow_id/run', methods: ['POST'], middlewares: [rejectLockedWorkflow] },
     { matcher: '/admin/payment-collections', methods: ['POST'], middlewares: [rejectNewOrderPaymentCollection] },
     ...storeOrderRoutes.map(({ matcher, method }) => ({

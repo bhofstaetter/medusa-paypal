@@ -130,10 +130,14 @@ medusaIntegrationTestRunner({
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-      const completed = await completeCart(api, store, cartId);
+      const completed = await completeCart(api, store, cartId, { paypal_funding_source: 'card' });
       expect(completed.data.type).toBe('order');
       const payment = await paymentOfCart(getContainer(), cartId);
       expect([payment.captured_at, payment.data?.['capture_id']]).toEqual([expect.any(Date), 'CAP1']);
+      // the button the buyer clicked, sent along with the completion, arrives in the payment data
+      expect(payment.data?.['funding_source']).toBe('card');
+      const [paidSession] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
+      expect(paidSession.data).toMatchObject({ funding_source: 'card', paypal_checkout: expect.any(Object) });
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call) => ({
         status: 201,
         body: { id: 'REF1', status: 'COMPLETED', amount: JSON.parse(call.body ?? '{}').amount },

@@ -190,8 +190,8 @@ export async function startPayPalSession(api: Api, store: Store, cartId: string)
   return first<{ id: string; data: Record<string, unknown> }>(data.payment_collection.payment_sessions);
 }
 
-export function completeCart(api: Api, store: Store, cartId: string) {
-  return api.post(`/store/carts/${cartId}/complete`, {}, { headers: store.headers, validateStatus: () => true });
+export function completeCart(api: Api, store: Store, cartId: string, body: object = {}) {
+  return api.post(`/store/carts/${cartId}/complete`, body, { headers: store.headers, validateStatus: () => true });
 }
 
 export async function sessionsOfCart(container: MedusaContainer, cartId: string) {

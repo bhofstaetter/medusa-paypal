@@ -55,7 +55,9 @@ describe('authorizePayment', () => {
 
     const result = await service.authorizePayment({ data: sessionData({ funding_source: 'card' }) });
 
-    expect(result.data).toEqual(sessionData({ status: 'COMPLETED', authorization_id: 'AUTH1', funding_source: 'card' }));
+    expect(result.data).toEqual(
+      sessionData({ status: 'COMPLETED', authorization_id: 'AUTH1', funding_source: 'card' }),
+    );
   });
 
   it('requires the PayPal order id without asking PayPal', async () => {

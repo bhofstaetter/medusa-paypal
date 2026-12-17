@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { orderIdOf, tokenOf } from '../lib/requests';
+import { completionOf, orderIdOf, tokenOf } from '../lib/requests';
 
 describe('tokenOf', () => {
   it('reads the token of the body', () => {
@@ -33,5 +33,26 @@ describe('orderIdOf', () => {
 
   it.each([{}, { order_id: 1 }, { order_id: 'order_1', extra: true }])('rejects %j', (body) => {
     expect(() => orderIdOf(body)).toThrow(/./);
+  });
+});
+
+describe('completionOf', () => {
+  it('reads the token and the PayPal funding source of the body', () => {
+    expect(completionOf({ token: 'abc', paypal_funding_source: 'card' })).toEqual({
+      token: 'abc',
+      paypal_funding_source: 'card',
+    });
+  });
+
+  it('reads a body without funding source like tokenOf', () => {
+    expect(completionOf({})).toEqual({ token: '' });
+  });
+
+  it('drops a funding source that is no string instead of refusing the payment', () => {
+    expect(completionOf({ token: 'abc', paypal_funding_source: { card: true } })).toEqual({ token: 'abc' });
+  });
+
+  it.each([{ token: 1 }, { token: 'abc', extra: true }, null])('rejects %j', (body) => {
+    expect(() => completionOf(body)).toThrow(/./);
   });
 });

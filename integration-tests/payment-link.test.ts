@@ -69,6 +69,20 @@ medusaIntegrationTestRunner({
         expect(collectionsOf(order)).toContainEqual({ id: collectionId, metadata: {} });
         expect(JSON.stringify(order)).not.toContain(token);
       }
+
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      const completed = await api.post(
+        `/store/payment-links/${collectionId}/complete`,
+        { token, paypal_funding_source: 'sepa' },
+        { headers: store.headers },
+      );
+
+      expect(completed.status).toBe(200);
+      const [paidCollection] = await getContainer()
+        .resolve<IPaymentModuleService>(Modules.PAYMENT)
+        .listPaymentCollections({ id: collectionId }, { relations: ['payments'] });
+      expect(paidCollection?.payments?.map(({ data }) => data?.['funding_source'])).toEqual(['sepa']);
     });
 
     async function orderWithForeignSession(status?: PaymentSessionStatus) {
