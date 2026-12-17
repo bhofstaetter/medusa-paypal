@@ -1,22 +1,15 @@
 import { PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  authorizationAged,
-  capturedPayments,
-  createService,
-  errorBody,
-  mockPayPal,
-  order,
-  sessionData,
-} from '../_testing';
+import { authorizationAged, capturedPayments, createService, mockPayPal, order, sessionData } from '../_testing';
+import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
 const ORDER = 'GET /v2/checkout/orders/ORDER1';
 const routesOf = (reply: { status?: number; body?: unknown }) => ({
-  [VERIFY]: { body: { verification_status: 'SUCCESS' } },
+  [VERIFY]: { body: VERIFIED },
   [ORDER]: reply,
 });
 const headers = {

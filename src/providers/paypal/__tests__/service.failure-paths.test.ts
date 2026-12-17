@@ -6,11 +6,12 @@ import {
   authorizedPayments,
   capturedPayments,
   createService,
-  errorBody,
   mockPayPal,
   order,
   sessionData,
 } from '../_testing';
+import { recordedBody, recordedOrder, recordedReply } from './recorded';
+import { errorBody } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T12:00:00Z') }));
 afterEach(() => {
@@ -19,8 +20,8 @@ afterEach(() => {
 });
 
 const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
-const notFound = { status: 404, body: errorBody('RESOURCE_NOT_FOUND') };
-const NOT_FOUND = '404 RESOURCE_NOT_FOUND (debug id debug1)';
+const notFound = recordedReply('order-created', 'get order unknown');
+const NOT_FOUND = '404 INVALID_RESOURCE_ID (debug id debug15)';
 const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 const refundInput = (key?: string) => ({
   amount: 5,
@@ -59,7 +60,7 @@ describe('request headers', () => {
   });
 
   it('sends no Prefer header on a plain request', async () => {
-    const calls = mockPayPal(getOrder(order('CREATED')));
+    const calls = mockPayPal(getOrder(recordedOrder('PAYER_ACTION_REQUIRED')));
     const { service } = createService();
 
     await service.retrievePayment({ data: sessionData() });
@@ -111,7 +112,7 @@ describe('PayPal errors name the failed operation', () => {
   });
 
   it('update order', async () => {
-    mockPayPal({ ...getOrder(order('CREATED')), 'PATCH /v2/checkout/orders/ORDER1': notFound });
+    mockPayPal({ ...getOrder(recordedOrder('PAYER_ACTION_REQUIRED')), 'PATCH /v2/checkout/orders/ORDER1': notFound });
     const { service } = createService();
 
     await expect(
@@ -189,12 +190,18 @@ describe('reauthorization failures', () => {
 });
 
 describe('authorizePayment', () => {
+  const declined = recordedBody<{ details: object[] }>('order-created', 'authorize declined');
+
   it('recognizes a declined instrument among several issues', async () => {
     mockPayPal({
       ...getOrder(order('APPROVED')),
+      // Another issue listed before the recorded INSTRUMENT_DECLINED
       'POST /v2/checkout/orders/ORDER1/authorize': {
-        status: 422,
-        body: errorBody('UNPROCESSABLE_ENTITY', 'AUTH_CURRENCY_MISMATCH', 'INSTRUMENT_DECLINED'),
+        ...recordedReply('order-created', 'authorize declined'),
+        body: {
+          ...declined,
+          details: [{ issue: 'AUTH_CURRENCY_MISMATCH' }, ...declined.details],
+        },
       },
     });
     const { service } = createService();

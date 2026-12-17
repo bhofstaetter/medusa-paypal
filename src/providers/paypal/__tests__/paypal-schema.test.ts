@@ -10,23 +10,20 @@ import {
   payPalRefund,
 } from '../_testing';
 import { snapshotMismatches, specViolations } from './paypal-spec';
-import { recordedSearchPage } from './recorded';
-import { transactionOf } from './unrecordable';
+import { exchange as recordedExchange, recordedEvent, recordedSearchPage } from './recorded';
+import { transactionOf, VERIFIED } from './unrecordable';
 
 const exchange = { method: 'POST', path: '/v2/checkout/orders', status: 200, reply: undefined };
 const orderRequest = (overrides: object = {}) =>
-  JSON.stringify({
-    intent: 'AUTHORIZE',
-    purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } }],
-    ...overrides,
-  });
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the recorded request of create order is an object
+  JSON.stringify({ ...(recordedExchange('order-created', 'create order').request.body as object), ...overrides });
 
-const verify = (resource: object) =>
+const verify = (event: object) =>
   specViolations({
     method: 'POST',
     path: '/v1/notifications/verify-webhook-signature',
     status: 200,
-    reply: { verification_status: 'SUCCESS' },
+    reply: VERIFIED,
     body: JSON.stringify({
       auth_algo: 'SHA256withRSA',
       cert_url: 'https://api.paypal.com/cert.pem',
@@ -34,7 +31,7 @@ const verify = (resource: object) =>
       transmission_sig: 'sig',
       transmission_time: '2026-01-01T00:00:00Z',
       webhook_id: 'WH1',
-      webhook_event: { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource },
+      webhook_event: event,
     }),
   });
 
@@ -112,8 +109,12 @@ describe('specViolations', () => {
   });
 
   it('validates the webhook resource by event type', () => {
-    expect(verify({ id: 'CAP1', status: 'COMPLETED' })).toEqual([]);
-    expect(verify({ id: 'CAP1', status: 'FOO' })).toEqual([expect.stringContaining('/status must be equal to one of')]);
+    const event = recordedEvent('PAYMENT.CAPTURE.PENDING');
+
+    expect(verify(event)).toEqual([]);
+    expect(verify({ ...event, resource: { ...event.resource, status: 'FOO' } })).toEqual([
+      expect.stringContaining('/status must be equal to one of'),
+    ]);
   });
 
   it('accepts the fee breakdowns the fixtures carry', () => {

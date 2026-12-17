@@ -2,8 +2,10 @@ import { errorHandler } from '@medusajs/framework/http';
 import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { capturedOrderRoute, createService, errorBody, mockPayPal, order, sessionData } from '../_testing';
+import { capturedOrderRoute, createService, mockPayPal, order, sessionData } from '../_testing';
 import { PayPalClient } from '../client';
+import { recordedBody, recordedReply } from './recorded';
+import { errorBody, VERIFIED } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -19,7 +21,9 @@ function stubPayPal(...replies: Reply[]) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('/v1/oauth2/token')) {
       tokens += 1;
-      return new Response(JSON.stringify({ access_token: `token-${tokens}`, expires_in: 3600 }));
+      return new Response(
+        JSON.stringify({ ...recordedBody('order-created', 'token'), access_token: `token-${tokens}` }),
+      );
     }
     apiCalls.push({
       method: init.method ?? 'GET',
@@ -34,6 +38,12 @@ function stubPayPal(...replies: Reply[]) {
   return apiCalls;
 }
 
+// The recorded answers as stubPayPal sends them
+const recordedStub = (name: string, step: string) => ({
+  status: recordedReply(name, step).status,
+  body: JSON.stringify(recordedBody(name, step)),
+});
+const serverError = recordedStub('order-created', 'authorize server error');
 const okOrder = { body: JSON.stringify(order('CREATED')) };
 const retrieve = () => createService().service.retrievePayment({ data: sessionData() });
 const update = () =>
@@ -47,7 +57,7 @@ const refund = () =>
 
 describe('token refresh', () => {
   it('fetches a new token and repeats the call once after a 401', async () => {
-    const calls = stubPayPal({ status: 401, body: '{"name":"AUTHENTICATION_FAILURE"}' }, okOrder);
+    const calls = stubPayPal({ status: 401, body: JSON.stringify(errorBody('AUTHENTICATION_FAILURE')) }, okOrder);
 
     await expect(retrieve()).resolves.toMatchObject({ data: { paypal_order_id: 'ORDER1' } });
     expect(calls.map((call) => call.authorization)).toEqual(['Bearer token-1', 'Bearer token-2']);
@@ -132,7 +142,7 @@ describe('retries', () => {
   });
 
   it('gives up after two retries', async () => {
-    const calls = stubPayPal({ status: 500 }, { status: 500 }, { status: 500 }, okOrder);
+    const calls = stubPayPal(serverError, serverError, serverError, okOrder);
     const result = retrieve().catch((error: unknown) => error);
 
     await vi.runAllTimersAsync();
@@ -193,7 +203,7 @@ describe('retries', () => {
   });
 
   it('retries the webhook signature check', async () => {
-    const calls = stubPayPal({ status: 503 }, { body: '{"verification_status":"SUCCESS"}' });
+    const calls = stubPayPal({ status: 503 }, { body: JSON.stringify(VERIFIED) });
     const { service } = createService();
     const event = {
       event_type: 'PAYMENT.CAPTURE.COMPLETED',
@@ -226,7 +236,7 @@ describe('retries', () => {
       'POST /v2/payments/captures/CAP1/refund': () => {
         attempts += 1;
         return attempts === 1
-          ? { status: 409, body: errorBody('RESOURCE_CONFLICT', 'PREVIOUS_REQUEST_IN_PROGRESS') }
+          ? recordedReply('order-created', 'authorize in progress')
           : { status: 201, body: { id: 'REF1', status: 'COMPLETED' } };
       },
     });
@@ -257,7 +267,7 @@ describe('retries', () => {
   });
 
   it('does not retry a 4xx', async () => {
-    const calls = stubPayPal({ status: 422, body: '{"name":"UNPROCESSABLE_ENTITY"}' }, okOrder);
+    const calls = stubPayPal(recordedStub('order-created', 'authorize unapproved'), okOrder);
 
     await expect(retrieve()).rejects.toMatchObject({ httpStatus: 422 });
     expect(calls).toHaveLength(1);
@@ -266,7 +276,7 @@ describe('retries', () => {
 
 describe('Medusa error handler', () => {
   it('answers a PayPal error with JSON carrying the PayPal message and debug id', async () => {
-    stubPayPal({ status: 422, body: JSON.stringify(errorBody('UNPROCESSABLE_ENTITY', 'INSTRUMENT_DECLINED')) });
+    stubPayPal(recordedStub('order-created', 'authorize declined'));
     const error = await retrieve().catch((caught: unknown) => caught);
     const response: { status?: number; body?: unknown } = {};
     const res = {
@@ -289,7 +299,7 @@ describe('Medusa error handler', () => {
       status: 500,
       body: {
         type: MedusaError.Types.UNEXPECTED_STATE,
-        message: expect.stringContaining('INSTRUMENT_DECLINED (debug id debug1)'),
+        message: expect.stringContaining('INSTRUMENT_DECLINED (debug id debug6)'),
       },
     });
   });
@@ -297,7 +307,7 @@ describe('Medusa error handler', () => {
 
 describe('debug id', () => {
   it('takes the PayPal-Debug-Id header', async () => {
-    stubPayPal({ status: 422, body: '{"name":"X"}', headers: { 'PayPal-Debug-Id': 'abc123' } });
+    stubPayPal({ ...recordedStub('order-created', 'authorize declined'), headers: { 'PayPal-Debug-Id': 'abc123' } });
 
     await expect(retrieve()).rejects.toMatchObject({
       debugId: 'abc123',
@@ -306,7 +316,10 @@ describe('debug id', () => {
   });
 
   it('falls back to debug_id of the error body', async () => {
-    stubPayPal({ status: 422, body: '{"name":"X","debug_id":"body456"}' });
+    stubPayPal({
+      status: 422,
+      body: JSON.stringify({ ...recordedBody('order-created', 'authorize declined'), debug_id: 'body456' }),
+    });
 
     await expect(retrieve()).rejects.toMatchObject({ debugId: 'body456' });
   });

@@ -3,7 +3,9 @@ import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer 
 import { WorkflowResponse, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
-import { errorBody, mockPayPal, order } from '../../../providers/paypal/_testing';
+import { recordedOrder, recordedReply } from '../../../providers/paypal/__tests__/recorded';
+import { errorBody } from '../../../providers/paypal/__tests__/unrecordable';
+import { mockPayPal, order } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import { cancelStuckPaymentLinkPaymentStep } from '../steps/cancel-stuck-payment';
 import { issuePaymentLinkTokenStep } from '../steps/issue-token';
@@ -101,15 +103,16 @@ describe('reusablePaymentLinkSessionStep', () => {
     return result;
   }
 
-  it.each(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED'])(
-    'reuses the session while the PayPal order is %s',
-    async (status) => {
-      const calls = mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order(status) } });
+  it.each([
+    ['CREATED', recordedOrder('CREATED')],
+    ['PAYER_ACTION_REQUIRED', recordedOrder('PAYER_ACTION_REQUIRED')],
+    ['APPROVED', order('APPROVED')],
+  ])('reuses the session while the PayPal order is %s', async (_status, body) => {
+    const calls = mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } });
 
-      await expect(run([session()])).resolves.toEqual({ paypal_order_id: 'ORDER1', intent: 'AUTHORIZE' });
-      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual(['GET /v2/checkout/orders/ORDER1']);
-    },
-  );
+    await expect(run([session()])).resolves.toEqual({ paypal_order_id: 'ORDER1', intent: 'AUTHORIZE' });
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual(['GET /v2/checkout/orders/ORDER1']);
+  });
 
   it('refuses when PayPal has already completed the order', async () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order('COMPLETED') } });
@@ -122,9 +125,7 @@ describe('reusablePaymentLinkSessionStep', () => {
   });
 
   it('does not reuse an order that PayPal no longer knows', async () => {
-    mockPayPal({
-      'GET /v2/checkout/orders/ORDER1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
-    });
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': recordedReply('order-created', 'get order unknown') });
 
     await expect(run([session()])).resolves.toBeNull();
   });
@@ -136,7 +137,7 @@ describe('reusablePaymentLinkSessionStep', () => {
   });
 
   it('does not reuse a session that no longer covers the open amount', async () => {
-    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order('CREATED') } });
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: recordedOrder('CREATED') } });
 
     await expect(run([session({ amount: 10 })])).resolves.toBeNull();
   });

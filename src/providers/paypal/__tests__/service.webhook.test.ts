@@ -2,12 +2,14 @@ import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, mockPayPal } from '../_testing';
-import { recordedEvent } from './recorded';
+import { recordedEvent, recordedReply } from './recorded';
+import { VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
-const verified = { [VERIFY]: { body: { verification_status: 'SUCCESS' } } };
+const verified = { [VERIFY]: { body: VERIFIED } };
+const forged = { [VERIFY]: recordedReply('webhook-events-simulated', 'verify forged signature') };
 const headers = {
   'paypal-auth-algo': 'SHA256withRSA',
   'paypal-cert-url': 'https://api.paypal.com/cert.pem',
@@ -71,7 +73,7 @@ describe('getWebhookActionAndData', () => {
   });
 
   it('fails on a bad signature', async () => {
-    mockPayPal({ [VERIFY]: { body: { verification_status: 'FAILURE' } } });
+    mockPayPal(forged);
     const { service } = createService();
 
     expect(await service.getWebhookActionAndData(payload({ event_type: 'PAYMENT.CAPTURE.COMPLETED' }))).toEqual({
@@ -110,29 +112,30 @@ describe('getWebhookActionAndData', () => {
     expect([unknown.action, noSession.action]).toEqual([PaymentActions.NOT_SUPPORTED, PaymentActions.NOT_SUPPORTED]);
   });
 
+  // PayPal's sample of each type: resource id, custom_id and amount as sent (dispute samples carry no amount in the log)
   it.each([
-    'PAYMENT.CAPTURE.REVERSED',
-    'PAYMENT.CAPTURE.PENDING',
-    'PAYMENT.CAPTURE.DECLINED',
-    'PAYMENT.CAPTURE.DENIED',
-    'PAYMENT.REFUND.PENDING',
-    'PAYMENT.REFUND.FAILED',
-    'RISK.DISPUTE.CREATED',
-    'CUSTOMER.DISPUTE.CREATED',
-  ])('raises a structured alert for %s', async (event_type) => {
+    ['PAYMENT.CAPTURE.REVERSED', 'REF1', undefined, { currency_code: 'USD', value: '2.51' }],
+    ['PAYMENT.CAPTURE.PENDING', 'CAP3', undefined, { currency_code: 'USD', value: '2.51' }],
+    ['PAYMENT.CAPTURE.DECLINED', 'CAP2', 'CUSTOMID-1001', { currency_code: 'USD', value: '185.10' }],
+    ['PAYMENT.CAPTURE.DENIED', 'CAP1', undefined, { currency_code: 'AUD', value: '2.51' }],
+    ['PAYMENT.REFUND.PENDING', 'REF2', 'RefundCustom-16_03_2023_5_59_58_pm', { currency_code: 'USD', value: '226.00' }],
+    ['PAYMENT.REFUND.FAILED', 'REF3', undefined, { total: '79.99', currency: 'USD' }],
+    ['RISK.DISPUTE.CREATED', 'PP-000-001-202-018', undefined, undefined],
+    ['CUSTOMER.DISPUTE.CREATED', 'PP-000-042-663-135', undefined, undefined],
+  ])('raises a structured alert for %s', async (event_type, resource_id, custom_id, amount) => {
     mockPayPal(verified);
     const { service, logged } = createService();
 
-    const result = await service.getWebhookActionAndData(payload({ event_type, resource: captureResource }));
+    const result = await service.getWebhookActionAndData(payload(recordedEvent(event_type)));
 
     expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatch(/^\[paypal\] ALERT webhook /);
     expect(JSON.parse(logged[0]?.replace('[paypal] ALERT webhook ', '') ?? '')).toEqual({
       event_type,
-      resource_id: 'CAP1',
-      custom_id: 'payses_1',
-      amount: captureResource.amount,
+      resource_id,
+      custom_id,
+      amount,
     });
   });
 
@@ -145,7 +148,7 @@ describe('getWebhookActionAndData', () => {
     expect(emitted.map(({ data }) => data)).toEqual([
       {
         kind: 'RISK.DISPUTE.CREATED',
-        reference: 'WH-9',
+        reference: 'WH-10',
         ids: { resource_id: 'PP-000-001-202-018', custom_id: undefined, capture_id: undefined },
         amount: { currency_code: 'USD', value: '1001' },
       },
@@ -156,16 +159,16 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(verified);
     const { service, emitted } = createService();
 
-    await service.getWebhookActionAndData(payload({ event_type: 'RISK.DISPUTE.CREATED', resource: captureResource }));
+    await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.REFUND.PENDING')));
 
     expect(emitted).toEqual([
       {
         name: 'paypal.alert',
         data: {
-          kind: 'RISK.DISPUTE.CREATED',
-          reference: 'CAP1',
-          ids: { resource_id: 'CAP1', custom_id: 'payses_1' },
-          amount: captureResource.amount,
+          kind: 'PAYMENT.REFUND.PENDING',
+          reference: 'REF2',
+          ids: { resource_id: 'REF2', custom_id: 'RefundCustom-16_03_2023_5_59_58_pm' },
+          amount: { currency_code: 'USD', value: '226.00' },
         },
       },
     ]);
@@ -174,29 +177,21 @@ describe('getWebhookActionAndData', () => {
   it('keeps two updates of one dispute in documentation form apart by event and names the dispute and payment', async () => {
     mockPayPal(verified);
     const { service, emitted, logged } = createService();
-    const dispute = {
-      dispute_id: 'PP-D-1',
-      dispute_amount: { currency_code: 'EUR', value: '99.00' },
-      disputed_transactions: [{ seller_transaction_id: 'CAP1' }],
-    };
+    const update = recordedEvent('CUSTOMER.DISPUTE.UPDATED');
 
-    await service.getWebhookActionAndData(
-      payload({ id: 'WH-1', event_type: 'CUSTOMER.DISPUTE.UPDATED', resource: dispute }),
-    );
-    await service.getWebhookActionAndData(
-      payload({ id: 'WH-2', event_type: 'CUSTOMER.DISPUTE.UPDATED', resource: dispute }),
-    );
+    await service.getWebhookActionAndData(payload({ ...update, id: 'WH-1' }));
+    await service.getWebhookActionAndData(payload({ ...update, id: 'WH-2' }));
 
     expect(emitted.map(({ data }) => data)).toEqual(
       ['WH-1', 'WH-2'].map((reference) => ({
         kind: 'CUSTOMER.DISPUTE.UPDATED',
         reference,
-        ids: { resource_id: 'PP-D-1', custom_id: undefined, capture_id: 'CAP1' },
-        amount: dispute.dispute_amount,
+        ids: { resource_id: 'PP-000-042-663-135', custom_id: undefined, capture_id: 'ID6' },
+        amount: { currency_code: 'USD', value: '3.00' },
       })),
     );
     expect(JSON.parse(logged[0]?.replace('[paypal] ALERT webhook ', '') ?? '')).toMatchObject({
-      resource_id: 'PP-D-1',
+      resource_id: 'PP-000-042-663-135',
     });
   });
 
@@ -277,7 +272,7 @@ describe('getWebhookActionAndData', () => {
       mockPayPal(verified);
       const { service, emitted } = createService();
 
-      await service.getWebhookActionAndData(payload({ event_type, resource: captureResource }));
+      await service.getWebhookActionAndData(payload(recordedEvent(event_type)));
 
       expect(emitted.map(({ name }) => name)).toEqual(['paypal.reconcile-session', 'paypal.alert']);
     },
@@ -301,12 +296,14 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(verified);
     const { service, emitted } = createService();
 
-    await service.getWebhookActionAndData(payload({ id: 'WH-1', event_type: 'PAYMENT.CAPTURE.REVERSED' }));
+    // Deliberately malformed: PayPal always sends the resource
+    const { resource: _resource, ...withoutResource } = recordedEvent('PAYMENT.CAPTURE.REVERSED');
+    await service.getWebhookActionAndData(payload(withoutResource));
 
     expect(emitted).toEqual([
       {
         name: 'paypal.alert',
-        data: { kind: 'PAYMENT.CAPTURE.REVERSED', reference: 'WH-1', ids: {}, amount: undefined },
+        data: { kind: 'PAYMENT.CAPTURE.REVERSED', reference: 'WH-2', ids: {}, amount: undefined },
       },
     ]);
   });
@@ -315,7 +312,9 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(verified);
     const { service, emitted } = createService();
 
-    await service.getWebhookActionAndData(payload({ event_type: 'PAYMENT.CAPTURE.REVERSED' }));
+    // Deliberately malformed: PayPal always sends the resource and the event id
+    const { resource: _resource, id: _id, ...bare } = recordedEvent('PAYMENT.CAPTURE.REVERSED');
+    await service.getWebhookActionAndData(payload(bare));
 
     expect(emitted).toEqual([
       {
@@ -338,10 +337,10 @@ describe('getWebhookActionAndData', () => {
   });
 
   it('emits no alert for a webhook with a bad signature', async () => {
-    mockPayPal({ [VERIFY]: { body: { verification_status: 'FAILURE' } } });
+    mockPayPal(forged);
     const { service, emitted } = createService();
 
-    await service.getWebhookActionAndData(payload({ event_type: 'RISK.DISPUTE.CREATED', resource: captureResource }));
+    await service.getWebhookActionAndData(payload(recordedEvent('RISK.DISPUTE.CREATED')));
 
     expect(emitted).toEqual([]);
   });
@@ -350,9 +349,7 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(verified);
     const { service, logged } = createService({ failingEventBus: true });
 
-    const result = await service.getWebhookActionAndData(
-      payload({ event_type: 'RISK.DISPUTE.CREATED', resource: captureResource }),
-    );
+    const result = await service.getWebhookActionAndData(payload(recordedEvent('RISK.DISPUTE.CREATED')));
 
     expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
     expect(logged).toEqual([

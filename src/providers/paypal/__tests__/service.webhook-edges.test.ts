@@ -1,12 +1,15 @@
 import { PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, errorBody, mockPayPal } from '../_testing';
+import { createService, mockPayPal } from '../_testing';
+import { recordedEvent, recordedReply } from './recorded';
+import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
-const verified = { [VERIFY]: { body: { verification_status: 'SUCCESS' } } };
+const verified = { [VERIFY]: { body: VERIFIED } };
+const forged = { [VERIFY]: recordedReply('webhook-events-simulated', 'verify forged signature') };
 const headers: Record<string, unknown> = {
   'paypal-auth-algo': 'SHA256withRSA',
   'paypal-cert-url': 'https://api.paypal.com/cert.pem',
@@ -75,7 +78,7 @@ describe('failure reporting', () => {
 
 describe('rejected signature', () => {
   it('logs the likely wrong webhook id when PayPal does not confirm the signature', async () => {
-    mockPayPal({ [VERIFY]: { body: { verification_status: 'FAILURE' } } });
+    mockPayPal(forged);
     const { service, logged } = createService();
 
     const result = await service.getWebhookActionAndData({
@@ -91,7 +94,7 @@ describe('rejected signature', () => {
   });
 
   it('logs only bounded strings of the untrusted event', async () => {
-    mockPayPal({ [VERIFY]: { body: { verification_status: 'FAILURE' } } });
+    mockPayPal(forged);
     const { service, logged } = createService();
 
     await service.getWebhookActionAndData({ data: { event_type: 'X'.repeat(500), id: 5 }, rawData: '{}', headers });
@@ -146,7 +149,8 @@ describe('incomplete events', () => {
   it('still raises an alert for a manual event without resource', async () => {
     mockPayPal(verified);
     const { service, logged } = createService();
-    const event = { event_type: 'PAYMENT.CAPTURE.REVERSED' };
+    // Deliberately malformed: PayPal always sends the resource
+    const { resource: _resource, ...event } = recordedEvent('PAYMENT.CAPTURE.REVERSED');
 
     const result = await service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers });
 

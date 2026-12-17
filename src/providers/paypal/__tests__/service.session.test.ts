@@ -7,16 +7,18 @@ import {
   capturedOrderRoute,
   capturedPayments,
   createService,
-  errorBody,
   mockPayPal,
   order,
   sessionData,
 } from '../_testing';
 import PayPalProviderService from '../service';
+import { recordedOrder, recordedReply } from './recorded';
+import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const createOrder = { 'POST /v2/checkout/orders': { body: { id: 'ORDER1', status: 'PAYER_ACTION_REQUIRED' } } };
+const createOrder = { 'POST /v2/checkout/orders': recordedReply('order-created', 'create order') };
+const updated = recordedReply('order-created', 'update amount #2');
 
 describe('initiatePayment', () => {
   it('creates an authorize order carrying the session id and echoes it', async () => {
@@ -117,8 +119,8 @@ describe('initiatePayment', () => {
 
   it('formats a TWD update without decimals and refuses an unsupported refund currency', async () => {
     const calls = mockPayPal({
-      'GET /v2/checkout/orders/ORDER1': { body: order('CREATED') },
-      'PATCH /v2/checkout/orders/ORDER1': { status: 204 },
+      'GET /v2/checkout/orders/ORDER1': { body: recordedOrder('PAYER_ACTION_REQUIRED') },
+      'PATCH /v2/checkout/orders/ORDER1': updated,
     });
     const { service } = createService();
     const twd = sessionData({ currency_code: 'TWD', amount: '100', capture_id: 'CAP1' });
@@ -146,7 +148,7 @@ describe('initiatePayment', () => {
 
 const UNIT = "/purchase_units/@reference_id=='default'";
 const orderOf = (items?: unknown[]) => {
-  const created = order('CREATED');
+  const created = recordedOrder('PAYER_ACTION_REQUIRED');
   return { ...created, purchase_units: [{ ...created.purchase_units[0], ...(items && { items }) }] };
 };
 const tile = { name: 'Tile', quantity: '1', unit_amount: { currency_code: 'EUR', value: '10.50' } };
@@ -159,7 +161,7 @@ const amountOnly = { op: 'replace', path: `${UNIT}/amount`, value: { currency_co
 const patchOf = async (items: unknown[] | undefined, paypalCheckout?: unknown) => {
   const calls = mockPayPal({
     'GET /v2/checkout/orders/ORDER1': { body: orderOf(items) },
-    'PATCH /v2/checkout/orders/ORDER1': { status: 204 },
+    'PATCH /v2/checkout/orders/ORDER1': updated,
   });
   const data = sessionData(paypalCheckout === undefined ? {} : { paypal_checkout: paypalCheckout });
   const result = await createService().service.updatePayment({ amount: 20, currency_code: 'EUR', data });
@@ -234,8 +236,12 @@ const getOrder = (reply: { status?: number; body?: unknown }) => ({ 'GET /v2/che
 const alertOf = (logged: string[]) => JSON.parse((logged[0] ?? '').replace('[paypal] ALERT delete ', ''));
 
 describe('deletePayment', () => {
-  it.each(['CREATED', 'APPROVED'])('does nothing for a %s order without authorization', async (status) => {
-    const calls = mockPayPal(getOrder({ body: order(status) }));
+  it.each([
+    ['CREATED', recordedOrder('CREATED')],
+    ['PAYER_ACTION_REQUIRED', recordedOrder('PAYER_ACTION_REQUIRED')],
+    ['APPROVED', order('APPROVED')],
+  ])('does nothing for a %s order without authorization', async (_status, body) => {
+    const calls = mockPayPal(getOrder({ body }));
     const { service, logged } = createService();
 
     expect(await service.deletePayment({ data: sessionData() })).toEqual({ data: sessionData() });
@@ -351,7 +357,7 @@ describe('deletePayment', () => {
         status: 422,
         body: errorBody('UNPROCESSABLE_ENTITY', 'AUTHORIZATION_EXPIRED'),
       },
-      'GET /v2/payments/authorizations/AUTH1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
+      'GET /v2/payments/authorizations/AUTH1': recordedReply('order-created', 'get order unknown'),
     });
     const { service, logged, emitted } = createService();
 
@@ -376,15 +382,15 @@ describe('retrievePayment', () => {
 
 describe('getPaymentStatus', () => {
   it.each([
-    ['CREATED', undefined, 'pending'],
-    ['APPROVED', undefined, 'pending'],
-    ['PAYER_ACTION_REQUIRED', undefined, 'requires_more'],
-    ['VOIDED', undefined, 'canceled'],
-    ['COMPLETED', authorizedPayments, 'authorized'],
-    ['COMPLETED', capturedPayments, 'captured'],
-    ['COMPLETED', { authorizations: [{ id: 'A', status: 'VOIDED' }] }, 'canceled'],
-  ])('maps %s to the Medusa status', async (status, payments, expected) => {
-    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order(status, payments) } });
+    ['CREATED', recordedOrder('CREATED'), 'pending'],
+    ['APPROVED', order('APPROVED'), 'pending'],
+    ['PAYER_ACTION_REQUIRED', recordedOrder('PAYER_ACTION_REQUIRED'), 'requires_more'],
+    ['VOIDED', order('VOIDED'), 'canceled'],
+    ['COMPLETED', order('COMPLETED', authorizedPayments), 'authorized'],
+    ['COMPLETED', order('COMPLETED', capturedPayments), 'captured'],
+    ['COMPLETED', order('COMPLETED', { authorizations: [{ id: 'A', status: 'VOIDED' }] }), 'canceled'],
+  ])('maps %s to the Medusa status', async (_status, body, expected) => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } });
     const { service } = createService();
 
     expect(await service.getPaymentStatus({ data: sessionData() })).toEqual({ status: expected });
@@ -406,7 +412,7 @@ describe('PayPal endpoints used by the provider', () => {
     Record<string, { status?: number; body?: unknown }>,
     (service: PayPalProviderService) => unknown,
   ];
-  const verified = { 'POST /v1/notifications/verify-webhook-signature': { body: { verification_status: 'SUCCESS' } } };
+  const verified = { 'POST /v1/notifications/verify-webhook-signature': { body: VERIFIED } };
   const authorizedOrder = { 'GET /v2/checkout/orders/ORDER1': { body: order('COMPLETED', authorizedPayments) } };
   const authorization = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
   const event = { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP1', custom_id: 'payses_1' } };
@@ -456,7 +462,7 @@ describe('PayPal endpoints used by the provider', () => {
     ['retrievePayment', authorizedOrder, (s) => s.retrievePayment({ data: sessionData() })],
     [
       'updatePayment',
-      { ...authorizedOrder, 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } },
+      { ...authorizedOrder, 'PATCH /v2/checkout/orders/ORDER1': updated },
       (s) => s.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() }),
     ],
     [

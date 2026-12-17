@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, mockPayPal } from '../_testing';
+import { recordedReply } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const createOrder = { 'POST /v2/checkout/orders': { body: { id: 'ORDER1', status: 'PAYER_ACTION_REQUIRED' } } };
+const createOrder = { 'POST /v2/checkout/orders': recordedReply('order-created-with-details', 'create order') };
 
 const address = {
   first_name: 'Erika',

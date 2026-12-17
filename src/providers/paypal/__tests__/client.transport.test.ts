@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
 import { PayPalClient } from '../client';
 import PayPalProviderService from '../service';
+import { recordedBody, recordedOrder } from './recorded';
+import { errorBody, VERIFIED } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -15,7 +17,8 @@ afterEach(() => {
 type Seen = { url: string; method: string; headers: Record<string, string>; body: string | undefined };
 type ApiReply = Response | (() => Promise<Response>) | 'network-error';
 
-const TOKEN_LIFETIME_S = 3600;
+const recordedToken = recordedBody<{ expires_in: number }>('order-created', 'token');
+const TOKEN_LIFETIME_S = recordedToken.expires_in;
 const EXPIRY_MARGIN_MS = 60_000;
 
 function stubPayPal(options: { token?: () => Response; api?: ApiReply[] } = {}) {
@@ -30,16 +33,15 @@ function stubPayPal(options: { token?: () => Response; api?: ApiReply[] } = {}) 
     });
     if (url.endsWith('/v1/oauth2/token')) {
       tokens += 1;
-      return (
-        options.token?.() ??
-        new Response(JSON.stringify({ access_token: `token-${tokens}`, expires_in: TOKEN_LIFETIME_S }))
-      );
+      return options.token?.() ?? new Response(JSON.stringify({ ...recordedToken, access_token: `token-${tokens}` }));
     }
     const reply = options.api?.[seen.filter((entry) => !entry.url.endsWith('/v1/oauth2/token')).length - 1];
     if (reply === 'network-error') {
       throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'fetch failed');
     }
-    return typeof reply === 'function' ? reply() : (reply ?? new Response(JSON.stringify(order('CREATED'))));
+    return typeof reply === 'function'
+      ? reply()
+      : (reply ?? new Response(JSON.stringify(recordedOrder('PAYER_ACTION_REQUIRED'))));
   });
   return {
     seen,
@@ -52,6 +54,9 @@ const priceChange = { data: sessionData(), amount: 20, currency_code: 'eur', con
 const retrieve = () => createService().service.retrievePayment({ data: sessionData() });
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
+const declined = recordedBody<Record<string, unknown>>('order-created', 'authorize declined');
+const notFound = recordedBody<Record<string, unknown>>('order-created', 'get order unknown');
+const serverError = recordedBody('order-created', 'authorize server error');
 const failureOf = async (reply: ApiReply) => {
   stubPayPal({ api: [reply, reply, reply] });
   const result = retrieve().catch((error: unknown) => error);
@@ -154,33 +159,35 @@ const unreadable = () =>
 
 describe('error reports', () => {
   it('lists all issues of the error details', async () => {
+    // Deliberately synthetic details: one without an issue between two issues
     const error = await failureOf(
-      json({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue: 'A_ISSUE' }, {}, { issue: 'B_ISSUE' }] }, 422),
+      json({ ...declined, details: [{ issue: 'A_ISSUE' }, {}, { issue: 'B_ISSUE' }] }, 422),
     );
 
     expect(error).toMatchObject({
-      message: 'PayPal get order failed: 422 A_ISSUE, B_ISSUE',
+      message: 'PayPal get order failed: 422 A_ISSUE, B_ISSUE (debug id debug6)',
       paypalIssues: ['A_ISSUE', 'B_ISSUE'],
     });
   });
 
   it('falls back to the error name and then to UNKNOWN', async () => {
-    const named = await failureOf(json({ name: 'RESOURCE_NOT_FOUND', details: [{}] }, 404));
+    const named = await failureOf(json({ ...notFound, details: [{}] }, 404));
     const unnamed = await failureOf(json({}, 404));
 
     expect([named, unnamed]).toMatchObject([
-      { message: 'PayPal get order failed: 404 RESOURCE_NOT_FOUND' },
+      { message: 'PayPal get order failed: 404 RESOURCE_NOT_FOUND (debug id debug15)' },
       { message: 'PayPal get order failed: 404 UNKNOWN' },
     ]);
   });
 
   it('adds the debug id only when there is one', async () => {
-    const withId = await failureOf(json({ name: 'X', debug_id: 'body1' }, 404));
-    const withoutId = await failureOf(json({ name: 'X' }, 404));
+    const { debug_id: _debugId, ...unidentified } = notFound;
+    const withId = await failureOf(json({ ...notFound, debug_id: 'body1' }, 404));
+    const withoutId = await failureOf(json(unidentified, 404));
 
     expect([withId, withoutId]).toMatchObject([
-      { message: 'PayPal get order failed: 404 X (debug id body1)' },
-      { message: 'PayPal get order failed: 404 X' },
+      { message: 'PayPal get order failed: 404 INVALID_RESOURCE_ID (debug id body1)' },
+      { message: 'PayPal get order failed: 404 INVALID_RESOURCE_ID' },
     ]);
   });
 
@@ -222,9 +229,9 @@ describe('retries', () => {
     ],
     ['a PATCH', () => createService().service.updatePayment(priceChange)],
   ])('does not repeat %s after a server error', async (name, send) => {
-    const getFirst = name === 'a PATCH' ? [json(order('CREATED'))] : [];
+    const getFirst = name === 'a PATCH' ? [json(recordedOrder('PAYER_ACTION_REQUIRED'))] : [];
     const { apiRequests } = stubPayPal({
-      api: [...getFirst, json({ name: 'INTERNAL_SERVER_ERROR' }, 500), json({}), json({})],
+      api: [...getFirst, json(serverError, 500), json({}), json({})],
     });
     const done = send().catch((error: unknown) => error);
 
@@ -235,7 +242,7 @@ describe('retries', () => {
   });
 
   it('asks only once with a client limited to no retries', async () => {
-    const { apiRequests } = stubPayPal({ api: [json({ name: 'INTERNAL_SERVER_ERROR' }, 500), json({})] });
+    const { apiRequests } = stubPayPal({ api: [json(serverError, 500), json({})] });
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 1000, retries: 0 });
 
     const result = await client
@@ -265,7 +272,7 @@ describe('retries', () => {
   });
 });
 
-const token = () => json({ access_token: 'token', expires_in: TOKEN_LIFETIME_S });
+const token = () => json(recordedToken);
 
 function payPalAnsweringOnly(replies: Response[]) {
   vi.stubGlobal(
@@ -284,7 +291,7 @@ describe('call budget', () => {
   it.each([
     ['the token request', () => []],
     ['the API request', () => [token()]],
-    ['the request sent again after a 401', () => [token(), json({ name: 'AUTHENTICATION_FAILURE' }, 401), token()]],
+    ['the request sent again after a 401', () => [token(), json(errorBody('AUTHENTICATION_FAILURE'), 401), token()]],
   ])('ends the call within its budget when PayPal does not answer %s', async (_name, replies) => {
     vi.useRealTimers();
     payPalAnsweringOnly(replies());
@@ -304,7 +311,7 @@ describe('call budget', () => {
     ['skips a retry that would have less than 1 s of the budget left after the wait', 1999, { httpStatus: 503 }, 1],
     ['retries when 1 s of the budget is left after the wait', 2000, { id: 'ORDER1' }, 2],
   ])('%s', async (_name, budgetMs, outcome, requests) => {
-    const { apiRequests } = stubPayPal({ api: [json({ name: 'SERVICE_UNAVAILABLE' }, 503, { 'Retry-After': '1' })] });
+    const { apiRequests } = stubPayPal({ api: [json(errorBody('SERVICE_UNAVAILABLE'), 503, { 'Retry-After': '1' })] });
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 30_000, retries: 2, budgetMs });
 
     const result = client.request('get order', 'GET', '/v2/checkout/orders/ORDER1').catch((error: unknown) => error);
@@ -344,7 +351,7 @@ describe('call budget', () => {
     async (_name, latencyMs, posts) => {
       const slowRefusal = async () => {
         await new Promise((resolve) => setTimeout(resolve, latencyMs));
-        return json({ name: 'SERVICE_UNAVAILABLE' }, 503, { 'Retry-After': '10' });
+        return json(errorBody('SERVICE_UNAVAILABLE'), 503, { 'Retry-After': '10' });
       };
       const { apiRequests } = stubPayPal({
         api: [json(order('APPROVED')), slowRefusal, json(order('COMPLETED', authorizedPayments))],
@@ -425,7 +432,7 @@ const abortTimeouts = () => {
   return timeouts;
 };
 const unavailable = (retryAfter: string) => () =>
-  json({ name: 'SERVICE_UNAVAILABLE' }, 503, { 'Retry-After': retryAfter });
+  json(errorBody('SERVICE_UNAVAILABLE'), 503, { 'Retry-After': retryAfter });
 describe('call limits of the provider clients', () => {
   const event = {
     event_type: 'PAYMENT.CAPTURE.COMPLETED',
@@ -448,7 +455,9 @@ describe('call limits of the provider clients', () => {
     ['retries when 1 s of the 8 s budget is left after the wait', '7', 2],
     ['does not retry when less than 1 s of the 8 s budget is left after the wait', '8', 1],
   ])('the standard client %s', async (_name, retryAfter, requests) => {
-    const { apiRequests } = stubPayPal({ api: [unavailable(retryAfter)(), json(order('CREATED'))] });
+    const { apiRequests } = stubPayPal({
+      api: [unavailable(retryAfter)(), json(recordedOrder('PAYER_ACTION_REQUIRED'))],
+    });
 
     const done = retrieve().catch((error: unknown) => error);
     await vi.runAllTimersAsync();
@@ -478,7 +487,7 @@ describe('call limits of the provider clients', () => {
 
   it('the webhook client retries after a wait longer than the 8 s of the standard client', async () => {
     const timeouts = abortTimeouts();
-    const { apiRequests } = stubPayPal({ api: [unavailable('9')(), json({ verification_status: 'SUCCESS' })] });
+    const { apiRequests } = stubPayPal({ api: [unavailable('9')(), json(VERIFIED)] });
 
     const result = signedWebhook();
     await vi.runAllTimersAsync();
