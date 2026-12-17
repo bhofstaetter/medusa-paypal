@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { assertPayPalCaptureIsFull } from '../index';
 
 function queryOf(payment: Record<string, unknown>) {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
   return { graph: async () => ({ data: [payment] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
@@ -30,7 +30,7 @@ describe('assertPayPalCaptureIsFull', () => {
   });
 
   it('rejects a payment that does not exist as not found', async () => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
     const query = { graph: async () => ({ data: [] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 
     await expect(assertPayPalCaptureIsFull(query, 'pay_missing', 100)).rejects.toMatchObject({

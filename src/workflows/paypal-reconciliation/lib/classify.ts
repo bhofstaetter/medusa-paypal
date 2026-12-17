@@ -111,7 +111,7 @@ export function classify(session: SessionState, order: PayPalOrderState, now: Da
   if (payment && refundedAmount > payment.refunded_amount + REFUND_TOLERANCE) {
     findings.push('refund-not-recorded');
   }
-  // PENDING zählt schon als erstattet; erst FAILED/CANCELLED lässt Medusas Buchung ungedeckt
+  // PENDING already counts as refunded; only FAILED/CANCELLED leaves Medusa's booking uncovered
   if (payment && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE) {
     findings.push('refund-missing-at-paypal');
   }

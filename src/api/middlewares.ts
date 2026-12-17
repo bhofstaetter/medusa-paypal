@@ -88,7 +88,7 @@ function answeredOf(res: MedusaResponse): Promise<void> {
 }
 
 async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
-  // Route und Fehlerbehandlung antworten per res.json; "close" käme bei Abbruch durch den Client vor dem Ende der Route
+  // Route and error handling answer via res.json; "close" would fire before the end of the route if the client aborts
   const answered = answeredOf(res);
   const deps = {
     query: req.scope.resolve(ContainerRegistrationKeys.QUERY),

@@ -2,7 +2,7 @@ packages:
   - examples/*
 
 packageExtensions:
-  # importiert typescript-estree, ohne es zu deklarieren: https://github.com/medusajs/medusa/issues/17473
+  # imports typescript-estree without declaring it: https://github.com/medusajs/medusa/issues/17473
   '@medusajs/eslint-plugin':
     dependencies:
       '@typescript-eslint/typescript-estree': ^8.74.0

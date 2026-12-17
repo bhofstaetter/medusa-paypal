@@ -57,5 +57,5 @@ const en = {
   },
 } satisfies typeof de;
 
-// Format der Plugin-Übersetzungen: Sprache → Namespace, vom Dashboard per deepMerge übernommen (https://docs.medusajs.com/learn/fundamentals/admin/translations)
+// Format of the plugin translations: language → namespace, taken over by the dashboard via deepMerge (https://docs.medusajs.com/learn/fundamentals/admin/translations)
 export default { de, en };

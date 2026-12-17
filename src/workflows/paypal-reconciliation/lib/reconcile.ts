@@ -149,7 +149,7 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
   for (const refund of refundsToRecordOf(session, order)) {
     const amount = Number(refund.amount?.value ?? 0);
     try {
-      // oxlint-disable-next-line no-await-in-loop -- jede Buchung ändert Summen der Zahlung und läuft nacheinander
+      // oxlint-disable-next-line no-await-in-loop -- each booking changes the payment's totals and runs sequentially
       await refundPaymentExclusively(container.resolve(Modules.LOCKING), paymentId, async () => {
         const orderCanceled = await isOrderOfPaymentCanceled(query, paymentId);
         const recordRefund = orderCanceled ? refundPaymentOfCanceledOrderWorkflow : refundPaymentWorkflow;
@@ -225,7 +225,7 @@ function readPayPalOrder(client: PayPalClient, paypalOrderId: string) {
   return client.request<PayPalOrderState>('get order', 'GET', `/v2/checkout/orders/${pathId('order', paypalOrderId)}`);
 }
 
-// Gegen Admin-Aktion im Lauf und veraltete PayPal-Antwort; Medusa zuerst, dann zeigt PayPal Verbuchtes schon
+// Against an admin action during the run and a stale PayPal response; Medusa first, then PayPal already shows what was booked
 async function settledFindingsOf(
   container: MedusaContainer,
   client: PayPalClient,
@@ -261,12 +261,12 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
       if (session.paypal_order_id === null) {
         continue;
       }
-      // oxlint-disable-next-line no-await-in-loop -- nacheinander, um PayPal-Ratenlimits zu schonen und Logs geordnet zu halten
+      // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
       const order = await readPayPalOrder(client, session.paypal_order_id);
-      // oxlint-disable-next-line no-await-in-loop -- nacheinander, um PayPal-Ratenlimits zu schonen und Logs geordnet zu halten
+      // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
       const settled = await settledFindingsOf(container, client, session, session.paypal_order_id, order, now);
       for (const kind of settled.findings) {
-        // oxlint-disable-next-line no-await-in-loop -- nacheinander, um PayPal-Ratenlimits zu schonen und Logs geordnet zu halten
+        // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
         await actOnFinding(kind, container, client, settled.session, settled.order, now, autoVoid);
       }
     } catch (error) {

@@ -51,7 +51,7 @@ async function freshPayPalOrderOf(client: PayPal | undefined, paypalOrderId: str
   }
 }
 
-// Wie createOrUpdateOrderPaymentCollectionWorkflow: offener Betrag aus summary, mit total abgefragt, sonst ungerechnet
+// Like createOrUpdateOrderPaymentCollectionWorkflow: open amount from summary, if total is queried, otherwise uncalculated
 export async function pendingAmountOf(query: Query, orderId: string): Promise<number> {
   const { data } = await query.graph({ entity: 'order', fields: ['id', 'total', 'summary'], filters: { id: orderId } });
   const pending = data[0]?.summary?.pending_difference;

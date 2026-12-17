@@ -275,7 +275,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const data = input.data ?? {};
     const sessionId = requireString(data, 'session_id');
     const orderId = requireString(data, 'paypal_order_id');
-    // @medusajs/payment 2.23.2: ohne idempotency_key nur, wenn authorizePaymentSession die Zahlung nicht anlegen kann
+    // @medusajs/payment 2.23.2: without idempotency_key only if authorizePaymentSession cannot create the payment
     if (input.context?.idempotency_key === undefined) {
       return { data: sessionDataOf(data) };
     }

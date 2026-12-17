@@ -36,7 +36,7 @@ function amountWithCurrency({ value, currency_code }: Money, language: string) {
   try {
     return moneyText(value, currency_code, language);
   } catch {
-    // Intl wirft RangeError bei einem fehlerhaften Währungscode; dann den Rohwert von PayPal zeigen
+    // Intl throws RangeError for a malformed currency code; then show the raw value from PayPal
     return `${value} ${currency_code}`;
   }
 }

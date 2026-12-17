@@ -80,9 +80,9 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal ist eine externe Grenze
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal is an external boundary
       expect(providerOptions).toHaveBeenCalledWith({ clientId: 'client', currency: 'EUR', intent: 'authorize' });
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal ist eine externe Grenze
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal is an external boundary
       expect(createdOrders).toHaveBeenCalledWith('PAYPAL_1');
     });
   });
@@ -91,7 +91,7 @@ describe('PayPalPayment', () => {
     const { props } = setup({ start: vi.fn<() => Promise<Session | null>>(async () => null) });
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.onSessionUnavailable).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByRole('button', { name: 'PayPal approve' })).toBeNull();
@@ -106,7 +106,7 @@ describe('PayPalPayment', () => {
 
     expect(await approveButton()).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(start).toHaveBeenCalledTimes(1);
   });
 
@@ -127,7 +127,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal ist eine externe Grenze
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal is an external boundary
       expect(createdOrders).toHaveBeenCalledWith('FRESH');
     });
     expect(createdOrders).not.toHaveBeenCalledWith('STALE');
@@ -145,7 +145,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await approveButton()).toBeTruthy();
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(onRetryClick).toHaveBeenCalledTimes(1);
   });
 
@@ -157,7 +157,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(button);
 
     expect(await screen.findByText('Completing payment …')).toBeTruthy();
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(onApprove).toHaveBeenCalledTimes(1);
   });
 
@@ -167,7 +167,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(onApprove).toHaveBeenCalledWith(expect.objectContaining({ paypalOrderId: 'PAYPAL_1' }));
     });
   });
@@ -181,12 +181,12 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.onCompletionUnconfirmed).toHaveBeenCalledTimes(1);
     });
     fireEvent.click(await approveButton());
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(onApprove).toHaveBeenCalledTimes(2);
     });
   });
@@ -204,14 +204,14 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(onRestart).toHaveBeenCalledTimes(1);
     });
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(props.start).toHaveBeenCalledTimes(1);
     await act(async () => finishReload?.());
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.start).toHaveBeenCalledTimes(2);
     });
   });
@@ -222,7 +222,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.start).toHaveBeenCalledTimes(2);
     });
     expect(props.onCompletionUnconfirmed).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.start).toHaveBeenCalledTimes(2);
     });
     expect(props.onCompletionUnconfirmed).not.toHaveBeenCalled();
@@ -255,7 +255,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'PayPal error' }));
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.start).toHaveBeenCalledTimes(2);
     });
     expect(onRestart).not.toHaveBeenCalled();
@@ -266,7 +266,7 @@ describe('PayPalPayment', () => {
     setup({ onCancel });
     fireEvent.click(await screen.findByRole('button', { name: 'PayPal cancel' }));
 
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -317,7 +317,7 @@ describe('PayPalPayment', () => {
     view.rerender(<PayPalPayment {...props} onCancel={() => {}} />);
     await approveButton();
 
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(props.start).toHaveBeenCalledTimes(1);
   });
 
@@ -329,7 +329,7 @@ describe('PayPalPayment', () => {
     await approveButton();
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(nextStart).toHaveBeenCalledTimes(1);
     });
   });

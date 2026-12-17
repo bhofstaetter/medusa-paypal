@@ -34,7 +34,7 @@ export function recordedRefundIdOf(idempotencyKey: string | undefined): string |
   const suffixed = idempotencyKey?.startsWith(RECORDED_KEY_PREFIX)
     ? idempotencyKey.slice(RECORDED_KEY_PREFIX.length)
     : '';
-  // Medusa sperrt einen Schlüssel nach einer abgelehnten Buchung für jeden anderen Betrag (resolveRefundRequest_)
+  // Medusa locks a key after a rejected booking for every other amount (resolveRefundRequest_)
   const id = suffixed.split(':')[0] ?? '';
   return id === '' ? undefined : id;
 }

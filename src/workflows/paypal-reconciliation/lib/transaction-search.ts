@@ -28,7 +28,7 @@ async function searchTransactions(client: PayPalClient, now: Date) {
   const transactions: TransactionInfo[] = [];
   let totalPages = 1;
   for (let page = 1; page <= totalPages; page++) {
-    // oxlint-disable-next-line no-await-in-loop -- Seiten nacheinander, um PayPal-Ratenlimits zu schonen
+    // oxlint-disable-next-line no-await-in-loop -- pages sequentially, to spare PayPal rate limits
     const body = await client.request<SearchPage>(
       'transaction search',
       'GET',
@@ -114,7 +114,7 @@ export async function reconcileTransactionSearch(
         : await findKnownSessions(container.resolve(ContainerRegistrationKeys.QUERY), sessionIds);
     for (const finding of classifyTransactions(transactions, sessions, now)) {
       try {
-        // oxlint-disable-next-line no-await-in-loop -- nacheinander, um PayPal-Ratenlimits zu schonen und Logs geordnet zu halten
+        // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
         await actOnTransactionFinding(container, logger, client, finding, autoVoid);
       } catch (error) {
         logger.error(

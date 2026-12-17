@@ -5,7 +5,7 @@ import { notifyPayPalAlert, notifyPaymentLinkCreated } from '../index';
 
 const ALERT = { kind: 'capture-without-order', reference: 'payses_1', ids: { session_id: 'payses_1' } };
 
-// Eigene Datei: Die Einmal-Warnung ist Modulzustand je Prozess, vitest isoliert sie nur pro Testdatei
+// Separate file: the one-time warning is module state per process, vitest isolates it only per test file
 describe('an unknown SHOP_NOTIFICATION_LOCALE', () => {
   it('falls back to English and warns once per process, not per notification', async () => {
     const env = {

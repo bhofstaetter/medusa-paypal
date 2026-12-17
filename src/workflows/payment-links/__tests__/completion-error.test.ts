@@ -41,7 +41,7 @@ function containerWith(sessions: Session[], collectionStatus = 'not_paid') {
     [Modules.EVENT_BUS]: { emit: async (message: { name: string; data: unknown }) => void emitted.push(message) },
     [ContainerRegistrationKeys.LOGGER]: { error: () => undefined },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur resolve für Query, Event-Bus und Logger
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only resolve for query, event bus and logger
   const container = { resolve: (key: string) => services[key] } as unknown as MedusaContainer;
   return { container, emitted };
 }

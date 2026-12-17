@@ -152,7 +152,7 @@ export function setup(
     }
     return typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order));
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Fake-Container füllt nur resolve
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
   const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;
   return { container, registrations, queries, logs, canceled, events, requests, fetchStub };
 }

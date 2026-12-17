@@ -4,7 +4,7 @@ import { getPaymentLink, paymentLinkTokenOf } from '../../payment-link';
 import { PaymentLink } from '../../PaymentLink';
 
 export const Route = createFileRoute('/pay/$id')({
-  // Das Token steht im URL-Fragment, das nur der Browser kennt: docs/storefront.md#payment-link-page
+  // The token is in the URL fragment, which only the browser knows: docs/storefront.md#payment-link-page
   ssr: false,
   shouldReload: true,
   loader: ({ params, location }) => {

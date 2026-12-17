@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-// Fehlender Token antwortet wie ein falscher mit 404, auch wenn er nur in der Query steht
+// A missing token answers with 404 like a wrong one, even if it is only in the query
 const TokenBody = z.strictObject({ token: z.string().default('') });
 const OrderBody = z.strictObject({ order_id: z.string().min(1) });
 

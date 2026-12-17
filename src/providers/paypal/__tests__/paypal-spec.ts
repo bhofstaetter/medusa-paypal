@@ -52,14 +52,14 @@ const specs: Record<SpecName, Spec> = {
 };
 
 const ajv = new Ajv({
-  // OpenAPI-Schlüsselwörter (example, nullable, x-*) kennt Ajv nicht
+  // Ajv does not know OpenAPI keywords (example, nullable, x-*)
   strict: false,
-  // Alle Verstöße einer Antwort statt nur des ersten
+  // All violations of a response instead of only the first
   allErrors: true,
-  // Die Spec nutzt PayPal-eigene Formate, die Ajv nicht kennt; sie würden bei jedem Compile warnen
+  // The spec uses PayPal-specific formats that Ajv does not know; they would warn on every compile
   logger: false,
   discriminator: true,
-  // PayPals Patterns (z. B. E-Mail) sind für nicht-Unicode-RegExp geschrieben und werden mit dem u-Flag ungültig
+  // PayPal's patterns (e.g. email) are written for non-Unicode RegExp and become invalid with the u flag
   unicodeRegExp: false,
 });
 addFormats(ajv);
@@ -93,7 +93,7 @@ function operationOf(method: string, path: string) {
 
 function eventResourceViolations(request: WebhookRequest): string[] {
   const event = request.webhook_event;
-  // Events ohne Resource-Schema im Snapshot (z. B. CUSTOMER.DISPUTE.*, unbekannte Typen) bleiben bei der Event-Hülle
+  // Events without a resource schema in the snapshot (e.g. CUSTOMER.DISPUTE.*, unknown types) stay with the event envelope
   const target = EVENT_RESOURCES.find(([prefix]) => event?.event_type?.startsWith(prefix));
   return target && event?.resource !== undefined
     ? validate(`${target[1]}#/components/schemas/${target[2]}`, event.resource)
@@ -164,13 +164,13 @@ export function specViolations({ method, path, body, status, reply }: Exchange):
       ? { at: `/components/${group}/${id}`, response: specs[name].components[group]?.[id] }
       : { at: `${operationAt}/responses/${key}`, response: entry };
   };
-  // Status ohne eigenes Schema fällt auf das default-Fehlerschema der Operation zurück
+  // A status without its own schema falls back to the default error schema of the operation
   const responseAt = [String(status), 'default']
     .map(responseOf)
     .find(({ response }) => response?.content?.['application/json']?.schema);
   const undocumentedSuccess = status < 400 && operation.responses[String(status)] === undefined;
   const replyIssues = (() => {
-    // Ein leerer Antwortkörper (z. B. Test mit nur status: 500) wird nicht gegen das Fehlerschema geprüft
+    // An empty response body (e.g. a test with only status: 500) is not checked against the error schema
     if (reply === undefined) {
       return [];
     }

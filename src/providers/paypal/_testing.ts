@@ -54,7 +54,7 @@ export function createService(options: { auto_capture?: boolean; failingEventBus
   const log = (message: string) => {
     logged.push(message);
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur die vom Service genutzten Logger-Methoden
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only the logger methods used by the service
   const logger = { error: log, warn: log, info: log } as unknown as Logger;
   const eventBus = {
     emit: async (message: { name: string; data: unknown }) => {
@@ -65,7 +65,7 @@ export function createService(options: { auto_capture?: boolean; failingEventBus
     },
   };
   const service = new PayPalProviderService(
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur emit des Event-Busses
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only emit of the event bus
     { logger, event_bus: eventBus as unknown as IEventBusModuleService },
     { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', ...providerOptions },
   );

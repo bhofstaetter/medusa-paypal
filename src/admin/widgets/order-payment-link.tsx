@@ -42,7 +42,7 @@ const OrderPaymentLink = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
       requestJson(`/admin/payment-links/${paymentCollectionId}/abandon`, z.object({}).loose(), { method: 'POST' }),
     onSuccess: async () => {
       toast.success(t('abandoned'));
-      // Schlüssel der Medusa-Dashboard-Hooks (hooks/api/orders.tsx, payments.tsx): ['orders'] umfasst die Widget-Abfragen
+      // Keys of the Medusa dashboard hooks (hooks/api/orders.tsx, payments.tsx): ['orders'] covers the widget queries
       await queryClient.invalidateQueries({ queryKey: ['orders'] });
       await queryClient.invalidateQueries({ queryKey: ['payment'] });
     },

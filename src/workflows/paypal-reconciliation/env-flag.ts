@@ -1,6 +1,6 @@
 import { MedusaError } from '@medusajs/framework/utils';
 
-// Nur leer/true/false: ein Tippfehler wie "False" darf PAYPAL_AUTO_CAPTURE nicht stillschweigend auf Sofort-Einzug lassen.
+// Only empty/true/false: a typo such as "False" must not silently leave PAYPAL_AUTO_CAPTURE on immediate capture.
 export function flagOf(name: string, raw: string | undefined): boolean | undefined {
   const value = raw?.trim() ?? '';
   if (value === '') {

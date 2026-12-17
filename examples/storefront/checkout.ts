@@ -29,7 +29,7 @@ async function retrieveCart() {
   return cart;
 }
 
-// Medusas Abschluss eines schon abgeschlossenen Warenkorbs legt nichts an und liefert dessen Bestellung
+// Medusa's completion of an already completed cart creates nothing and returns its order
 async function orderOfCompletedCart(cartId: string) {
   const completed = await medusa()
     .store.cart.complete(cartId)

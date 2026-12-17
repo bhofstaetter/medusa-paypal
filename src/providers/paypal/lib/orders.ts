@@ -65,7 +65,7 @@ export function isExpired(authorization: PayPalOrderPayment): boolean {
   return Date.parse(authorization.expiration_time ?? '') <= Date.now();
 }
 
-// 1 h Abstand nach expiration_time gegen Uhrenabweichung zwischen PayPal und diesem Server
+// 1 h margin after expiration_time against clock skew between PayPal and this server
 const CLOCK_SKEW_MS = 60 * 60 * 1000;
 
 export function holdsNoMoney(authorization: PayPalOrderPayment, now: Date = new Date()): boolean {
@@ -74,7 +74,7 @@ export function holdsNoMoney(authorization: PayPalOrderPayment, now: Date = new 
   return dead || (authorization.status === 'CREATED' && expiredAt <= now.getTime());
 }
 
-// Eine leere Liste zählt nicht als tot: dann ist unbekannt, ob PayPal etwas hält
+// An empty list does not count as dead: then it is unknown whether PayPal holds anything
 export function holdsNoMoneyAnywhere(order: PayPalOrder): boolean {
   const authorizations = paymentsOf(order)?.authorizations ?? [];
   return authorizations.length > 0 && authorizations.every((authorization) => holdsNoMoney(authorization));

@@ -9,7 +9,7 @@ export async function sendOrderConfirmation(container: MedusaContainer, orderId:
   });
   const order = data[0];
   if (!order?.email) return;
-  // Derselbe Schlüssel in beiden Subscribern: Medusa überspringt eine gesendete Notification und wiederholt eine gescheiterte
+  // Same key in both subscribers: Medusa skips a notification that was sent and retries one that failed
   await container.resolve(Modules.NOTIFICATION).createNotifications([
     {
       to: order.email,

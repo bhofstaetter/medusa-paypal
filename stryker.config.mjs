@@ -1,7 +1,7 @@
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
-  // vitest-runner 9.6.1 aktiviert unter vitest 5.1.2 keine Mutanten innerhalb von Funktionen (alle überleben); der
-  // command-runner startet je Mutant einen frischen Prozess, in dem __STRYKER_ACTIVE_MUTANT__ greift
+  // vitest-runner 9.6.1 does not activate mutants inside functions under vitest 5.1.2 (all survive); the
+  // command runner starts a fresh process per mutant in which __STRYKER_ACTIVE_MUTANT__ takes effect
   testRunner: 'command',
   commandRunner: { command: 'pnpm exec vitest run --bail 1 -c vitest.mutation.config.mts' },
   coverageAnalysis: 'off',

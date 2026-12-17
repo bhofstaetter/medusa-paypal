@@ -26,7 +26,7 @@ const pathOf = (id: string, rest = '') => `/store/payment-links/${encodeURICompo
 
 const errorStatusOf = (error: unknown) => (error instanceof Error && 'status' in error ? error.status : undefined);
 
-// Medusas JS-SDK reicht vom Fehlerkörper nur die Meldung weiter, nicht den code
+// Medusa's JS SDK passes on only the message of the error body, not the code
 function conflictOf(error: unknown): PaymentLinkConflict {
   const message = error instanceof Error ? error.message : '';
   if (message.includes('partially paid')) return 'partiallyPaid';

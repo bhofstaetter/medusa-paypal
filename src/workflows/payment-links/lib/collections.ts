@@ -124,7 +124,7 @@ export async function paymentLinkViewOf(query: Query, collectionId: string, toke
   const { collection, orderId, status } = await findCollectionByToken(query, collectionId, token);
   const { data } = await query.graph({
     entity: 'order',
-    // Medusa berechnet items.total nur, wenn ein Order-Total auf oberster Ebene abgefragt wird (shouldIncludeTotals)
+    // Medusa computes items.total only if an order total is queried at the top level (shouldIncludeTotals)
     fields: ['display_id', 'currency_code', 'total', 'items.id', 'items.title', 'items.quantity', 'items.total'],
     filters: { id: orderId },
   });

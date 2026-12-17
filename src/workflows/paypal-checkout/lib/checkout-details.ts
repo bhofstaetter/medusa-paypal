@@ -89,7 +89,7 @@ function addressOf(address: Record<string, unknown>) {
     postal_code: stringOrNull(address['postal_code']),
     country_code: stringOrNull(address['country_code']),
   };
-  // Ein Nicht-Text-Feld darf nicht zu null werden: PayPal bekäme sonst eine Adresse ohne die vom Kunden eingegebene Zeile.
+  // A non-text field must not become null: otherwise PayPal would get an address without the line the customer entered.
   return Object.entries(fields).every(([key, value]) => value !== null || address[key] == null) ? fields : null;
 }
 

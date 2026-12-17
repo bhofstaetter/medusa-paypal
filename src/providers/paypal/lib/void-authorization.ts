@@ -18,7 +18,7 @@ async function isVoided(client: PayPalClient, authorizationId: string): Promise<
 }
 
 export async function voidAuthorization(client: PayPalClient, sessionId: string, authorizationId: string) {
-  // PayPal könnte eine gespeicherte Fehlerantwort je Request-Id wiederholen; mit neuer Id je Aufruf heilt ein späterer Versuch
+  // PayPal might replay a stored error response per request id; with a new id per call a later attempt can succeed
   const requestId = `${sessionId}-void-${randomUUID()}`;
   try {
     await client.request('void', 'POST', `/v2/payments/authorizations/${pathId('payment', authorizationId)}/void`, {

@@ -76,7 +76,7 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
     [Modules.PAYMENT]: { cancelPayment: async () => {} },
     [Modules.EVENT_BUS]: { emit: async () => {} },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Fake-Container füllt nur resolve
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
   const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;
   await reconcilePayPalPayments(container, env, NOW);
   return logs;

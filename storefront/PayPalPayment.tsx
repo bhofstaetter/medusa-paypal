@@ -111,7 +111,7 @@ export function PayPalPayment({
       try {
         await onRestart?.();
       } catch {
-        // Ein gescheitertes Neuladen der Storefront-Daten darf den Neustart der PayPal-Session nicht verhindern
+        // A failed reload of the storefront data must not prevent the restart of the PayPal session
       }
       setAttempt((value) => value + 1);
     },

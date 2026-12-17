@@ -16,7 +16,7 @@ type Rows = Record<string, unknown[]>;
 
 function queryOf(rows: Rows) {
   const requests: Graph[] = [];
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktionen nutzen
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the functions use
   const query = {
     graph: async (request: Graph) => {
       requests.push(request);

@@ -32,7 +32,7 @@ export function setup(rows: Record<string, Row[]> = {}, failure?: Error) {
       },
     },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Fake-Container füllt nur resolve
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
   const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;
   return { container, sent, warnings, logs, queries };
 }

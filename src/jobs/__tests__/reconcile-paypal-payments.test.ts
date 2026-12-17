@@ -1,4 +1,4 @@
-/* oxlint-disable @medusajs/scheduled-job-default-export-required, @medusajs/scheduled-job-config-required -- Testdatei, kein Job; Medusa überspringt __tests__ */
+/* oxlint-disable @medusajs/scheduled-job-default-export-required, @medusajs/scheduled-job-config-required -- test file, not a job; Medusa skips __tests__ */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { configRegistrationOf } from '../../workflows/paypal-checkout/_testing';

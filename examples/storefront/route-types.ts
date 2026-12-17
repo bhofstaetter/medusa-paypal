@@ -1,4 +1,4 @@
-// Ersatz für den routeTree.gen.ts des TanStack-Router-Plugins, damit tsc die Beispielrouten ohne Generator prüft
+// Replacement for the routeTree.gen.ts of the TanStack Router plugin, so tsc checks the example routes without the generator
 import type { createRootRoute } from '@tanstack/react-router';
 
 import type { Route as CheckoutRoute } from './routes/checkout';

@@ -1,4 +1,4 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Marker: TanStack Start bricht den Client-Build ab, sobald das Modul dort landet
+// oxlint-disable-next-line import/no-unassigned-import -- marker: TanStack Start aborts the client build as soon as the module ends up there
 import '@tanstack/react-start/server-only';
 import Medusa from '@medusajs/js-sdk';
 

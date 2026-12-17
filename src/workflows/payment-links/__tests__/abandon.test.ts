@@ -144,7 +144,7 @@ describe('stuckPaymentOf', () => {
 });
 
 function queryAnswering(summary: unknown) {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
   return { graph: () => Promise.resolve({ data: [{ summary }] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
@@ -166,7 +166,7 @@ describe('pendingAmountOf', () => {
 
 function queryOfLink(collection: AbandonableCollection) {
   const link = { order_id: 'order_1', order: { canceled_at: null }, payment_collection: collection };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
   return { graph: () => Promise.resolve({ data: [link] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 

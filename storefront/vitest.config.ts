@@ -5,7 +5,7 @@ export default defineConfig({
     name: 'medusa-paypal-storefront',
     include: ['**/*.test.{ts,tsx}'],
     environment: 'jsdom',
-    // Testing Library räumt das DOM nur mit globalem afterEach automatisch auf
+    // Testing Library cleans up the DOM automatically only with a global afterEach
     globals: true,
     clearMocks: true,
   },

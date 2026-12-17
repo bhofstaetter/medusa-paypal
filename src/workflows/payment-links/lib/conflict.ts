@@ -13,7 +13,7 @@ export function paymentLinkConflict(reason: string) {
   return paymentLinkRefusal(`${reason}. Please reload the page.`);
 }
 
-// Jedes andere CONFLICT ist ein Sperrkonflikt (locking-redis wirft CONFLICT); sein Text nennt den Sperr-Key
+// Every other CONFLICT is a lock conflict (locking-redis throws CONFLICT); its text names the lock key
 export function paymentLinkConflictBodyOf(error: unknown, busyMessage = BUSY_MESSAGE) {
   if (!MedusaError.isMedusaError(error) || error.type !== MedusaError.Types.CONFLICT) {
     return undefined;

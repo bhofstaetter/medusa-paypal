@@ -281,7 +281,7 @@ describe('Medusa error handler', () => {
     const logger = { error: () => undefined, info: () => undefined };
     const req = { scope: { resolve: () => logger } };
 
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Fake-Request und -Response füllen nur, was der Handler nutzt
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
     const handle = errorHandler() as unknown as (err: unknown, req: object, res: object, next: () => void) => void;
     expect(() => handle(error, req, res, () => undefined)).not.toThrow();
 

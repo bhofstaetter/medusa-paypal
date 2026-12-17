@@ -7,7 +7,7 @@ import type { KnownSession, SessionState } from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const LOOKBACK_MS = 30 * DAY_MS;
-// Ohne Bestellung und Zahlung entsteht Geld nur als Einzug ohne Bestellung; PENDING (z. B. eCheck) dauert mehrere Tage
+// Without an order and payment, money arises only as a capture without an order; PENDING (e.g. eCheck) takes several days
 export const UNPAID_LOOKBACK_MS = 7 * DAY_MS;
 const PAID_LOOKBACK_MS = 180 * DAY_MS;
 
@@ -116,13 +116,13 @@ const since = (now: Date, ageMs: number) => ({ $gte: new Date(now.getTime() - ag
 
 export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const recent = await findPayPalSessions(query, { created_at: since(now, LOOKBACK_MS) });
-  // Nach dem Autorisieren steht jede Session mit Payment auf authorized (payment-module.js authorizePaymentSession_)
+  // After authorizing, every session with a payment is authorized (payment-module.js authorizePaymentSession_)
   const paid = await findPayPalSessions(query, { status: 'authorized', created_at: since(now, PAID_LOOKBACK_MS) });
   const sessions = new Map([...recent, ...paid].map((session) => [session.id, session]));
   return [...sessions.values()].filter(({ created_at, payment, order_id }) => {
     const age = now.getTime() - created_at.getTime();
     const lookback = payment === null && order_id === null ? UNPAID_LOOKBACK_MS : LOOKBACK_MS;
-    // Ein später Einzug auf eine aufgegebene Zahlung muss noch gefunden werden
+    // A late capture on an abandoned payment must still be found
     const canceledRecently =
       payment?.canceled_at != null && now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS;
     return age <= lookback || payment?.captured_at != null || canceledRecently;

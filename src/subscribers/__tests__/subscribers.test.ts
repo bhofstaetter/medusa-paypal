@@ -1,4 +1,4 @@
-/* oxlint-disable @medusajs/subscriber-default-export-required, @medusajs/subscriber-config-export-required -- Testdatei, kein Subscriber; Medusa überspringt __tests__ */
+/* oxlint-disable @medusajs/subscriber-default-export-required, @medusajs/subscriber-config-export-required -- test file, not a subscriber; Medusa skips __tests__ */
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +8,7 @@ import { config as paypalAlertConfig, default as paypalAlert } from '../paypal-a
 
 afterEach(() => vi.unstubAllEnvs());
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Subscriber lesen nur event und container
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- subscribers read only event and container
 const argsOf = (data: object, container: MedusaContainer) => ({ event: { name: 'x', data }, container }) as never;
 
 describe('subscribers', () => {

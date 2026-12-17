@@ -16,7 +16,7 @@ const stubPayments = (payments: unknown[]) =>
 
 const renderWidget = (language = 'de') => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Das Widget liest nur die id der Bestellung
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The widget reads only the id of the order
   const order = { id: 'order_1' } as Parameters<typeof OrderPaypalFees>[0]['data'];
   render(
     <I18nextProvider i18n={adminI18nIn(language)}>
