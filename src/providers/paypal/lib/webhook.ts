@@ -10,7 +10,8 @@ type Resource = {
   dispute_id?: string;
   custom_id?: string;
   amount?: Partial<PayPalAmount>;
-  dispute_amount?: Partial<PayPalAmount>;
+  // Legacy dispute events (RISK.DISPUTE.CREATED) write currency instead of currency_code
+  dispute_amount?: Partial<PayPalAmount> & { currency?: string };
   disputed_transactions?: { seller_transaction_id?: string }[];
   status?: string;
   links?: { href: string; rel: string }[];
@@ -150,8 +151,16 @@ export function webhookAlertOf(event: WebhookEvent): PayPalAlert {
       custom_id: resource?.custom_id,
       capture_id: resource?.disputed_transactions?.[0]?.seller_transaction_id,
     },
-    amount: resource?.amount ?? resource?.dispute_amount,
+    amount: resource?.amount ?? disputeAmountOf(resource?.dispute_amount),
   };
+}
+
+function disputeAmountOf(amount: Resource['dispute_amount']): Partial<PayPalAmount> | undefined {
+  if (!amount) {
+    return undefined;
+  }
+  const { currency, ...rest } = amount;
+  return currency === undefined ? rest : { currency_code: currency, ...rest };
 }
 
 export function webhookActionResultOf(event: WebhookEvent): WebhookActionResult {

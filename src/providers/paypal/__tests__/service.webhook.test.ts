@@ -2,6 +2,7 @@ import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, mockPayPal } from '../_testing';
+import { recordedEvent } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -133,6 +134,22 @@ describe('getWebhookActionAndData', () => {
       custom_id: 'payses_1',
       amount: captureResource.amount,
     });
+  });
+
+  it('names the currency of a legacy RISK.DISPUTE.CREATED, whose amount says currency instead of currency_code', async () => {
+    mockPayPal(verified);
+    const { service, emitted } = createService();
+
+    await service.getWebhookActionAndData(payload(recordedEvent('RISK.DISPUTE.CREATED')));
+
+    expect(emitted.map(({ data }) => data)).toEqual([
+      {
+        kind: 'RISK.DISPUTE.CREATED',
+        reference: 'WH-9',
+        ids: { resource_id: 'PP-000-001-202-018', custom_id: undefined, capture_id: undefined },
+        amount: { currency_code: 'USD', value: '1001' },
+      },
+    ]);
   });
 
   it('emits the alert event for an event that needs manual action', async () => {
