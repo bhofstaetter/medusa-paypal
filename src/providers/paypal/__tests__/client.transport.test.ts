@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
 import { PayPalClient } from '../client';
 import PayPalProviderService from '../service';
-import { recordedBody, recordedOrder } from './recorded';
+import { recordedBody, recordedOrder, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers());
@@ -110,9 +110,11 @@ describe('access token', () => {
   });
 
   it('names the authentication when PayPal refuses the credentials', async () => {
-    stubPayPal({ token: () => json({ name: 'AUTHENTICATION_FAILURE' }, 401) });
+    const refused = recordedReply('order-created', 'token wrong secret');
+    stubPayPal({ token: () => json(refused.body, refused.status) });
 
-    await expect(retrieve()).rejects.toThrow('PayPal authentication failed: 401 AUTHENTICATION_FAILURE');
+    // OAuth errors name themselves in "error", not in "name" like the REST API's
+    await expect(retrieve()).rejects.toThrow('PayPal authentication failed: 401 invalid_client');
   });
 
   it('names the authentication when the token answer is not JSON', async () => {

@@ -10,7 +10,8 @@ const BASE_URLS: Record<PayPalEnvironment, string> = {
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
-type ErrorBody = { name?: string; debug_id?: string; details?: { issue?: string }[] };
+// OAuth errors (token endpoint) name themselves in error, REST errors in name and details
+type ErrorBody = { name?: string; error?: string; debug_id?: string; details?: { issue?: string }[] };
 
 type ErrorDetails = { debugId?: string; retryAfterMs?: number };
 
@@ -161,10 +162,15 @@ export class PayPalClient {
     if (!response.ok) {
       const error = await parseBody<ErrorBody>(operation, response);
       const issues = error.details?.flatMap((detail) => (detail.issue ? [detail.issue] : [])) ?? [];
-      throw new PayPalApiError(operation, response.status, issues.length > 0 ? issues : [error.name ?? 'UNKNOWN'], {
-        debugId: response.headers.get('PayPal-Debug-Id') ?? error.debug_id,
-        retryAfterMs: retryAfterMsOf(response),
-      });
+      throw new PayPalApiError(
+        operation,
+        response.status,
+        issues.length > 0 ? issues : [error.name ?? error.error ?? 'UNKNOWN'],
+        {
+          debugId: response.headers.get('PayPal-Debug-Id') ?? error.debug_id,
+          retryAfterMs: retryAfterMsOf(response),
+        },
+      );
     }
     return response;
   }
