@@ -207,6 +207,8 @@ Only in the log, with no feed entry:
 - `[paypal] Webhook rejected: PayPal did not confirm the signature; …` (error):
   [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 - `[paypal] Webhook processing failed: …` (warn): webhook not processed.
+- `[paypal] Webhook dropped: no PayPal signature headers; …` (warn): scanners send these too. If the line names a
+  PayPal event type, a reverse proxy strips the `paypal-*` headers.
 - `[paypal] Alert event failed: …` (warn) and `[paypal] could not emit alert …` (error): no feed entry, no mail.
 - `[shop] SHOP_ALERT_EMAIL is not set, …` (warn): a mail alert went only to the feed.
 - `[shop] SHOP_NOTIFICATION_LOCALE "<tag>" is not supported (de, en), …` (warn): [Languages](setup.md#languages).
@@ -217,8 +219,8 @@ Only in the log, with no feed entry:
 
 ## When nothing is reported
 
-- A webhook without signature headers is dropped silently. A webhook with headers but without PayPal's confirmation logs
-  `Webhook rejected`. PayPal still counts the delivery as successful, because Medusa answers 200 before the check.
+- A webhook without signature headers logs only `Webhook dropped`, one with headers but without PayPal's confirmation
+  only `Webhook rejected`. PayPal still counts the delivery as successful, because Medusa answers 200 before the check.
 - A lost alert webhook, after a restart without Redis or for an event you did not subscribe to: no reconciliation
   catches up disputes and reversals.
 - Refunds of payment sessions older than 180 days are neither recorded nor reported ([Refund](admin.md#refund)).

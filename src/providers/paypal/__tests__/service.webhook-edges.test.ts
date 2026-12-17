@@ -99,13 +99,20 @@ describe('rejected signature', () => {
     expect(logged).toEqual([expect.stringMatching(new RegExp(`\\(event "X{64}"\\)$`))]);
   });
 
-  it('stays silent when signature headers are missing', async () => {
-    mockPayPal(verified);
+  it('logs the bounded event when signature headers are missing', async () => {
+    const calls = mockPayPal(verified);
     const { service, logged } = createService();
 
-    await service.getWebhookActionAndData({ data: { event_type: 'X' }, rawData: '{}', headers: {} });
+    await service.getWebhookActionAndData({
+      data: { event_type: 'X'.repeat(500), id: 'WH-1' },
+      rawData: '{}',
+      headers: {},
+    });
 
-    expect(logged).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(logged).toEqual([
+      `[paypal] Webhook dropped: no PayPal signature headers; if PayPal sent it, check that the reverse proxy forwards the paypal-* headers (event "${'X'.repeat(64)}" "WH-1")`,
+    ]);
   });
 });
 

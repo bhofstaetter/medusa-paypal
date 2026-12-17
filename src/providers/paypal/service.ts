@@ -60,6 +60,7 @@ import {
   deletedSessionAlertOf,
   rejectedWebhookLogOf,
   requiresManualAction,
+  unsignedWebhookLogOf,
   webhookActionResultOf,
   webhookAlertLogOf,
   webhookAlertOf,
@@ -436,10 +437,12 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         rawBody,
         payload.headers,
       );
-      if (signature !== 'authentic') {
-        if (signature === 'rejected') {
-          this.logger.error(rejectedWebhookLogOf(payload.data));
-        }
+      if (signature === 'rejected') {
+        this.logger.error(rejectedWebhookLogOf(payload.data));
+        return { action: PaymentActions.FAILED };
+      }
+      if (signature === 'unsigned') {
+        this.logger.warn(unsignedWebhookLogOf(payload.data));
         return { action: PaymentActions.FAILED };
       }
       const event = payload.data as WebhookEvent;

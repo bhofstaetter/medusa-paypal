@@ -77,8 +77,14 @@ function loggedFieldOf(value: unknown): string {
   return typeof value === 'string' ? ` ${JSON.stringify(value.slice(0, MAX_LOGGED_FIELD))}` : '';
 }
 
-export function rejectedWebhookLogOf({ event_type, id }: WebhookEvent): string {
-  return `[paypal] Webhook rejected: PayPal did not confirm the signature; check that PAYPAL_WEBHOOK_ID is the ID of this webhook in the PayPal app (event${loggedFieldOf(event_type)}${loggedFieldOf(id)})`;
+const loggedEventOf = ({ event_type, id }: WebhookEvent) => `(event${loggedFieldOf(event_type)}${loggedFieldOf(id)})`;
+
+export function rejectedWebhookLogOf(event: WebhookEvent): string {
+  return `[paypal] Webhook rejected: PayPal did not confirm the signature; check that PAYPAL_WEBHOOK_ID is the ID of this webhook in the PayPal app ${loggedEventOf(event)}`;
+}
+
+export function unsignedWebhookLogOf(event: WebhookEvent): string {
+  return `[paypal] Webhook dropped: no PayPal signature headers; if PayPal sent it, check that the reverse proxy forwards the paypal-* headers ${loggedEventOf(event)}`;
 }
 
 export function webhookAlertOf(event: WebhookEvent): PayPalAlert {
