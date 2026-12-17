@@ -69,10 +69,13 @@ export const startPaymentLinkPayPal = createServerFn({ method: 'POST' })
   });
 
 export const completePaymentLink = createServerFn({ method: 'POST' })
-  .validator(linkSchema)
+  .validator(linkSchema.extend({ fundingSource: z.string().optional() }))
   .handler(async ({ data }) => {
     try {
-      await medusa().client.fetch(pathOf(data.id, '/complete'), { method: 'POST', body: { token: data.token } });
+      await medusa().client.fetch(pathOf(data.id, '/complete'), {
+        method: 'POST',
+        body: { token: data.token, paypal_funding_source: data.fundingSource },
+      });
       return 'paid';
     } catch (error) {
       const status = errorStatusOf(error);

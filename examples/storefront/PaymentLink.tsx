@@ -64,9 +64,9 @@ export function PaymentLink({ linkId, token, paymentLink }: PaymentLinkProps) {
         onSessionUnavailable={() => setReported(startConflict.current)}
         onError={({ retry }) => retry()}
         onCompletionUnconfirmed={() => setReported('unconfirmed')}
-        onApprove={async ({ restart }) => {
+        onApprove={async ({ restart, fundingSource }) => {
           setNotice(null);
-          const result = await completePaymentLink({ data: { id: linkId, token } });
+          const result = await completePaymentLink({ data: { id: linkId, token, fundingSource } });
           if (result !== 'restart') {
             setReported(result);
             return;

@@ -9,6 +9,8 @@ const PAYPAL_PAYMENT_PROVIDER = 'pp_paypal_paypal';
 const PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];
 
+type CompletedCart = Awaited<ReturnType<ReturnType<typeof medusa>['store']['cart']['complete']>>;
+
 const paypalSessionDataSchema = z.object({
   paypal_order_id: z.string().min(1),
   intent: z.enum(['AUTHORIZE', 'CAPTURE']),
@@ -92,13 +94,17 @@ async function unlessMoneyHeld<T extends string>(cartId: string, approvedPayPalO
 }
 
 export const completePayPalCheckout = createServerFn({ method: 'POST' })
-  .validator(z.object({ paypalOrderId: z.string().min(1) }))
+  .validator(z.object({ paypalOrderId: z.string().min(1), fundingSource: z.string().optional() }))
   .handler(async ({ data }) => {
     const cart = await retrieveCart();
     if (!cart) return 'cartExpired';
     if (cart.completed_at) return orderOfCompletedCart(cart.id);
     try {
-      const completed = await medusa().store.cart.complete(cart.id);
+      // The JS SDK sends no body; the plugin records the clicked PayPal button from paypal_funding_source
+      const completed = await medusa().client.fetch<CompletedCart>(`/store/carts/${cart.id}/complete`, {
+        method: 'POST',
+        body: { paypal_funding_source: data.fundingSource },
+      });
       return completed.type === 'order' ? { orderId: completed.order.id } : rejectionOf(cart.id, data.paypalOrderId);
     } catch (error) {
       const status = statusOf(error);

@@ -25,11 +25,11 @@ const MESSAGES = {
   paymentPending: UNCONFIRMED_MESSAGE,
 };
 
-async function completeWithOneRetry(paypalOrderId: string) {
+async function completeWithOneRetry(paypalOrderId: string, fundingSource: string | undefined) {
   try {
-    return await completePayPalCheckout({ data: { paypalOrderId } });
+    return await completePayPalCheckout({ data: { paypalOrderId, fundingSource } });
   } catch {
-    return completePayPalCheckout({ data: { paypalOrderId } });
+    return completePayPalCheckout({ data: { paypalOrderId, fundingSource } });
   }
 }
 
@@ -64,9 +64,9 @@ export function PayPalCheckout({ clientId, currencyCode, onPaid }: PayPalCheckou
         onSessionUnavailable={reportSessionUnavailable}
         onError={({ restart }) => void restart()}
         onCompletionUnconfirmed={() => setStopMessage(UNCONFIRMED_MESSAGE)}
-        onApprove={async ({ paypalOrderId, restart }) => {
+        onApprove={async ({ paypalOrderId, fundingSource, restart }) => {
           setNotice(null);
-          const result = await completeWithOneRetry(paypalOrderId);
+          const result = await completeWithOneRetry(paypalOrderId, fundingSource);
           if (typeof result === 'object') onPaid(result.orderId);
           else if (result === 'cartChanged' || result === 'paymentFailed') {
             setNotice(MESSAGES[result]);

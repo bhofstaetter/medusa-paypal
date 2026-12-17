@@ -18,7 +18,10 @@ type PayPalPaymentProps = {
   currencyCode: string;
   start: () => Promise<PayPalSession | null>;
   onSessionUnavailable: () => void;
-  onApprove: (approval: PayPalPaymentControls & Pick<PayPalSession, 'paypalOrderId'>) => Promise<void>;
+  // fundingSource: the button the buyer clicked (paypal, card, sepa, ...), undefined if PayPal named none
+  onApprove: (
+    approval: PayPalPaymentControls & Pick<PayPalSession, 'paypalOrderId'> & { fundingSource: string | undefined },
+  ) => Promise<void>;
   onCompletionUnconfirmed: () => void;
   onError: (controls: PayPalPaymentControls) => void;
   onCancel?: () => void;
@@ -73,6 +76,7 @@ export function PayPalPayment({
   const [completingPayment, setCompletingPayment] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const completing = useRef(false);
+  const fundingSource = useRef<string | undefined>(undefined);
   const onSessionUnavailableRef = useRef(onSessionUnavailable);
   const startRun = useRef<StartRun | null>(null);
 
@@ -122,7 +126,7 @@ export function PayPalPayment({
     completing.current = true;
     setCompletingPayment(true);
     try {
-      await onApprove({ ...controls, paypalOrderId });
+      await onApprove({ ...controls, paypalOrderId, fundingSource: fundingSource.current });
     } catch {
       onCompletionUnconfirmed();
     } finally {
@@ -157,6 +161,9 @@ export function PayPalPayment({
         >
           <PayPalScriptGuard message={text.scriptFailed}>
             <PayPalButtons
+              onClick={(data) => {
+                fundingSource.current = typeof data['fundingSource'] === 'string' ? data['fundingSource'] : undefined;
+              }}
               createOrder={async () => session.paypalOrderId}
               onApprove={() => handleApprove(session.paypalOrderId)}
               {...(onCancel && { onCancel })}

@@ -11,6 +11,7 @@ const providerOptions = vi.fn<(options: ProviderOptions) => void>();
 const createdOrders = vi.fn<(orderId: string) => void>();
 const script = { isRejected: false };
 const buttonProps = vi.fn<(props: object) => void>();
+const click: { data: Record<string, unknown> } = { data: {} };
 
 vi.mock('@paypal/react-paypal-js', () => ({
   usePayPalScriptReducer: () => [{ isRejected: script.isRejected }, vi.fn<() => void>()],
@@ -21,16 +22,18 @@ vi.mock('@paypal/react-paypal-js', () => ({
   PayPalButtons: (props: {
     createOrder: () => Promise<string>;
     onApprove: (data: { orderID: string }, actions: object) => Promise<void>;
+    onClick: (data: Record<string, unknown>, actions: object) => void;
     onCancel?: () => void;
     onError: () => void;
   }) => {
     buttonProps(props);
-    const { createOrder, onApprove, onCancel, onError } = props;
+    const { createOrder, onApprove, onClick, onCancel, onError } = props;
     return (
       <>
         <button
           type="button"
           onClick={() => {
+            onClick(click.data, {});
             void createOrder().then((orderID) => {
               createdOrders(orderID);
               return onApprove({ orderID }, {});
@@ -72,6 +75,7 @@ describe('PayPalPayment', () => {
     providerOptions.mockClear();
     createdOrders.mockClear();
     buttonProps.mockClear();
+    click.data = {};
     script.isRejected = false;
   });
 
@@ -170,6 +174,35 @@ describe('PayPalPayment', () => {
       // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(onApprove).toHaveBeenCalledWith(expect.objectContaining({ paypalOrderId: 'PAYPAL_1' }));
     });
+  });
+
+  it('hands the funding source of the clicked button to the approval', async () => {
+    click.data = { fundingSource: 'card' };
+    const onApprove = vi.fn<(approval: { paypalOrderId: string; fundingSource?: string }) => Promise<void>>(
+      async () => {},
+    );
+    setup({ onApprove });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
+      expect(onApprove).toHaveBeenCalledWith(
+        expect.objectContaining({ paypalOrderId: 'PAYPAL_1', fundingSource: 'card' }),
+      );
+    });
+  });
+
+  it('hands no funding source to the approval when PayPal names none', async () => {
+    click.data = { fundingSource: 7 };
+    const onApprove = vi.fn<(approval: { fundingSource?: string }) => Promise<void>>(async () => {});
+    setup({ onApprove });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
+      expect(onApprove).toHaveBeenCalledTimes(1);
+    });
+    expect(onApprove.mock.lastCall?.[0].fundingSource).toBeUndefined();
   });
 
   it('reports an unconfirmed completion when the approval throws and allows a later approval', async () => {
