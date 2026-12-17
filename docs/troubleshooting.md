@@ -115,12 +115,25 @@ If PayPal shows the deliveries as failed with HTTP 400, the provider is not regi
    ```
 
 5. Does reconciliation run at all? Without the PayPal provider in `medusa-config.ts` it does nothing. An open case
-   writes a line on every run ([log lines](alerts.md#log-lines)). Without open cases there is no sign of life.
+   writes a line every time its session is read, at least once a week ([log lines](alerts.md#log-lines)). Without open
+   cases there is no sign of life.
 6. Search the log for `[paypal] Alert event failed` and `[paypal] could not emit alert`: the alert was not emitted, so
    there is neither feed entry (notification behind the bell in the admin) nor mail. A reconciliation alert comes again
-   at the next run. For a webhook alert, [resend the webhook](#resend-a-webhook).
+   the next time the session is read. For a webhook alert, [resend the webhook](#resend-a-webhook).
 
 Alerts whose mail failed come back only with the same alert ([details](alerts.md#how-alerts-arrive)).
+
+## Transaction Search not permitted
+
+The alert `transaction-search-not-permitted` or the log line `[paypal] ALERT transaction-search-not-permitted` means
+that PayPal answers 403 to the plugin's Transaction Search.
+
+1. In the PayPal developer dashboard, open the REST app whose client ID is in `PAYPAL_CLIENT_ID` (live or sandbox, as
+   `PAYPAL_ENVIRONMENT` says). Under its features, enable "Transaction Search" and save.
+2. PayPal can take a few hours to apply it. The line stops at the first run after that; no restart is needed.
+3. Until then, reconciliation reads only sessions of the last 6 hours, open authorizations and canceled orders every
+   hour, the rest once a week ([Reconciliation](alerts.md#reconciliation)). Changes from that time that PayPal lists in
+   the last 24 hours are caught up at once; older ones by the weekly check.
 
 ## Resend a webhook
 
@@ -145,10 +158,10 @@ When an alert advises it, or after an outage.
 
 ## Record a refund by hand (for developers)
 
-Only when Medusa shows less refunded than PayPal. This is the case with the alert `refund-not-recorded`, or for payment
-sessions older than 180 days. **Do not use the refund button in the admin:** it starts a new refund at PayPal, and while
-PayPal holds an unrecorded refund the provider rejects it with 400. Recording through the API with the key
-`paypal-refund:<refund ID>` only books the refund; PayPal pays nothing.
+Only when Medusa shows less refunded than PayPal. This is the case with the alert `refund-not-recorded`, or when
+reconciliation missed the refund ([limit](admin.md#refund)). **Do not use the refund button in the admin:** it starts a
+new refund at PayPal, and while PayPal holds an unrecorded refund the provider rejects it with 400. Recording through
+the API with the key `paypal-refund:<refund ID>` only books the refund; PayPal pays nothing.
 
 Example with invented values: order of 49.90 €, 12.50 € refunded in the PayPal account.
 
@@ -208,11 +221,15 @@ This applies to an outage, restart or crash of the backend.
    the PayPal account.
 3. **Buyers who approved during the outage:** nothing was charged as long as completion did not run. If
    `CHECKOUT.ORDER.APPROVED` arrives later, Medusa completes the purchase then, so the order is created later.
-4. **Reconciliation:** the next run checks all sessions in its windows. After the next full hour, look at feed and log.
+4. **Reconciliation:** the next run reads the changes PayPal lists for the last 24 hours, so an outage of up to about 20
+   hours is caught up within a few hours. After a longer outage, the weekly check finds the rest within a week; to be
+   quicker, compare the PayPal transactions of the outage with the orders by hand. After the next full hour, look at
+   feed and log.
 5. **Deleted sessions:** a webhook for a session that the database no longer holds gives `money-for-deleted-session` or
    `approval-for-deleted-session`, also after a restart and in every backend process. It is not passed to Medusa. A
-   webhook lost in the outage reports nothing; only Transaction Search then detects money for deleted sessions. If it is
-   off, compare the PayPal transactions of the outage with the orders by hand.
+   webhook lost in the outage reports nothing; only Transaction Search then detects money for deleted sessions, for
+   transactions of the last 24 hours. With `PAYPAL_TRANSACTION_SEARCH=false`, or for an older outage, compare the PayPal
+   transactions of the outage with the orders by hand.
 6. **Completion that ran during the crash:** with Redis, the webhook records the payment as soon as Medusa's lock on the
    cart is free, after up to 120 s. Without Redis, a webhook accepted before the crash is lost. Reconciliation then
    reports the case after 1 hour, for example `payment-not-recorded`, `capture-without-order-transaction` or
@@ -220,16 +237,16 @@ This applies to an outage, restart or crash of the backend.
 
 **PayPal unreachable** while the backend runs:
 
-| Where                             | Effect                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------- |
-| Checkout                          | No payment session; the component shows an error with a retry button            |
-| Cart with a paid payment session  | Changes fail with 500; the cart stays unchanged                                 |
-| Cart whose charge got no answer   | The same, while `data.payment_requested_at` is set                              |
-| Capture, refund in the admin      | Error `PayPal <action> failed: …`, possibly with a PayPal debug ID              |
-| Cancel in manual-capture mode     | Order canceled, alert `void-failed`                                             |
-| Abandoning a payment-link payment | 409, PayPal did not answer the check; try again later                           |
-| Incoming webhook                  | `[paypal] Webhook processing failed: …` (warn); the event is dropped, resend it |
-| Reconciliation                    | `[paypal] reconciliation failed for session …` per session; next run catches up |
+| Where                             | Effect                                                                                                                           |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout                          | No payment session; the component shows an error with a retry button                                                             |
+| Cart with a paid payment session  | Changes fail with 500; the cart stays unchanged                                                                                  |
+| Cart whose charge got no answer   | The same, while `data.payment_requested_at` is set                                                                               |
+| Capture, refund in the admin      | Error `PayPal <action> failed: …`, possibly with a PayPal debug ID                                                               |
+| Cancel in manual-capture mode     | Order canceled, alert `void-failed`                                                                                              |
+| Abandoning a payment-link payment | 409, PayPal did not answer the check; try again later                                                                            |
+| Incoming webhook                  | `[paypal] Webhook processing failed: …` (warn); the event is dropped, resend it                                                  |
+| Reconciliation                    | `[paypal] reconciliation failed for session …` per session, `[paypal] transaction-search failed for page …`; later runs catch up |
 
 ## After a database restore
 
@@ -255,6 +272,9 @@ What reconciliation does with the old state:
   [Record them by hand](#record-a-refund-by-hand-for-developers). Refunds made directly in PayPal are recorded
   correctly.
 - **Transaction Search,** without the switch, also voids authorizations for sessions the database does not know at all.
+- **When:** reconciliation reads changes PayPal lists for the last 24 hours at the next run, and sessions of the last 6
+  hours. Restored sessions whose PayPal side changed earlier come up only in the weekly check, spread over a week. Do
+  not wait for it: work through the list of step 2.
 
 Steps:
 

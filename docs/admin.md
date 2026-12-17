@@ -88,9 +88,10 @@ Only in manual-capture mode. In the admin, click "Capture" on the payment.
   without the lock against concurrent refunds. If they overlap with another refund of the same payment, Medusa can lose
   a refund ID. The lock against unrecorded PayPal refunds then blocks further refunds.
 
-**Refunded in PayPal after all.** The next reconciliation run records the refund in Medusa without refunding again.
-Conditions: the order exists, the payment is captured in Medusa, the refund is `COMPLETED` at PayPal, and the payment
-session is younger than 180 days.
+**Refunded in PayPal after all.** Reconciliation records the refund in Medusa without refunding again, within a few
+hours: PayPal lists the refund in Transaction Search up to about 3 hours late, the next run after that records it.
+Conditions: the order exists, the payment is captured in Medusa and the refund is `COMPLETED` at PayPal. The age of the
+payment does not matter.
 
 - Until it is recorded, the provider rejects every new Medusa refund of this payment with 400 and names the unrecorded
   PayPal refund. This lock ends only when the PayPal refund appears in Medusa, automatically or
@@ -99,8 +100,9 @@ session is younger than 180 days.
   event `payment.refunded`, except on canceled orders. The plugin sends no mail for it. If you send a customer mail on
   `payment.refunded`, it goes out here too.
 - If recording fails, the alert `refund-not-recorded` follows, in the feed only.
-- **Limit:** reconciliation no longer checks refunds of payment sessions older than 180 days. They are neither recorded
-  nor reported. Record them by hand.
+- **Limit:** reconciliation finds the refund through Transaction Search only during the 24 hours after it is listed. If
+  that was missed (the job did not run for a day, or the PayPal app lacks Transaction Search), the weekly check records
+  it, for payment sessions up to 180 days old. Older ones are neither recorded nor reported; record them by hand.
 
 ## Cancel
 

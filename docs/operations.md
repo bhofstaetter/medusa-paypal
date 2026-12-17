@@ -11,7 +11,8 @@ specific symptom, see [Troubleshooting](troubleshooting.md).
 
 ## Switching from sandbox to live
 
-1. Create the live app. Add the webhook with the [events](setup.md#webhook) on the production URL. Note the webhook ID.
+1. Create the live app and enable [Transaction Search](setup.md#transaction-search) in it. Add the webhook with the
+   [events](setup.md#webhook) on the production URL. Note the webhook ID.
 2. Set `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` and `PAYPAL_WEBHOOK_ID` to the live values and set
    `PAYPAL_ENVIRONMENT=production`. Set the storefront's client ID too. Restart backend and storefront.
 3. Work through the [checklist](#checklist-before-the-first-live-purchase).
@@ -19,8 +20,9 @@ specific symptom, see [Troubleshooting](troubleshooting.md).
 **What is left from the sandbox.** The live API knows no sandbox orders. The effects are harmless as long as nobody
 ships sandbox orders:
 
-- Reconciliation logs `[paypal] reconciliation failed for session … 404` on level `warn` for sandbox sessions until they
-  leave its windows, after 7, 30 or 180 days. Log alerting on `error` does not fire.
+- Reconciliation logs `[paypal] reconciliation failed for session … 404` on level `warn` for sandbox sessions whenever
+  it reads them (hourly while recent or authorized, otherwise weekly) until they leave its windows, after 7, 30 or 180
+  days. Log alerting on `error` does not fire.
 - Sandbox payments can no longer be captured or refunded. Canceling a sandbox order with an authorized payment cancels
   the order and raises the alert `void-failed`; ignore it.
 - Open carts with a sandbox session get a new session when the buyer opens the checkout again. Deleting the old one
@@ -47,8 +49,9 @@ data.
   as its [alert](alerts.md) says.
 - **Daily, in manual-capture mode:** capture authorized payments, at the latest after 3 days.
 - **Daily:** search the log for the lines that create no feed entry ([log lines](alerts.md#log-lines)), above all
-  `[paypal] Webhook rejected`, `[paypal] ALERT delete`, `[paypal] Cancel refused` and repeated
-  `[paypal] reconciliation failed` on level `error`.
+  `[paypal] Webhook rejected`, `[paypal] ALERT delete`, `[paypal] Cancel refused`, repeated
+  `[paypal] reconciliation failed` on level `error`, `[paypal] transaction-search failed` and
+  `[paypal] reconciliation skipped`.
 - **For disputes:** answer in the PayPal account within PayPal's deadlines.
 - **Monthly, accounting:** fees per payment through the admin API. See below.
 
@@ -88,6 +91,24 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
   breakdown for it.
 - PayPal's own reports remain authoritative, because Medusa does not record disputes and reversals.
 
+## Reconciliation load
+
+The hourly job reads PayPal in proportion to what changed, not to the number of orders
+([what it reads when](alerts.md#reconciliation)). Per run:
+
+| What                | PayPal calls                                                                    |
+| ------------------- | ------------------------------------------------------------------------------- |
+| Transaction Search  | one per 500 transactions of the last 24 hours                                   |
+| Recent sessions     | one per session created in the last 6 hours                                     |
+| Open authorizations | one per authorized, uncaptured payment up to 30 days old                        |
+| Canceled orders     | one per PayPal session of an order canceled in the last 24 hours                |
+| Changes at PayPal   | one per session with a transaction Medusa does not show yet, two with a finding |
+| Weekly check        | one per session in the old windows created in this hour of the week (1/168)     |
+
+Reads run 8 at a time; the client retries PayPal's `429` and `5xx` and honors `Retry-After`. Example: 50,000 PayPal
+orders a month need about 2,700 calls per run, about 2 minutes. With manual capture, the open authorizations add one
+call per payment not yet captured. Runs never overlap (lock `paypal-reconciliation`, through Medusa's locking module).
+
 ## Checklist before the first live purchase
 
 - [ ] Live app. `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` and `PAYPAL_WEBHOOK_ID` from this app.
@@ -96,8 +117,10 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
 - [ ] `PAYPAL_AUTO_CAPTURE` chosen on purpose ([capture mode](admin.md#capture-mode)). For manual capture: it is clear
       who captures daily.
 - [ ] The webhooks of this PayPal app reach only backends of this database ([webhook](setup.md#webhook)).
-- [ ] Exactly one Medusa instance on this PayPal account. Then Transaction Search permitted and
-      `PAYPAL_TRANSACTION_SEARCH=true`. After the first run, no warning `Transaction Search not permitted`.
+- [ ] Transaction Search enabled in the live app. After the first full hour, no line
+      `[paypal] ALERT transaction-search-not-permitted`.
+- [ ] Exactly one Medusa instance on this PayPal account, and `PAYPAL_TRANSACTION_SEARCH` empty or missing. Otherwise
+      `PAYPAL_TRANSACTION_SEARCH=false` ([Transaction Search](setup.md#transaction-search)).
 - [ ] `PAYPAL_RECONCILIATION_AUTO_VOID` empty or missing, not `false` from a test or restore.
 - [ ] `STOREFRONT_URL` is the public shop URL. The page `/pay/<id>` exists.
 - [ ] `SHOP_ALERT_EMAIL` set, providers for `email` and `feed` registered,

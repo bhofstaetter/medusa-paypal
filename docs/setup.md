@@ -6,7 +6,7 @@ environment variable, email, Redis, the order confirmation and how the plugin ch
 ## PayPal app
 
 Create one REST app per environment in the PayPal developer dashboard. Client ID, secret and webhook ID must come from
-the same app.
+the same app. The app needs the feature [Transaction Search](#transaction-search).
 
 ## Webhook
 
@@ -60,12 +60,24 @@ The plugin drops every other event after the signature check. A wrong webhook ID
 
 ## Transaction Search
 
-1. In the REST app, enable the permission "Transaction Search".
-2. Set `PAYPAL_TRANSACTION_SEARCH=true` and restart.
+**Required.** Reconciliation learns from PayPal's Transaction Search what changed at PayPal, so that it does not have to
+read every PayPal order every hour ([Reconciliation](alerts.md#reconciliation)).
 
-If the permission is missing, the job logs `[paypal] Transaction Search not permitted for this PayPal app; …` on every
-run and continues without it. Transaction Search needs exactly one Medusa instance per PayPal account. What it does:
-[Reconciliation](alerts.md#transaction-search).
+1. In the PayPal developer dashboard, open the REST app (sandbox and live each), and under its features enable
+   "Transaction Search". Save. PayPal can take a few hours to apply it.
+2. Nothing to set in the shop: the plugin uses it unless `PAYPAL_TRANSACTION_SEARCH=false`.
+3. After the next full hour, the log has no line `[paypal] ALERT transaction-search-not-permitted`.
+
+If the permission is missing, every run logs `[paypal] ALERT transaction-search-not-permitted …` on level `error`, and
+the alert `transaction-search-not-permitted` comes once a day by feed and mail. Reconciliation then still checks recent
+sessions, open authorizations and canceled orders every hour, but notices other changes at PayPal only in its weekly
+check.
+
+**One Medusa instance per PayPal account.** Transaction Search lists the transactions of the whole account.
+Reconciliation voids authorizations and reports captures whose payment session this database does not know. If several
+shops or instances share one PayPal account, set `PAYPAL_TRANSACTION_SEARCH=false`: Transaction Search is still used for
+the sessions of this database, but transactions of unknown sessions are ignored, and money for deleted sessions is then
+found only by the webhook ([`money-for-deleted-session`](alerts.md)).
 
 ## PayPal account settings
 
@@ -164,18 +176,18 @@ Missing or invalid values:
 
 ## Environment variables
 
-| Variable                                   | Read by | Purpose                                                        |
-| ------------------------------------------ | ------- | -------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | config  | Options `client_id`, `client_secret`                           |
-| `PAYPAL_WEBHOOK_ID`                        | config  | Option `webhook_id`                                            |
-| `PAYPAL_ENVIRONMENT`                       | config  | Option `environment`, `production` for live                    |
-| `PAYPAL_AUTO_CAPTURE`                      | config  | Option `auto_capture` through `flagOf`                         |
-| `PAYPAL_TRANSACTION_SEARCH`                | plugin  | `true` adds [Transaction Search](alerts.md#transaction-search) |
-| `PAYPAL_RECONCILIATION_AUTO_VOID`          | plugin  | `false` turns off every automatic void of reconciliation       |
-| `STOREFRONT_URL`                           | plugin  | Base of payment links; trailing `/` is removed                 |
-| `SHOP_ALERT_EMAIL`                         | plugin  | Exactly one recipient for alert mails                          |
-| `SHOP_NOTIFICATION_LOCALE`                 | plugin  | Language of alerts and mails ([Languages](#languages))         |
-| `REDIS_URL` (any name)                     | config  | Medusa's Redis modules, from two backend processes on          |
+| Variable                                   | Read by | Purpose                                                  |
+| ------------------------------------------ | ------- | -------------------------------------------------------- |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | config  | Options `client_id`, `client_secret`                     |
+| `PAYPAL_WEBHOOK_ID`                        | config  | Option `webhook_id`                                      |
+| `PAYPAL_ENVIRONMENT`                       | config  | Option `environment`, `production` for live              |
+| `PAYPAL_AUTO_CAPTURE`                      | config  | Option `auto_capture` through `flagOf`                   |
+| `PAYPAL_TRANSACTION_SEARCH`                | plugin  | `false` ignores transactions of unknown sessions         |
+| `PAYPAL_RECONCILIATION_AUTO_VOID`          | plugin  | `false` turns off every automatic void of reconciliation |
+| `STOREFRONT_URL`                           | plugin  | Base of payment links; trailing `/` is removed           |
+| `SHOP_ALERT_EMAIL`                         | plugin  | Exactly one recipient for alert mails                    |
+| `SHOP_NOTIFICATION_LOCALE`                 | plugin  | Language of alerts and mails ([Languages](#languages))   |
+| `REDIS_URL` (any name)                     | config  | Medusa's Redis modules, from two backend processes on    |
 
 Values take effect after a restart. Missing or invalid values:
 
@@ -184,7 +196,9 @@ Values take effect after a restart. Missing or invalid values:
 - `PAYPAL_ENVIRONMENT`: **never set it empty** (`PAYPAL_ENVIRONMENT=`). The option becomes `''` and the start stops. For
   the sandbox, leave the line out.
 - `PAYPAL_AUTO_CAPTURE`: empty or missing means `true`. Any value other than `true` or `false` stops the start.
-- `PAYPAL_TRANSACTION_SEARCH`: see [Transaction Search](#transaction-search).
+- `PAYPAL_TRANSACTION_SEARCH`: empty or missing means `true`. Transaction Search is required either way; `false` only
+  stops reconciliation from acting on transactions of sessions this database does not know
+  ([Transaction Search](#transaction-search)). Earlier versions treated empty as off.
 - `PAYPAL_RECONCILIATION_AUTO_VOID`: empty or missing means `true`, so reconciliation voids as described in
   [Reconciliation](alerts.md#reconciliation). Set `false` only after a database restore
   ([After a database restore](troubleshooting.md#after-a-database-restore)).

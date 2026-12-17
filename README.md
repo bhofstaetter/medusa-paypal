@@ -27,7 +27,9 @@ Some safeguards depend on Medusa internals. Read [Update](docs/operations.md#upd
 ## Requirements
 
 - The Medusa admin runs on the same origin as the backend (Medusa's default `/app`).
-- A PayPal business account with a REST app.
+- A PayPal business account with a REST app that has the feature "Transaction Search" enabled
+  ([Transaction Search](docs/setup.md#transaction-search)). Reconciliation needs it to find changes at PayPal without
+  reading every order every hour.
 - A public HTTPS URL of the backend for webhooks. For local work, see [Local development](#local-development).
 - Redis if you run more than one backend process ([Redis](docs/setup.md#redis)).
 
@@ -86,7 +88,8 @@ pnpm then warns about missing backend peers. This is expected.
 
 1. **Install the package** ([Installation](#installation)). In `medusa-config.ts`, add the plugin to `plugins` and the
    provider to the payment module. Keep your own `projectConfig` ([`medusa-config.ts`](docs/setup.md#medusa-configts)).
-2. **Create a PayPal REST app** in the sandbox. Note the client ID and secret ([PayPal app](docs/setup.md#paypal-app)).
+2. **Create a PayPal REST app** in the sandbox and enable "Transaction Search" in its features. Note the client ID and
+   secret ([PayPal app](docs/setup.md#paypal-app)).
 3. **Add a webhook to the app** with the URL `https://<public backend URL>/hooks/payment/paypal_paypal` and the events
    from [Webhook](docs/setup.md#webhook). Note the webhook ID. Without a public URL, see
    [Local development](#local-development).
@@ -106,7 +109,8 @@ pnpm then warns about missing backend peers. This is expected.
      widget is missing, rebuild the admin or restart `medusa develop`.
    - Buy again and close the tab after approving. The order must appear after a few seconds. A wrong webhook ID shows
      only as the log line `Webhook rejected`.
-   - After the next full hour, the feed has no alert about the test purchases.
+   - After the next full hour, the feed has no alert about the test purchases, and the log no line
+     `[paypal] ALERT transaction-search-not-permitted`.
    - Alert mails: [No alert mails](docs/troubleshooting.md#no-alert-mails).
 
 ### Local development
