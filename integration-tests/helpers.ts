@@ -250,7 +250,16 @@ export function fakePayPal() {
     [`GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`]: () => ({ body: orderBody() }),
     'POST /v1/notifications/verify-webhook-signature': { body: { verification_status: 'SUCCESS' } },
   };
-  const calls = mockPayPal(routes);
+  // The reconciliation job searches transactions in a window ending now; this checkout has none listed yet
+  const listed = { body: { page: 1, total_items: 0, total_pages: 0 } };
+  const calls = mockPayPal(
+    new Proxy(routes, {
+      get: (target, key) =>
+        typeof key === 'string' && key.startsWith('GET /v1/reporting/transactions?')
+          ? listed
+          : Reflect.get(target, key),
+    }),
+  );
   const amount = () => state.unit?.amount;
   // PayPal moves the order to COMPLETED on capture, also when the capture itself stays PENDING
   const captureWith = (captureStatus: string) => () => {
