@@ -60,6 +60,51 @@ describe('authorizePayment', () => {
     );
   });
 
+  it.each([
+    ['authorize', 'AUTHORIZE', order('COMPLETED', authorizedPayments)],
+    ['capture', 'CAPTURE', order('COMPLETED', capturedPayments)],
+  ])('marks the session before the %s call, so a lost answer stays visible', async (action, intent, body) => {
+    let writesBeforeCharge: unknown[] = [];
+    mockPayPal({
+      ...getOrder(order('APPROVED')),
+      [`POST /v2/checkout/orders/ORDER1/${action}`]: () => {
+        writesBeforeCharge = [...sessionWrites];
+        return { body };
+      },
+    });
+    const { service, sessionWrites } = createService();
+
+    const result = await service.authorizePayment({ data: sessionData({ intent }) });
+
+    expect(writesBeforeCharge).toEqual([
+      { id: 'payses_1', data: sessionData({ intent, payment_requested_at: expect.any(String) }) },
+    ]);
+    expect(sessionWrites).toEqual(writesBeforeCharge);
+    // Medusa stores the returned data, which settles the session and drops the mark
+    expect(result.data).not.toHaveProperty('payment_requested_at');
+  });
+
+  it('does not charge when the session cannot be marked', async () => {
+    const calls = mockPayPal(getOrder(order('APPROVED')));
+    const { service } = createService({ failingSessionWrite: true });
+
+    await expect(service.authorizePayment({ data: sessionData() })).rejects.toThrow('database down');
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /v2/checkout/orders/ORDER1']);
+  });
+
+  it.each([
+    ['not approved', order('CREATED')],
+    ['already paid', order('COMPLETED', authorizedPayments)],
+  ])('marks nothing when the order is %s', async (_name, body) => {
+    mockPayPal(getOrder(body));
+    const { service, sessionWrites } = createService();
+
+    const result = await service.authorizePayment({ data: sessionData({ payment_requested_at: '2026-12-17' }) });
+
+    expect(sessionWrites).toEqual([]);
+    expect(result.data).not.toHaveProperty('payment_requested_at');
+  });
+
   it('requires the PayPal order id without asking PayPal', async () => {
     const calls = mockPayPal(getOrder(order('APPROVED')));
     const { service } = createService();

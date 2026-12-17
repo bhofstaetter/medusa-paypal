@@ -82,7 +82,10 @@ type Options = {
 };
 
 // The payment module's own service for its sessions, from the module container every provider receives
-type PaymentSessions = { list(filters: { id: string }, config: { select: string[] }): Promise<unknown[]> };
+type PaymentSessions = {
+  list(filters: { id: string }, config: { select: string[] }): Promise<unknown[]>;
+  update(data: { id: string; data: Record<string, unknown> }): Promise<unknown>;
+};
 
 type InjectedDependencies = {
   logger: Logger;
@@ -182,6 +185,11 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       return settled;
     }
     const capturing = requireIntent(data) === 'CAPTURE';
+    // Medusa stores nothing if this call throws; the mark lets the cart lock ask PayPal after a lost answer
+    await this.moduleContainer.paymentSessionService.update({
+      id: sessionId,
+      data: { ...data, payment_requested_at: new Date().toISOString() },
+    });
     try {
       const result = await this.moneyClient.request<PayPalOrder>(
         'authorize order',

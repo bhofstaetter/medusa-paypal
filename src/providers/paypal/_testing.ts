@@ -54,11 +54,19 @@ type ServiceOptions = {
   // Sessions Medusa's database does not hold, e.g. deleted by another backend process
   missingSessions?: string[];
   failingSessionLookup?: boolean;
+  failingSessionWrite?: boolean;
 };
 
 export function createService(options: ServiceOptions = {}) {
-  const { failingEventBus, missingSessions = [], failingSessionLookup, ...providerOptions } = options;
+  const {
+    failingEventBus,
+    missingSessions = [],
+    failingSessionLookup,
+    failingSessionWrite,
+    ...providerOptions
+  } = options;
   const sessionLookups: unknown[] = [];
+  const sessionWrites: unknown[] = [];
   const paymentSessionService = {
     list: async (filters: { id: string }, config: unknown) => {
       sessionLookups.push([filters, config]);
@@ -66,6 +74,13 @@ export function createService(options: ServiceOptions = {}) {
         throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down');
       }
       return missingSessions.includes(filters.id) ? [] : [{ id: filters.id }];
+    },
+    update: async (data: unknown) => {
+      if (failingSessionWrite) {
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down');
+      }
+      sessionWrites.push(data);
+      return data;
     },
   };
   const logged: string[] = [];
@@ -88,7 +103,7 @@ export function createService(options: ServiceOptions = {}) {
     { logger, event_bus: eventBus as unknown as IEventBusModuleService, paymentSessionService },
     { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', ...providerOptions },
   );
-  return { service, logged, emitted, sessionLookups };
+  return { service, logged, emitted, sessionLookups, sessionWrites };
 }
 
 export function sessionData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
