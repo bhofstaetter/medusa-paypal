@@ -26,6 +26,7 @@ export const sessionStateOf = (overrides: Partial<SessionState> = {}): SessionSt
   id: 'payses_1',
   created_at: HOURS_AGO(5),
   paypal_order_id: 'ORDER1',
+  payment_collection_id: 'pay_col_1',
   paypal_ids: ['ORDER1'],
   order_id: 'order_1',
   order_canceled: false,
@@ -155,7 +156,7 @@ export function sessionRow(overrides: Row = {}): Row {
     created_at: HOURS_AGO(5).toISOString(),
     data: { paypal_order_id: 'ORDER1' },
     payment: null,
-    payment_collection: { order: null },
+    payment_collection: { id: 'pay_col_1', order: null },
     ...overrides,
   };
 }

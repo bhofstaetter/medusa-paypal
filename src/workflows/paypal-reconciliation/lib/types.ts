@@ -30,6 +30,7 @@ export type SessionState = {
   id: string;
   created_at: Date;
   paypal_order_id: string | null;
+  payment_collection_id: string;
   paypal_ids: string[];
   order_id: string | null;
   order_canceled: boolean;

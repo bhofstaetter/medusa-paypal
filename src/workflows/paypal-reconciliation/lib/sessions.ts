@@ -97,6 +97,7 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
       'payment.captures.created_at',
       'payment.refunds.amount',
       'payment.refunds.idempotency_key',
+      'payment_collection.id',
       'payment_collection.metadata',
       'payment_collection.order.id',
       'payment_collection.order.status',
@@ -113,6 +114,7 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
       id: row.id,
       created_at: new Date(row.created_at),
       paypal_order_id: typeof orderId === 'string' && orderId !== '' ? orderId : null,
+      payment_collection_id: row.payment_collection.id,
       paypal_ids: paypalIdsOf(row.data, paymentData),
       order_id: row.payment_collection.order?.id ?? null,
       order_canceled:

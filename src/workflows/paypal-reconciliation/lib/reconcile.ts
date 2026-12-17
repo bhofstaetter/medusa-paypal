@@ -19,6 +19,7 @@ import {
   payPalClientOf,
   refundPaymentExclusively,
   refundPaymentOfCanceledOrderWorkflow,
+  withCompletionOfCollectionLocked,
 } from '../../paypal-checkout';
 import { flagOf } from '../env-flag';
 import { REFUND_TOLERANCE, classify, canceledOrderVoidVerdictOf, paypalFactsOf, refundsToRecordOf } from './classify';
@@ -202,7 +203,24 @@ async function actOnFinding(
     );
     await emitPayPalAlert(container, { ...findingAlertOf(kind, session, order), kind: 'authorization-void-disabled' });
   } else if (kind === 'authorization-without-order') {
-    await voidOrphanedAuthorization(container, client, session, order);
+    // completeCartWorkflow holds this lock while it turns the authorization into an order
+    const query = container.resolve(ContainerRegistrationKeys.QUERY);
+    const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+    const voided = await withCompletionOfCollectionLocked(
+      { query, locking },
+      session.payment_collection_id,
+      async () => {
+        const current = (await findPayPalSession(query, session.id)) ?? session;
+        if (!classify(current, order, now).includes(kind)) {
+          return false;
+        }
+        await voidOrphanedAuthorization(container, client, current, order);
+        return true;
+      },
+    );
+    if (!voided) {
+      return;
+    }
     logger.info(
       `[paypal] reconciliation voided authorization ${references.authorization_id} of session ${session.id}: no Medusa order exists`,
     );
