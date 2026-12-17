@@ -24,8 +24,8 @@
                 "paypal_reference_id": "TX2",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T0006",
-                "transaction_initiation_date": "2026-01-03T19:56:26Z",
-                "transaction_updated_date": "2026-01-03T19:56:26Z",
+                "transaction_initiation_date": "2026-01-03T01:56:26Z",
+                "transaction_updated_date": "2026-01-03T01:56:26Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "20.00"
@@ -51,8 +51,8 @@
                 "paypal_reference_id": "TX4",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T0200",
-                "transaction_initiation_date": "2026-01-04T01:28:00Z",
-                "transaction_updated_date": "2026-01-04T01:28:00Z",
+                "transaction_initiation_date": "2026-01-03T07:28:00Z",
+                "transaction_updated_date": "2026-01-03T07:28:00Z",
                 "transaction_amount": {
                   "currency_code": "USD",
                   "value": "-62.97"
@@ -71,8 +71,8 @@
                 "paypal_reference_id": "TX6",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T1107",
-                "transaction_initiation_date": "2026-01-04T00:47:49Z",
-                "transaction_updated_date": "2026-01-04T00:47:49Z",
+                "transaction_initiation_date": "2026-01-03T06:47:49Z",
+                "transaction_updated_date": "2026-01-03T06:47:49Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "-4.00"
@@ -95,8 +95,8 @@
                 "paypal_reference_id": "TX8",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T1300",
-                "transaction_initiation_date": "2026-01-03T22:58:24Z",
-                "transaction_updated_date": "2026-01-03T22:58:24Z",
+                "transaction_initiation_date": "2026-01-03T04:58:24Z",
+                "transaction_updated_date": "2026-01-03T04:58:24Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "59.90"
@@ -115,8 +115,8 @@
                 "paypal_reference_id": "TX8",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T1300",
-                "transaction_initiation_date": "2026-01-03T22:58:24Z",
-                "transaction_updated_date": "2026-01-03T22:59:12Z",
+                "transaction_initiation_date": "2026-01-03T04:58:24Z",
+                "transaction_updated_date": "2026-01-03T04:59:12Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "59.90"
@@ -135,8 +135,8 @@
                 "paypal_reference_id": "TX10",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T1302",
-                "transaction_initiation_date": "2026-01-03T23:04:42Z",
-                "transaction_updated_date": "2026-01-03T23:05:14Z",
+                "transaction_initiation_date": "2026-01-03T05:04:42Z",
+                "transaction_updated_date": "2026-01-03T05:05:14Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "1.00"
@@ -152,8 +152,8 @@
               "transaction_info": {
                 "transaction_id": "TX11",
                 "transaction_event_code": "T1900",
-                "transaction_initiation_date": "2026-01-02T05:05:15Z",
-                "transaction_updated_date": "2026-01-02T05:05:15Z",
+                "transaction_initiation_date": "2026-01-01T11:05:15Z",
+                "transaction_updated_date": "2026-01-01T11:05:15Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "5000.00"
@@ -172,8 +172,8 @@
                 "paypal_reference_id": "TX9",
                 "paypal_reference_id_type": "TXN",
                 "transaction_event_code": "T9900",
-                "transaction_initiation_date": "2026-01-03T23:05:14Z",
-                "transaction_updated_date": "2026-01-03T23:05:14Z",
+                "transaction_initiation_date": "2026-01-03T05:05:14Z",
+                "transaction_updated_date": "2026-01-03T05:05:14Z",
                 "transaction_amount": {
                   "currency_code": "EUR",
                   "value": "1.00"
@@ -189,25 +189,25 @@
           "account_number": "ACCOUNT1",
           "start_date": "2026-01-01T00:00:00Z",
           "end_date": "2026-01-08T00:00:00Z",
-          "last_refreshed_datetime": "2026-01-08T19:59:59Z",
+          "last_refreshed_datetime": "2026-01-08T01:59:59Z",
           "page": 1,
           "total_items": 8,
           "total_pages": 1,
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&start_date=2026-01-01T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
               "rel": "last",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&start_date=2026-01-01T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
               "rel": "next",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&start_date=2026-01-01T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=1",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=1",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
@@ -234,13 +234,13 @@
           "account_number": "ACCOUNT1",
           "start_date": "2026-01-07T23:59:00Z",
           "end_date": "2026-01-08T00:00:00Z",
-          "last_refreshed_datetime": "2026-01-08T19:59:59Z",
+          "last_refreshed_datetime": "2026-01-08T01:59:59Z",
           "page": 1,
           "total_items": 0,
           "total_pages": 0,
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&start_date=2026-01-07T23%3A59%3A00Z&balance_affecting_records_only=N&page_size=500&page=1",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&start_date=2026-01-07T23%3A59%3A00Z&page_size=500&page=1",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"

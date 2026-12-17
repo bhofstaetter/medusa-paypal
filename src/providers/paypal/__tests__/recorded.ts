@@ -50,3 +50,73 @@ export function recordedReply(name: string, step: string) {
     ...(response.body === undefined ? {} : { body: structuredClone(response.body) }),
   };
 }
+
+type Payments = {
+  authorizations?: Record<string, unknown>[];
+  captures?: Record<string, unknown>[];
+  refunds?: Record<string, unknown>[];
+};
+type RecordedOrder = Record<string, unknown> & {
+  id: string;
+  status: string;
+  purchase_units: (Record<string, unknown> & { payments?: Payments })[];
+};
+
+// Where each PayPal state was recorded: [recording, step]
+const ORDERS = {
+  CREATED: ['order-created', 'get order without payment source'],
+  PAYER_ACTION_REQUIRED: ['order-created', 'get order'],
+  APPROVED: ['authorize-capture-refund', 'get order approved'],
+  COMPLETED: ['authorize-capture-refund', 'get order captured'],
+  VOIDED: ['void-authorization', 'get order voided'],
+} as const;
+const AUTHORIZATIONS = {
+  CREATED: ['authorize-capture-refund', 'get order authorized'],
+  CAPTURED: ['authorize-capture-refund', 'get order captured'],
+  VOIDED: ['void-authorization', 'get order voided'],
+} as const;
+const CAPTURES = {
+  COMPLETED: ['authorize-capture-refund', 'get order captured'],
+  PARTIALLY_REFUNDED: ['authorize-capture-refund', 'get order partially refunded'],
+  REFUNDED: ['authorize-capture-refund', 'get order refunded'],
+} as const;
+
+export type RecordedOrderStatus = keyof typeof ORDERS;
+export type RecordedAuthorizationStatus = keyof typeof AUTHORIZATIONS;
+export type RecordedCaptureStatus = keyof typeof CAPTURES;
+
+export const recordedOrder = (status: RecordedOrderStatus) => recordedBody<RecordedOrder>(...ORDERS[status]);
+
+const paymentOf = (kind: keyof Payments, [name, step]: readonly [string, string]) => {
+  const payment = recordedBody<RecordedOrder>(name, step).purchase_units[0]?.payments?.[kind]?.[0];
+  if (!payment) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, `Recording ${name} "${step}" has no ${kind}`);
+  }
+  return payment;
+};
+
+export const isRecordedAuthorizationStatus = (status: string): status is RecordedAuthorizationStatus =>
+  Object.hasOwn(AUTHORIZATIONS, status);
+export const isRecordedCaptureStatus = (status: string): status is RecordedCaptureStatus =>
+  Object.hasOwn(CAPTURES, status);
+export const isRecordedOrderStatus = (status: string): status is RecordedOrderStatus => Object.hasOwn(ORDERS, status);
+
+export const recordedAuthorization = (status: RecordedAuthorizationStatus) =>
+  paymentOf('authorizations', AUTHORIZATIONS[status]);
+export const recordedCapture = (status: RecordedCaptureStatus) => paymentOf('captures', CAPTURES[status]);
+// The first refund (3.00 EUR) as the order lists it
+export const recordedRefund = () => paymentOf('refunds', CAPTURES.PARTIALLY_REFUNDED);
+
+const EVENTS: Record<string, readonly [string, string]> = {
+  'CHECKOUT.ORDER.APPROVED': ['authorize-capture-refund', 'event CHECKOUT.ORDER.APPROVED'],
+  'PAYMENT.AUTHORIZATION.CREATED': ['authorize-capture-refund', 'event PAYMENT.AUTHORIZATION.CREATED'],
+  'PAYMENT.AUTHORIZATION.VOIDED': ['void-authorization', 'event PAYMENT.AUTHORIZATION.VOIDED'],
+  'PAYMENT.CAPTURE.COMPLETED': ['authorize-capture-refund', 'event PAYMENT.CAPTURE.COMPLETED'],
+  'PAYMENT.CAPTURE.REFUNDED': ['authorize-capture-refund', 'event PAYMENT.CAPTURE.REFUNDED'],
+};
+
+// A webhook event PayPal sent for one of our orders, or else the simulator's sample of that type
+export function recordedEvent(type: string): Record<string, unknown> & { event_type: string; resource: Record<string, unknown> } {
+  const [name, step] = EVENTS[type] ?? ['webhook-events-simulated', type];
+  return recordedBody(name, step);
+}

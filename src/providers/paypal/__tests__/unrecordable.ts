@@ -1,0 +1,88 @@
+// PayPal answers the sandbox cannot be made to send for an order of ours. They are the only hand-written PayPal payloads
+// in the tests; each starts from a recorded answer of the same object and changes only what the state changes.
+import {
+  isRecordedAuthorizationStatus,
+  isRecordedCaptureStatus,
+  recordedAuthorization,
+  recordedCapture,
+  recordedEvent,
+  recordedRefund,
+} from './recorded';
+
+type Payment = Record<string, unknown>;
+
+// PENDING (eCheck, review, receiving preference), DECLINED and FAILED captures need a funding source or a risk decision
+// the sandbox buyer does not offer (F, H case 14: not provokable). status_details as in PayPal's simulator samples.
+const CAPTURE_STATES: Record<string, Payment> = {
+  PENDING: { status: 'PENDING', status_details: statusDetailsOf('PAYMENT.CAPTURE.PENDING') },
+  DECLINED: { status: 'DECLINED' },
+  FAILED: { status: 'FAILED' },
+  // Values PayPal may add later; the plugin must not treat them as paid
+  SOMETHING_NEW: { status: 'SOMETHING_NEW' },
+};
+
+// PENDING and DENIED authorizations come from PayPal's risk review, which the sandbox does not trigger on request;
+// EXPIRED needs 29 days of waiting
+const AUTHORIZATION_STATES: Record<string, Payment> = {
+  PENDING: { status: 'PENDING', status_details: { reason: 'PENDING_REVIEW' } },
+  DENIED: { status: 'DENIED' },
+  EXPIRED: { status: 'EXPIRED' },
+  PARTIALLY_CAPTURED: { status: 'PARTIALLY_CAPTURED' },
+  SOMETHING_NEW: { status: 'SOMETHING_NEW' },
+};
+
+// Refunds stay PENDING or end FAILED/CANCELLED only for eCheck-funded or blocked balances, not in the sandbox
+const REFUND_STATES: Record<string, Payment> = {
+  PENDING: { status: 'PENDING', status_details: { reason: 'ECHECK' } },
+  FAILED: { status: 'FAILED' },
+  CANCELLED: { status: 'CANCELLED' },
+};
+
+function statusDetailsOf(eventType: string): unknown {
+  return recordedEvent(eventType).resource['status_details'];
+}
+
+function stateOf(states: Record<string, Payment>, kind: string, status: string): Payment {
+  const state = states[status];
+  if (!state) {
+    throw new Error(`No recorded or unrecordable PayPal ${kind} with status ${status}`);
+  }
+  return state;
+}
+
+export const captureOf = (status: string): Payment =>
+  isRecordedCaptureStatus(status)
+    ? recordedCapture(status)
+    : { ...recordedCapture('COMPLETED'), ...stateOf(CAPTURE_STATES, 'capture', status) };
+
+export const authorizationOf = (status: string): Payment =>
+  isRecordedAuthorizationStatus(status)
+    ? recordedAuthorization(status)
+    : { ...recordedAuthorization('CREATED'), ...stateOf(AUTHORIZATION_STATES, 'authorization', status) };
+
+export const refundOf = (status = 'COMPLETED'): Payment =>
+  status === 'COMPLETED' ? recordedRefund() : { ...recordedRefund(), ...stateOf(REFUND_STATES, 'refund', status) };
+
+// A genuine signature check needs the transmission headers of a real delivery to a public URL; the sandbox answers
+// FAILURE (recorded in authorize-capture-refund) for anything else
+export const VERIFIED = { verification_status: 'SUCCESS' };
+
+// Transaction Search refused for an app without the permission: the sandbox app has it and the mock header is not
+// supported on the reporting API (answers 403 without body)
+export const TRANSACTION_SEARCH_NOT_PERMITTED = {
+  name: 'NOT_AUTHORIZED',
+  message: 'Authorization failed due to insufficient permissions.',
+  debug_id: 'debug1',
+  details: [{ issue: 'PERMISSION_DENIED', description: 'You do not have permission to access or perform operations on this resource.' }],
+};
+
+// Error answers for statuses and issues PayPal sends only on its own failures (5xx, 429, 401 on an expired token) or
+// that the mock header does not reach; recorded refusals are in the recordings
+export function errorBody(name: string, ...issues: string[]) {
+  return {
+    name,
+    message: name,
+    debug_id: 'debug1',
+    ...(issues.length > 0 ? { details: issues.map((issue) => ({ issue })) } : {}),
+  };
+}
