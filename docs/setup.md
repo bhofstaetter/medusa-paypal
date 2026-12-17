@@ -13,27 +13,31 @@ the same app. The app needs the feature [Transaction Search](#transaction-search
 Add a webhook to the app with the URL `https://<public backend URL>/hooks/payment/paypal_paypal`. The plugin checks the
 signature of every delivered event with one call to PayPal, so subscribe only to the events you need.
 
-| Event                                               | Subscribe                  | What the plugin does                                                 |
-| --------------------------------------------------- | -------------------------- | -------------------------------------------------------------------- |
-| `CHECKOUT.ORDER.APPROVED`                           | yes                        | Completes the purchase, even if the buyer closes the tab             |
-| `PAYMENT.AUTHORIZATION.CREATED`                     | yes                        | Same, for an authorization                                           |
-| `PAYMENT.CAPTURE.COMPLETED`                         | yes                        | Records the capture; creates a missing order (for example `PENDING`) |
-| `PAYMENT.CAPTURE.PENDING`, `.REVERSED`, `.DECLINED` | yes                        | [Alert](alerts.md)                                                   |
-| `PAYMENT.CAPTURE.DENIED`                            | if the dashboard offers it | Alert                                                                |
-| `PAYMENT.REFUND.PENDING`, `PAYMENT.REFUND.FAILED`   | yes                        | Alert                                                                |
-| `CUSTOMER.DISPUTE.CREATED`                          | yes                        | Alert                                                                |
-| other `CUSTOMER.DISPUTE.*`                          | optional                   | Alert with the default text                                          |
-| `PAYMENT.AUTHORIZATION.VOIDED`                      | optional                   | Nothing; reconciliation reports authorizations voided in PayPal      |
-| `RISK.DISPUTE.CREATED`                              | no                         | Alert with the default text, duplicates `CUSTOMER.DISPUTE.CREATED`   |
-| `PAYMENT.CAPTURE.REFUNDED`                          | no                         | Nothing; reconciliation records refunds made in PayPal               |
+| Event                                   | Subscribe                  | What the plugin does                                                 |
+| --------------------------------------- | -------------------------- | -------------------------------------------------------------------- |
+| `CHECKOUT.ORDER.APPROVED`               | yes                        | Completes the purchase, even if the buyer closes the tab             |
+| `PAYMENT.AUTHORIZATION.CREATED`         | yes                        | Same, for an authorization                                           |
+| `PAYMENT.CAPTURE.COMPLETED`             | yes                        | Records the capture; creates a missing order (for example `PENDING`) |
+| `PAYMENT.CAPTURE.PENDING`               | yes                        | [Alert](alerts.md)                                                   |
+| `PAYMENT.CAPTURE.REVERSED`, `.DECLINED` | yes                        | Alert; reconciles the payment at once                                |
+| `PAYMENT.CAPTURE.DENIED`                | if the dashboard offers it | Alert; reconciles the payment at once                                |
+| `PAYMENT.CAPTURE.REFUNDED`              | yes                        | Reconciles the payment at once: records a refund made in PayPal      |
+| `PAYMENT.AUTHORIZATION.VOIDED`          | yes                        | Reconciles the payment at once: reports a void made in PayPal        |
+| `PAYMENT.REFUND.PENDING`                | yes                        | Alert                                                                |
+| `PAYMENT.REFUND.FAILED`                 | yes                        | Alert; reconciles the payment at once                                |
+| `CUSTOMER.DISPUTE.CREATED`              | yes                        | Alert                                                                |
+| other `CUSTOMER.DISPUTE.*`              | optional                   | Alert with the default text                                          |
+| `RISK.DISPUTE.CREATED`                  | no                         | Alert with the default text, duplicates `CUSTOMER.DISPUTE.CREATED`   |
 
 Required events, to copy:
 
 ```text
 CHECKOUT.ORDER.APPROVED
 PAYMENT.AUTHORIZATION.CREATED
+PAYMENT.AUTHORIZATION.VOIDED
 PAYMENT.CAPTURE.COMPLETED
 PAYMENT.CAPTURE.PENDING
+PAYMENT.CAPTURE.REFUNDED
 PAYMENT.CAPTURE.REVERSED
 PAYMENT.CAPTURE.DECLINED
 PAYMENT.REFUND.PENDING
@@ -41,12 +45,16 @@ PAYMENT.REFUND.FAILED
 CUSTOMER.DISPUTE.CREATED
 ```
 
-Optional events (`PAYMENT.CAPTURE.DENIED` whenever the dashboard offers it):
+Also `PAYMENT.CAPTURE.DENIED` whenever the dashboard offers it.
 
-```text
-PAYMENT.CAPTURE.DENIED
-PAYMENT.AUTHORIZATION.VOIDED
-```
+"Reconciles the payment at once" means: the plugin finds the payment session by the session ID or the PayPal IDs in the
+event and runs [reconciliation](alerts.md#reconciliation) for it right away, instead of waiting for Transaction Search.
+A refund Medusa itself made is left to Medusa.
+
+Once a day, in the run at 00:00 UTC, reconciliation reads the webhook (by `webhook_id`) from PayPal. If a required event
+is missing, it logs `[paypal] ALERT webhook-events-missing: …` on level `error` and sends the alert
+`webhook-events-missing` by feed and mail, once a day until the events are added. A webhook for all events (`*`) counts
+as complete. Without the events, reconciliation still finds the changes through Transaction Search, a few hours later.
 
 The first three events of a session that the database does not hold count as events of a deleted session: the plugin
 raises `money-for-deleted-session` or `approval-for-deleted-session` ([alerts](alerts.md)) and does not pass them to
@@ -65,19 +73,20 @@ read every PayPal order every hour ([Reconciliation](alerts.md#reconciliation)).
 
 1. In the PayPal developer dashboard, open the REST app (sandbox and live each), and under its features enable
    "Transaction Search". Save. PayPal can take a few hours to apply it.
-2. Nothing to set in the shop: the plugin uses it unless `PAYPAL_TRANSACTION_SEARCH=false`.
+2. Nothing to set in the shop.
 3. After the next full hour, the log has no line `[paypal] ALERT transaction-search-not-permitted`.
 
 If the permission is missing, every run logs `[paypal] ALERT transaction-search-not-permitted …` on level `error`, and
 the alert `transaction-search-not-permitted` comes once a day by feed and mail. Reconciliation then still checks recent
-sessions, open authorizations and canceled orders every hour, but notices other changes at PayPal only in its weekly
-check.
+sessions, open authorizations, canceled orders and the sessions webhooks name, but notices other changes at PayPal only
+in its weekly check.
 
-**One Medusa instance per PayPal account.** Transaction Search lists the transactions of the whole account.
-Reconciliation voids authorizations and reports captures whose payment session this database does not know. If several
-shops or instances share one PayPal account, set `PAYPAL_TRANSACTION_SEARCH=false`: Transaction Search is still used for
-the sessions of this database, but transactions of unknown sessions are ignored, and money for deleted sessions is then
-found only by the webhook ([`money-for-deleted-session`](alerts.md)).
+**Other shops on the same PayPal account.** Transaction Search lists the transactions of the whole account, also those
+of other shops, apps or test setups. Reconciliation acts only on transactions of payment sessions this database knows.
+For an authorization or capture of a session it does not know, it changes nothing at PayPal and only reports it
+(`authorization-without-session`, `capture-without-session`), since it cannot tell a deleted session of this shop from a
+session of another one. So several shops can share one PayPal account; each needs its own app for its webhooks (see
+[Webhook](#webhook)).
 
 ## PayPal account settings
 
@@ -110,8 +119,8 @@ see [Redis](#redis).
   a boolean and stops the start on any other value.
   - Required for `auto_capture`: pass `flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true`, as in
     the example. The provider accepts only a boolean; a string such as `"false"` stops the start.
-  - Optional for `PAYPAL_TRANSACTION_SEARCH` and `PAYPAL_RECONCILIATION_AUTO_VOID`: the plugin reads them itself.
-    Calling `flagOf` on them in `medusa-config.ts` makes a typo stop the start instead of failing the hourly job.
+  - Optional for `PAYPAL_RECONCILIATION_AUTO_VOID`: the plugin reads it itself. Calling `flagOf` on them in
+    `medusa-config.ts` makes a typo stop the start instead of failing the hourly job.
 - The plugin uses `completeCartWorkflow.hooks.validate`, and Medusa allows only one handler per hook: a second one stops
   the start with `Cannot define multiple hook handlers`. Add your own check to the plugin's handler instead, for example
   in `src/workflows/hooks/complete-cart.ts` of the shop. It runs after the PayPal check, with the same input and context
@@ -182,7 +191,6 @@ Missing or invalid values:
 | `PAYPAL_WEBHOOK_ID`                        | config  | Option `webhook_id`                                      |
 | `PAYPAL_ENVIRONMENT`                       | config  | Option `environment`, `production` for live              |
 | `PAYPAL_AUTO_CAPTURE`                      | config  | Option `auto_capture` through `flagOf`                   |
-| `PAYPAL_TRANSACTION_SEARCH`                | plugin  | `false` ignores transactions of unknown sessions         |
 | `PAYPAL_RECONCILIATION_AUTO_VOID`          | plugin  | `false` turns off every automatic void of reconciliation |
 | `STOREFRONT_URL`                           | plugin  | Base of payment links; trailing `/` is removed           |
 | `SHOP_ALERT_EMAIL`                         | plugin  | Exactly one recipient for alert mails                    |
@@ -196,14 +204,13 @@ Values take effect after a restart. Missing or invalid values:
 - `PAYPAL_ENVIRONMENT`: **never set it empty** (`PAYPAL_ENVIRONMENT=`). The option becomes `''` and the start stops. For
   the sandbox, leave the line out.
 - `PAYPAL_AUTO_CAPTURE`: empty or missing means `true`. Any value other than `true` or `false` stops the start.
-- `PAYPAL_TRANSACTION_SEARCH`: empty or missing means `true`. Transaction Search is required either way; `false` only
-  stops reconciliation from acting on transactions of sessions this database does not know
-  ([Transaction Search](#transaction-search)). Earlier versions treated empty as off.
+- `PAYPAL_TRANSACTION_SEARCH`: removed, it no longer has an effect. If it is still set, reconciliation logs once per
+  process `[paypal] PAYPAL_TRANSACTION_SEARCH no longer has an effect: …` on level `info`; remove the line.
 - `PAYPAL_RECONCILIATION_AUTO_VOID`: empty or missing means `true`, so reconciliation voids as described in
   [Reconciliation](alerts.md#reconciliation). Set `false` only after a database restore
   ([After a database restore](troubleshooting.md#after-a-database-restore)).
-- Both switches accept only empty, `true` or `false`. Any other value stops the start if you added the `flagOf` check in
-  `medusa-config.ts`. Without the check, reconciliation fails every hour.
+- `PAYPAL_RECONCILIATION_AUTO_VOID` accepts only empty, `true` or `false`. Any other value stops the start if you added
+  the `flagOf` check in `medusa-config.ts`. Without the check, reconciliation fails every hour.
 - `STOREFRONT_URL` missing or not an absolute `http(s)` URL: `POST /admin/payment-links` answers 400
   `STOREFRONT_URL must be an absolute http(s) URL`.
 - `SHOP_ALERT_EMAIL` empty: alerts go only to the feed (the notifications behind the bell in the admin), with a warning
@@ -225,7 +232,6 @@ PAYPAL_WEBHOOK_ID=<ID of the webhook>
 # PAYPAL_ENVIRONMENT=production
 # Optional switches; empty means the default (see the list above)
 PAYPAL_AUTO_CAPTURE=
-PAYPAL_TRANSACTION_SEARCH=
 PAYPAL_RECONCILIATION_AUTO_VOID=
 SHOP_NOTIFICATION_LOCALE=
 STOREFRONT_URL=https://shop.example

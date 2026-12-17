@@ -122,7 +122,9 @@ Webhooks need a public URL. You have two options:
 - **Placeholder ID:** any non-empty `PAYPAL_WEBHOOK_ID` lets the backend start. The signature check then rejects every
   webhook.
   - Works: purchase with the tab open, capture and refund in the admin, payment links, reconciliation and its alerts.
-  - Does not work: order after a closed tab, recording `PENDING` payments, all webhook alerts.
+  - Does not work: order after a closed tab, recording `PENDING` payments, all webhook alerts, the immediate
+    reconciliation after a refund or void made in PayPal (Transaction Search finds them hours later). The daily webhook
+    check logs `[paypal] webhook check failed` at 00:00 UTC.
 
 Medusa's `notification-local` with `channels: ['feed', 'email']` writes mails to the log ([Email](docs/setup.md#email)).
 

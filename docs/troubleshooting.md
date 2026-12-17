@@ -131,9 +131,18 @@ that PayPal answers 403 to the plugin's Transaction Search.
 1. In the PayPal developer dashboard, open the REST app whose client ID is in `PAYPAL_CLIENT_ID` (live or sandbox, as
    `PAYPAL_ENVIRONMENT` says). Under its features, enable "Transaction Search" and save.
 2. PayPal can take a few hours to apply it. The line stops at the first run after that; no restart is needed.
-3. Until then, reconciliation reads only sessions of the last 6 hours, open authorizations and canceled orders every
-   hour, the rest once a week ([Reconciliation](alerts.md#reconciliation)). Changes from that time that PayPal lists in
-   the last 24 hours are caught up at once; older ones by the weekly check.
+3. Until then, reconciliation reads only sessions of the last 6 hours, open authorizations, recent changes in Medusa,
+   canceled orders and the sessions webhooks name, the rest once a week ([Reconciliation](alerts.md#reconciliation)).
+   Changes from that time that PayPal lists in the last 7 days are caught up at once; older ones within a day by the
+   daily slices.
+
+## Webhook events missing
+
+The alert `webhook-events-missing` or the log line `[paypal] ALERT webhook-events-missing` names the
+[required events](setup.md#webhook) the webhook of the app does not send. In the PayPal developer dashboard, open the
+REST app, edit the webhook whose ID is in `PAYPAL_WEBHOOK_ID` and tick them. The check runs once a day at 00:00 UTC, so
+the alert stops the day after. Until then, the changes these events report reach the shop through Transaction Search, a
+few hours later.
 
 ## Resend a webhook
 
@@ -221,15 +230,14 @@ This applies to an outage, restart or crash of the backend.
    the PayPal account.
 3. **Buyers who approved during the outage:** nothing was charged as long as completion did not run. If
    `CHECKOUT.ORDER.APPROVED` arrives later, Medusa completes the purchase then, so the order is created later.
-4. **Reconciliation:** the next run reads the changes PayPal lists for the last 24 hours, so an outage of up to about 20
-   hours is caught up within a few hours. After a longer outage, the weekly check finds the rest within a week; to be
-   quicker, compare the PayPal transactions of the outage with the orders by hand. After the next full hour, look at
-   feed and log.
+4. **Reconciliation:** the next run reads the changes PayPal lists for the last 7 days, so an outage of up to 7 days is
+   caught up at once (changes of the last 2 to 3 hours a few hours later). After a longer outage, the daily slices find
+   the rest within 24 hours. After the next full hour, look at feed and log.
 5. **Deleted sessions:** a webhook for a session that the database no longer holds gives `money-for-deleted-session` or
    `approval-for-deleted-session`, also after a restart and in every backend process. It is not passed to Medusa. A
-   webhook lost in the outage reports nothing; only Transaction Search then detects money for deleted sessions, for
-   transactions of the last 24 hours. With `PAYPAL_TRANSACTION_SEARCH=false`, or for an older outage, compare the PayPal
-   transactions of the outage with the orders by hand.
+   webhook lost in the outage reports nothing; Transaction Search then reports the transactions of sessions the database
+   does not know as `capture-without-session` or `authorization-without-session`, without telling deleted sessions of
+   this shop from other shops on the account.
 6. **Completion that ran during the crash:** with Redis, the webhook records the payment as soon as Medusa's lock on the
    cart is free, after up to 120 s. Without Redis, a webhook accepted before the crash is lost. Reconciliation then
    reports the case after 1 hour, for example `payment-not-recorded`, `capture-without-order-transaction` or
@@ -252,10 +260,10 @@ This applies to an outage, restart or crash of the backend.
 
 A restore is unlikely, but reconciliation then acts on the old state. In manual-capture mode it voids authorizations of
 orders created after the backup. **Before the first start after a restore, set
-`PAYPAL_RECONCILIATION_AUTO_VOID=false`.** Reconciliation and Transaction Search then void nothing at PayPal and only
-report (`authorization-void-disabled`, `canceled-order-authorization-open`). The switch does not stop the provider: if a
-buyer from the gap changes the restored cart or starts a new payment there, Medusa deletes the old payment session, and
-the provider voids its authorization.
+`PAYPAL_RECONCILIATION_AUTO_VOID=false`.** Reconciliation then voids nothing at PayPal and only report
+(`authorization-void-disabled`, `canceled-order-authorization-open`). The switch does not stop the provider: if a buyer
+from the gap changes the restored cart or starts a new payment there, Medusa deletes the old payment session, and the
+provider voids its authorization.
 
 What reconciliation does with the old state:
 
@@ -271,15 +279,15 @@ What reconciliation does with the old state:
 - Medusa refunds after the backup: `refund-not-recorded`.
   [Record them by hand](#record-a-refund-by-hand-for-developers). Refunds made directly in PayPal are recorded
   correctly.
-- **Transaction Search,** without the switch, also voids authorizations for sessions the database does not know at all.
-- **When:** reconciliation reads changes PayPal lists for the last 24 hours at the next run, and sessions of the last 6
-  hours. Restored sessions whose PayPal side changed earlier come up only in the weekly check, spread over a week. Do
-  not wait for it: work through the list of step 2.
+- **Transaction Search** reports payments of sessions the database does not know at all (`capture-without-session`,
+  `authorization-without-session`); it never voids them.
+- **When:** reconciliation reads changes PayPal lists for the last 7 days at the next run, older ones up to about 187
+  days within a day, and sessions of the last 6 hours. Restored sessions whose PayPal side did not change since come up
+  only in the weekly check, spread over a week. Do not wait for it: work through the list of step 2.
 
 Steps:
 
-1. Before the start, set `PAYPAL_RECONCILIATION_AUTO_VOID=false`. `PAYPAL_TRANSACTION_SEARCH` can stay on; with the
-   switch it only reports.
+1. Before the start, set `PAYPAL_RECONCILIATION_AUTO_VOID=false`.
 2. In PayPal, list the payments between backup and restore (`custom_id` = payment session ID).
 3. To save orders from the gap, [resend the webhook](#resend-a-webhook) for every payment of the gap whose session the
    backup knows: `CHECKOUT.ORDER.APPROVED`, `PAYMENT.AUTHORIZATION.CREATED` or `PAYMENT.CAPTURE.COMPLETED`. Medusa then

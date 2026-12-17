@@ -98,16 +98,22 @@ The hourly job reads PayPal in proportion to what changed, not to the number of 
 
 | What                | PayPal calls                                                                    |
 | ------------------- | ------------------------------------------------------------------------------- |
-| Transaction Search  | one per 500 transactions of the last 24 hours                                   |
+| Transaction Search  | one per 500 transactions of the last 7 days, and of one 7.5-day slice older     |
 | Recent sessions     | one per session created in the last 6 hours                                     |
 | Open authorizations | one per authorized, uncaptured payment up to 30 days old                        |
+| Changes in Medusa   | one per payment captured, canceled or refunded in Medusa in the last 6 hours    |
 | Canceled orders     | one per PayPal session of an order canceled in the last 24 hours                |
 | Changes at PayPal   | one per session with a transaction Medusa does not show yet, two with a finding |
 | Weekly check        | one per session in the old windows created in this hour of the week (1/168)     |
+| Webhook check       | one, once a day at 00:00 UTC                                                    |
+
+Outside the hourly job, each webhook for a change Medusa does not book (for example a refund made in PayPal) reads the
+PayPal order of its session once or twice.
 
 Reads run 8 at a time; the client retries PayPal's `429` and `5xx` and honors `Retry-After`. Example: 50,000 PayPal
-orders a month need about 2,700 calls per run, about 2 minutes. With manual capture, the open authorizations add one
-call per payment not yet captured. Runs never overlap (lock `paypal-reconciliation`, through Medusa's locking module).
+orders a month need about 2,750 calls per run (49 pages of Transaction Search, 2,700 order reads), about 3 to 4 minutes.
+With manual capture, the open authorizations add one call per payment not yet captured. Runs never overlap (lock
+`paypal-reconciliation`, through Medusa's locking module).
 
 ## Checklist before the first live purchase
 
@@ -119,8 +125,8 @@ call per payment not yet captured. Runs never overlap (lock `paypal-reconciliati
 - [ ] The webhooks of this PayPal app reach only backends of this database ([webhook](setup.md#webhook)).
 - [ ] Transaction Search enabled in the live app. After the first full hour, no line
       `[paypal] ALERT transaction-search-not-permitted`.
-- [ ] Exactly one Medusa instance on this PayPal account, and `PAYPAL_TRANSACTION_SEARCH` empty or missing. Otherwise
-      `PAYPAL_TRANSACTION_SEARCH=false` ([Transaction Search](setup.md#transaction-search)).
+- [ ] After the first run at 00:00 UTC, no line `[paypal] ALERT webhook-events-missing`.
+- [ ] `PAYPAL_TRANSACTION_SEARCH` removed from the environment; it no longer has an effect.
 - [ ] `PAYPAL_RECONCILIATION_AUTO_VOID` empty or missing, not `false` from a test or restore.
 - [ ] `STOREFRONT_URL` is the public shop URL. The page `/pay/<id>` exists.
 - [ ] `SHOP_ALERT_EMAIL` set, providers for `email` and `feed` registered,
