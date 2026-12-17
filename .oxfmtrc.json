@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "singleQuote": true,
+  "proseWrap": "always",
+  "sortImports": true,
+  // routeTree.gen.ts: vom TanStack-Router-Plugin generiert und bei jedem dev/build überschrieben
+  // __tests__/spec: unveränderter Snapshot der offiziellen PayPal-OpenAPI-Specs (SOURCE.json belegt Commit und Hashes)
+  // .stryker-tmp, reports/mutation: Ausgaben der Mutationstests (Stryker)
+  "ignorePatterns": ["**/.stryker-tmp/**", "**/reports/mutation/**", "**/routeTree.gen.ts", "**/__tests__/spec/**"]
+}

@@ -1,0 +1,329 @@
+import { act, fireEvent, render, type RenderOptions, screen } from '@testing-library/react';
+import { type ReactNode, StrictMode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PAYPAL_PAYMENT_MESSAGES_DE, PayPalPayment } from '../PayPalPayment';
+
+type Session = { paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE' };
+type ProviderOptions = { clientId: string; currency: string; intent: string };
+
+const providerOptions = vi.fn<(options: ProviderOptions) => void>();
+const createdOrders = vi.fn<(orderId: string) => void>();
+const script = { isRejected: false };
+const buttonProps = vi.fn<(props: object) => void>();
+
+vi.mock('@paypal/react-paypal-js', () => ({
+  usePayPalScriptReducer: () => [{ isRejected: script.isRejected }, vi.fn<() => void>()],
+  PayPalScriptProvider: ({ options, children }: { options: ProviderOptions; children: ReactNode }) => {
+    providerOptions(options);
+    return <>{children}</>;
+  },
+  PayPalButtons: (props: {
+    createOrder: () => Promise<string>;
+    onApprove: (data: { orderID: string }, actions: object) => Promise<void>;
+    onCancel?: () => void;
+    onError: () => void;
+  }) => {
+    buttonProps(props);
+    const { createOrder, onApprove, onCancel, onError } = props;
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => {
+            void createOrder().then((orderID) => {
+              createdOrders(orderID);
+              return onApprove({ orderID }, {});
+            });
+          }}
+        >
+          PayPal approve
+        </button>
+        <button type="button" onClick={onCancel}>
+          PayPal cancel
+        </button>
+        <button type="button" onClick={onError}>
+          PayPal error
+        </button>
+      </>
+    );
+  },
+}));
+
+const session: Session = { paypalOrderId: 'PAYPAL_1', intent: 'AUTHORIZE' };
+const approveButton = () => screen.findByRole('button', { name: 'PayPal approve' });
+
+function setup(overrides: Partial<Parameters<typeof PayPalPayment>[0]> = {}, renderOptions: RenderOptions = {}) {
+  const props = {
+    clientId: 'client',
+    currencyCode: 'eur',
+    start: vi.fn<() => Promise<Session | null>>(async () => session),
+    onSessionUnavailable: vi.fn<() => void>(),
+    onApprove: vi.fn<() => Promise<void>>(async () => {}),
+    onCompletionUnconfirmed: vi.fn<() => void>(),
+    onError: vi.fn<() => void>(),
+    ...overrides,
+  };
+  return { props, view: render(<PayPalPayment {...props} />, renderOptions) };
+}
+
+describe('PayPalPayment', () => {
+  beforeEach(() => {
+    providerOptions.mockClear();
+    createdOrders.mockClear();
+    buttonProps.mockClear();
+    script.isRejected = false;
+  });
+
+  it('configures PayPal with upper-case currency and lower-case intent and creates the started order', async () => {
+    setup();
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal ist eine externe Grenze
+      expect(providerOptions).toHaveBeenCalledWith({ clientId: 'client', currency: 'EUR', intent: 'authorize' });
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal ist eine externe Grenze
+      expect(createdOrders).toHaveBeenCalledWith('PAYPAL_1');
+    });
+  });
+
+  it('reports an unavailable session once and shows no buttons', async () => {
+    const { props } = setup({ start: vi.fn<() => Promise<Session | null>>(async () => null) });
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(props.onSessionUnavailable).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('button', { name: 'PayPal approve' })).toBeNull();
+  });
+
+  it('starts one session when StrictMode runs the start effect twice', async () => {
+    const start = vi
+      .fn<() => Promise<Session | null>>()
+      .mockResolvedValueOnce(session)
+      .mockRejectedValue(new Error('cart already has a payment collection'));
+    setup({ start }, { wrapper: StrictMode });
+
+    expect(await approveButton()).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a stale start response when a newer session was started', async () => {
+    let resolveStale: ((value: Session) => void) | undefined;
+    const staleStart = vi.fn<() => Promise<Session | null>>(
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve;
+        }),
+    );
+    const { props, view } = setup({ start: staleStart });
+    view.rerender(<PayPalPayment {...props} start={async () => ({ paypalOrderId: 'FRESH', intent: 'CAPTURE' })} />);
+    await approveButton();
+    await act(async () => {
+      resolveStale?.({ paypalOrderId: 'STALE', intent: 'AUTHORIZE' });
+    });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal ist eine externe Grenze
+      expect(createdOrders).toHaveBeenCalledWith('FRESH');
+    });
+    expect(createdOrders).not.toHaveBeenCalledWith('STALE');
+  });
+
+  it('shows a failed alert and starts again after the retry click', async () => {
+    const start = vi
+      .fn<() => Promise<Session | null>>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(session);
+    const onRetryClick = vi.fn<() => void>();
+    setup({ start, onRetryClick });
+
+    expect((await screen.findByRole('alert')).textContent).toBe('PayPal could not be started.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await approveButton()).toBeTruthy();
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    expect(onRetryClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a second approval while the first is pending and shows the completing hint', async () => {
+    const onApprove = vi.fn<() => Promise<void>>(() => new Promise(() => {}));
+    setup({ onApprove });
+    const button = await approveButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(await screen.findByText('Completing payment …')).toBeTruthy();
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the PayPal order of the approved buttons to the approval', async () => {
+    const onApprove = vi.fn<(approval: { paypalOrderId: string }) => Promise<void>>(async () => {});
+    setup({ onApprove });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(onApprove).toHaveBeenCalledWith(expect.objectContaining({ paypalOrderId: 'PAYPAL_1' }));
+    });
+  });
+
+  it('reports an unconfirmed completion when the approval throws and allows a later approval', async () => {
+    const onApprove = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue(undefined);
+    const { props } = setup({ onApprove });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(props.onCompletionUnconfirmed).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(await approveButton());
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(onApprove).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('restarts with a new session only after onRestart has finished', async () => {
+    let finishReload: (() => void) | undefined;
+    const onRestart = vi.fn<() => Promise<void>>(
+      () =>
+        new Promise((resolve) => {
+          finishReload = resolve;
+        }),
+    );
+    const onApprove = vi.fn<(controls: { restart: () => Promise<void> }) => Promise<void>>(({ restart }) => restart());
+    const { props } = setup({ onApprove, onRestart });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(onRestart).toHaveBeenCalledTimes(1);
+    });
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    expect(props.start).toHaveBeenCalledTimes(1);
+    await act(async () => finishReload?.());
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(props.start).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('restarts with a new session without onRestart', async () => {
+    const onApprove = vi.fn<(controls: { restart: () => Promise<void> }) => Promise<void>>(({ restart }) => restart());
+    const { props } = setup({ onApprove });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(props.start).toHaveBeenCalledTimes(2);
+    });
+    expect(props.onCompletionUnconfirmed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('offline'))],
+    [
+      'throws',
+      () => {
+        throw new Error('offline');
+      },
+    ],
+  ])('restarts even when onRestart %s', async (_, onRestart) => {
+    const onApprove = vi.fn<(controls: { restart: () => Promise<void> }) => Promise<void>>(({ restart }) => restart());
+    const { props } = setup({ onApprove, onRestart });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(props.start).toHaveBeenCalledTimes(2);
+    });
+    expect(props.onCompletionUnconfirmed).not.toHaveBeenCalled();
+  });
+
+  it('retries without onRestart', async () => {
+    const onRestart = vi.fn<() => Promise<void>>(async () => {});
+    const onError = vi.fn<(controls: { retry: () => void }) => void>(({ retry }) => retry());
+    const { props } = setup({ onError, onRestart });
+    fireEvent.click(await screen.findByRole('button', { name: 'PayPal error' }));
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(props.start).toHaveBeenCalledTimes(2);
+    });
+    expect(onRestart).not.toHaveBeenCalled();
+  });
+
+  it('calls the cancel callback', async () => {
+    const onCancel = vi.fn<() => void>();
+    setup({ onCancel });
+    fireEvent.click(await screen.findByRole('button', { name: 'PayPal cancel' }));
+
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands onCancel to PayPal only when the caller passes one', async () => {
+    const { props, view } = setup();
+    await approveButton();
+    const without = 'onCancel' in (buttonProps.mock.lastCall?.[0] ?? { onCancel: true });
+    view.rerender(<PayPalPayment {...props} onCancel={() => {}} />);
+    await approveButton();
+    const withCancel = 'onCancel' in (buttonProps.mock.lastCall?.[0] ?? {});
+
+    expect({ without, withCancel }).toEqual({ without: false, withCancel: true });
+  });
+
+  it('shows an alert instead of the buttons when the PayPal script fails to load', async () => {
+    script.isRejected = true;
+    setup();
+
+    expect((await screen.findByText(/PayPal could not be loaded/)).getAttribute('role')).toBe('alert');
+    expect(screen.queryByRole('button', { name: 'PayPal approve' })).toBeNull();
+  });
+
+  it('replaces only the passed texts and keeps the English rest', async () => {
+    script.isRejected = true;
+    setup({ messages: { scriptFailed: 'Kaputt' } });
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Kaputt');
+  });
+
+  it('shows the German set when it is passed as messages', async () => {
+    const start = vi.fn<() => Promise<Session | null>>().mockRejectedValue(new Error('down'));
+    setup({ start, messages: PAYPAL_PAYMENT_MESSAGES_DE });
+
+    expect((await screen.findByRole('alert')).textContent).toBe('PayPal konnte nicht gestartet werden.');
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeTruthy();
+  });
+
+  it('starts no second session when re-rendered with the same start', async () => {
+    const { props, view } = setup();
+    await approveButton();
+    view.rerender(<PayPalPayment {...props} onCancel={() => {}} />);
+    await approveButton();
+
+    // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+    expect(props.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a new session when the start function changes', async () => {
+    const { props, view } = setup();
+    await approveButton();
+    const nextStart = vi.fn<() => Promise<Session | null>>(async () => session);
+    view.rerender(<PayPalPayment {...props} start={nextStart} />);
+    await approveButton();
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- Prop-Callback
+      expect(nextStart).toHaveBeenCalledTimes(1);
+    });
+  });
+});

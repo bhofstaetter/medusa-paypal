@@ -1,0 +1,153 @@
+# Operations
+
+For whoever runs the shop: going live, environments and secrets, routine tasks, updates and shutting PayPal down. For a
+specific symptom, see [Troubleshooting](troubleshooting.md).
+
+## Environments
+
+- Each environment gets its own REST app, with its own webhook on its own backend URL.
+- Use staging only with a sandbox app. With live credentials, reconciliation of a staging database acts on real
+  payments.
+
+## Switching from sandbox to live
+
+1. Create the live app. Add the webhook with the [events](setup.md#webhook) on the production URL. Note the webhook ID.
+2. Set `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` and `PAYPAL_WEBHOOK_ID` to the live values and set
+   `PAYPAL_ENVIRONMENT=production`. Set the storefront's client ID too. Restart backend and storefront.
+3. Work through the [checklist](#checklist-before-the-first-live-purchase).
+
+**What is left from the sandbox.** The live API knows no sandbox orders. The effects are harmless as long as nobody
+ships sandbox orders:
+
+- Reconciliation logs `[paypal] reconciliation failed for session … 404` on level `warn` for sandbox sessions until they
+  leave its windows, after 7, 30 or 180 days. Log alerting on `error` does not fire.
+- Sandbox payments can no longer be captured or refunded. Canceling a sandbox order with an authorized payment cancels
+  the order and raises the alert `void-failed`; ignore it.
+- Open carts with a sandbox session get a new session when the buyer opens the checkout again. Deleting the old one
+  fails with 404 and logs `[paypal] ALERT delete` (harmless). Carts whose sandbox session is already paid answer changes
+  with 500 and cannot be used any more.
+- Open payment links create a new live PayPal order when paid. Replacing the sandbox session logs
+  `[paypal] ALERT delete` (harmless).
+
+To avoid these leftovers, go live with a database without sandbox orders: freshly set up and filled only with master
+data.
+
+## Secrets, webhook ID and certificates
+
+- **Secret rotated:** enter the new secret and restart. Until then PayPal calls fail, at the latest when the cached
+  access token expires. The storefront needs only the client ID.
+- **New app:** client ID (backend and storefront), secret and webhook ID change together.
+- **Wrong webhook ID:** see [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
+- **Certificates:** the plugin checks signatures through PayPal's API. Nothing to do when PayPal changes certificates.
+- **New backend URL:** change the webhook URL in PayPal.
+
+## Routine tasks
+
+- **Daily:** read the feed (the notifications behind the bell in the admin) and the alert mailbox and handle each case
+  as its [alert](alerts.md) says.
+- **Daily, in manual-capture mode:** capture authorized payments, at the latest after 3 days.
+- **Daily:** search the log for the lines that create no feed entry ([log lines](alerts.md#log-lines)), above all
+  `[paypal] Webhook rejected`, `[paypal] ALERT delete`, `[paypal] Cancel refused` and repeated
+  `[paypal] reconciliation failed` on level `error`.
+- **For disputes:** answer in the PayPal account within PayPal's deadlines.
+- **Monthly, accounting:** fees per payment through the admin API. See below.
+
+### Fees for accounting (for developers)
+
+Query the payments page by page. You need an [admin token](troubleshooting.md#tools-for-developers).
+
+```sh
+curl -s -g -H "Authorization: Bearer <admin-token>" \
+  "https://<backend>/admin/payments?created_at[\$gte]=2026-11-01&created_at[\$lt]=2026-12-01\
+&fields=%2Bdata,%2Bprovider_id&limit=100&offset=0"
+```
+
+Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, with example values:
+
+```json
+{
+  "capture_id": "3C679366HH908993F",
+  "seller_receivable_breakdown": {
+    "gross_amount": { "currency_code": "EUR", "value": "49.90" },
+    "paypal_fee": { "currency_code": "EUR", "value": "1.94" },
+    "net_amount": { "currency_code": "EUR", "value": "47.96" }
+  },
+  "seller_payable_breakdowns": {
+    "1JU08902781691411": {
+      "gross_amount": { "currency_code": "EUR", "value": "12.50" },
+      "paypal_fee": { "currency_code": "EUR", "value": "0.24" },
+      "net_amount": { "currency_code": "EUR", "value": "12.26" }
+    }
+  }
+}
+```
+
+- The values are PayPal amounts as text, taken over unchanged.
+- In a foreign currency, `seller_receivable_breakdown` also has `receivable_amount` and `exchange_rate`.
+- `seller_payable_breakdowns` has one entry per refund ID, also for refunds recorded from PayPal, if PayPal returned a
+  breakdown for it.
+- PayPal's own reports remain authoritative, because Medusa does not record disputes and reversals.
+
+## Checklist before the first live purchase
+
+- [ ] Live app. `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` and `PAYPAL_WEBHOOK_ID` from this app.
+      `PAYPAL_ENVIRONMENT=production`. Client ID also in the storefront.
+- [ ] Webhook on `https://<backend>/hooks/payment/paypal_paypal` with the [events](setup.md#webhook).
+- [ ] `PAYPAL_AUTO_CAPTURE` chosen on purpose ([capture mode](admin.md#capture-mode)). For manual capture: it is clear
+      who captures daily.
+- [ ] Exactly one Medusa instance on this PayPal account. Then Transaction Search permitted and
+      `PAYPAL_TRANSACTION_SEARCH=true`. After the first run, no warning `Transaction Search not permitted`.
+- [ ] `PAYPAL_RECONCILIATION_AUTO_VOID` empty or missing, not `false` from a test or restore.
+- [ ] `STOREFRONT_URL` is the public shop URL. The page `/pay/<id>` exists.
+- [ ] `SHOP_ALERT_EMAIL` set, providers for `email` and `feed` registered,
+      [test mail](troubleshooting.md#no-alert-mails) received.
+- [ ] Redis registered, or exactly one backend process is guaranteed ([Redis](setup.md#redis)).
+- [ ] `pp_paypal_paypal` enabled in the region. Currency in the [list](setup.md#supported-currencies).
+- [ ] PayPal account verified. Receiving limits and receiving setting per currency clarified
+      ([account settings](setup.md#paypal-account-settings)).
+- [ ] Staff PayPal users without the right to refund.
+- [ ] Order confirmation with fallback ([order confirmation](setup.md#order-confirmation)).
+- [ ] Log alerting on `[paypal]` lines of level `error`, on `[paypal] Alert event failed`,
+      `[paypal] Webhook processing failed` and on `An error occurred while processing paypal.alert` (or
+      `payment_link.created`).
+- [ ] Rate limit at the reverse proxy for `POST` on `/store/carts/*`, `/store/payment-collections/*/payment-sessions`,
+      `/store/payment-links/*` and `/hooks/payment/*`. Each of these calls can trigger PayPal calls.
+- [ ] The test purchases from the [quick start](../README.md#quick-start), step 9. Plus a partial refund in the admin
+      that arrives in PayPal.
+
+## Update
+
+- This package version runs from Medusa 2.23 and is tested only with 2.23.2
+  ([compatibility](../README.md#compatibility)). There is no changelog yet for 0.1.0.
+- Several protections depend on Medusa internals of the tested version: the lists of guarded admin and store routes and
+  of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion and payment
+  processing, the webhook route and how it hands events to the provider, Medusa's admin refund route that the plugin
+  wraps, the refund workflows and steps, the error handling of payment cancel in Medusa, and the timeout message of the
+  locking module.
+- Upgrade Medusa only when a package version names the new Medusa version. A new Medusa version can bring admin routes
+  or workflows that the plugin's locks do not know, without anything failing.
+- After every update of the package or Medusa, test in the sandbox: a purchase, a purchase with a closed tab, a partial
+  refund, a payment link, and in manual-capture mode a capture and a cancel.
+- The plugin creates no tables of its own and ships no migrations.
+
+## Shutting down
+
+**Step 1, no new PayPal payments.** Disable `pp_paypal_paypal` in all regions. Keep plugin and provider registered, so
+that capture, refund and cancel of existing payments keep working through Medusa and reconciliation keeps recording.
+
+- Capture or cancel authorized payments.
+- [Close](troubleshooting.md#customer-does-not-pay-the-payment-link) unpaid payment links. Disabling the region does not
+  close them: Medusa checks the region's providers only for carts, so a link stays payable through PayPal.
+- Stay in step 1 as long as refunds are expected, for returns or goodwill.
+
+**Step 2, remove the package.** Remove the entries from `plugins` and from the payment module, uninstall the package and
+delete the webhook in PayPal.
+
+- Capture and refund of PayPal payments in Medusa then fail with
+  `Unable to retrieve the payment provider with id: pp_paypal_paypal`. Canceling an order with an authorized PayPal
+  payment cancels the order, but the authorization stays at PayPal; void it in the PayPal account.
+- Reconciliation no longer runs. Nothing reports open authorizations, refunds made in PayPal or disputes any more.
+- Refunds are then only possible in the PayPal account, without a record in Medusa.
+- Left behind: sessions and payments with `pp_paypal_paypal`, the tokens in
+  `payment_collection.metadata.payment_link_token` and the stored notifications. Without the package, no route accepts
+  the tokens any more.

@@ -1,0 +1,507 @@
+import type {
+  AuthorizePaymentInput,
+  AuthorizePaymentOutput,
+  CancelPaymentInput,
+  CancelPaymentOutput,
+  CapturePaymentInput,
+  CapturePaymentOutput,
+  DeletePaymentInput,
+  DeletePaymentOutput,
+  GetPaymentStatusInput,
+  GetPaymentStatusOutput,
+  IEventBusModuleService,
+  InitiatePaymentInput,
+  InitiatePaymentOutput,
+  Logger,
+  ProviderWebhookPayload,
+  RefundPaymentInput,
+  RefundPaymentOutput,
+  RetrievePaymentInput,
+  RetrievePaymentOutput,
+  UpdatePaymentInput,
+  UpdatePaymentOutput,
+  WebhookActionResult,
+} from '@medusajs/framework/types';
+import { AbstractPaymentProvider, MedusaError, Modules, PaymentActions } from '@medusajs/framework/utils';
+
+import { PAYPAL_ALERT_EVENT } from './lib/alerts';
+import type { PayPalAlert } from './lib/alerts';
+import { formatAmount } from './lib/amount';
+import { CALL_LIMITS, MONEY_POST_LIMITS } from './lib/call-budgets';
+import { checkoutDetailsOf, orderLinesOf, shippingOf } from './lib/checkout-details';
+import { DeletedSessions } from './lib/deleted-sessions';
+import { errorMessageOf } from './lib/error-message';
+import { payableFeesOf, receivableFeesOf } from './lib/fees';
+import { validatePayPalOptions } from './lib/options';
+import {
+  authorizationOf,
+  assertOrderMatchesSession,
+  authorizeResultOf,
+  capturableAuthorizationOf,
+  expiredError,
+  firstCaptureOf,
+  heldPaymentOf,
+  holdsNoMoneyAnywhere,
+  isCaptured,
+  isExpired,
+  isPastHonorPeriod,
+  noCapturableAuthorizationError,
+  paymentStatusOf,
+} from './lib/orders';
+import { PayPalApiError, PayPalClient, pathId } from './lib/paypal-client';
+import { reauthorize } from './lib/reauthorize';
+import { confirmExternalRefund, createRefund } from './lib/refund-requests';
+import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './lib/refunds';
+import { resultAfterRefusal } from './lib/refusal';
+import { optionalString, requireIntent, requireString, sessionDataOf } from './lib/session-data';
+import type { Intent, PayPalEnvironment, PayPalOrder, PayPalOrderPayment } from './lib/types';
+import { voidAuthorization } from './lib/void-authorization';
+import {
+  deletedSessionAlertOf,
+  rejectedWebhookLogOf,
+  requiresManualAction,
+  webhookActionResultOf,
+  webhookAlertLogOf,
+  webhookAlertOf,
+} from './lib/webhook';
+import type { WebhookEvent } from './lib/webhook';
+import { checkWebhookSignature, isJson } from './lib/webhook-signature';
+
+type Options = {
+  client_id: string;
+  client_secret: string;
+  webhook_id: string;
+  environment?: PayPalEnvironment;
+  auto_capture?: boolean;
+};
+
+type InjectedDependencies = { logger: Logger; [Modules.EVENT_BUS]: IEventBusModuleService };
+
+class PayPalProviderService extends AbstractPaymentProvider<Options> {
+  static override identifier = 'paypal';
+
+  private readonly logger: Logger;
+  private readonly eventBus: IEventBusModuleService;
+  private readonly settings: Required<Options>;
+  private readonly client: PayPalClient;
+  private readonly moneyClient: PayPalClient;
+  private readonly webhookClient: PayPalClient;
+  private readonly deletedSessions = new DeletedSessions();
+
+  static override validateOptions(options: Record<string, unknown>): void {
+    validatePayPalOptions(options);
+  }
+
+  constructor(container: InjectedDependencies, options: Options) {
+    super(container, options);
+    this.logger = container.logger;
+    this.eventBus = container[Modules.EVENT_BUS];
+    this.settings = {
+      ...options,
+      environment: options.environment ?? 'sandbox',
+      auto_capture: options.auto_capture ?? true,
+    };
+    const { client_id, client_secret } = options;
+    this.client = new PayPalClient(client_id, client_secret, this.settings.environment, CALL_LIMITS);
+    this.moneyClient = new PayPalClient(client_id, client_secret, this.settings.environment, MONEY_POST_LIMITS);
+    this.webhookClient = new PayPalClient(client_id, client_secret, this.settings.environment);
+  }
+
+  async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
+    const sessionId = requireString(input.data, 'session_id');
+    const currencyCode = input.currency_code.toUpperCase();
+    const amount = formatAmount(input.amount, currencyCode);
+    const intent: Intent = this.settings.auto_capture ? 'CAPTURE' : 'AUTHORIZE';
+    const details = checkoutDetailsOf(input.data);
+    const shipping = details && shippingOf(details);
+    const lines = details && orderLinesOf(details, currencyCode, amount);
+    const order = await this.client.request<PayPalOrder>('create order', 'POST', '/v2/checkout/orders', {
+      body: {
+        intent,
+        payment_source: {
+          paypal: { experience_context: { shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING' } },
+        },
+        purchase_units: [
+          {
+            custom_id: sessionId,
+            amount: { currency_code: currencyCode, value: amount, ...(lines && { breakdown: lines.breakdown }) },
+            ...(lines && { items: lines.items }),
+            ...(shipping && { shipping }),
+          },
+        ],
+      },
+      requestId: `${sessionId}-create`,
+      representation: true,
+    });
+    return {
+      id: order.id,
+      data: {
+        session_id: sessionId,
+        paypal_order_id: order.id,
+        intent,
+        currency_code: currencyCode,
+        amount,
+        status: order.status,
+        authorization_id: null,
+        capture_id: null,
+      },
+    };
+  }
+
+  async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
+    const data = input.data ?? {};
+    const orderId = requireString(data, 'paypal_order_id');
+    const order = await this.getOrder(orderId);
+    const settled = authorizeResultOf(order, data);
+    if (!settled && optionalString(data, 'status') === 'DECLINED') {
+      return { status: 'error', data: sessionDataOf(data) };
+    }
+    if (!settled && order.status !== 'APPROVED') {
+      return { status: 'pending', data: sessionDataOf(data) };
+    }
+    assertOrderMatchesSession(order, data);
+    const sessionId = requireString(data, 'session_id');
+    if (settled) {
+      return settled;
+    }
+    const capturing = requireIntent(data) === 'CAPTURE';
+    try {
+      const result = await this.moneyClient.request<PayPalOrder>(
+        'authorize order',
+        'POST',
+        `/v2/checkout/orders/${pathId('order', orderId)}/${capturing ? 'capture' : 'authorize'}`,
+        { requestId: `${sessionId}-${capturing ? 'capture-order' : 'authorize'}`, representation: true },
+      );
+      const resultSettled = authorizeResultOf(result, data);
+      if (!resultSettled) {
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `PayPal order ${orderId} returned no payment`);
+      }
+      return resultSettled;
+    } catch (error) {
+      if (!(error instanceof PayPalApiError) || error.httpStatus !== 422) {
+        throw error;
+      }
+      return resultAfterRefusal(error, data, {
+        readOrder: () => this.getOrder(orderId),
+        emit: (alert) => this.emitAlert(alert),
+      });
+    }
+  }
+
+  async capturePayment(input: CapturePaymentInput): Promise<CapturePaymentOutput> {
+    const data = input.data ?? {};
+    const order = await this.getOrder(requireString(data, 'paypal_order_id'));
+    const existing = firstCaptureOf(order);
+    const { capture, authorizationId } = existing
+      ? { capture: existing, authorizationId: optionalString(data, 'authorization_id') ?? null }
+      : await this.captureAuthorization(data, order);
+    if (!isCaptured(capture)) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        capture.status === 'PENDING'
+          ? `PayPal capture ${capture.id} is still pending at PayPal; Medusa will record it when PayPal confirms it (PAYMENT.CAPTURE.COMPLETED webhook)`
+          : `PayPal capture ${capture.id} was declined (status ${capture.status})`,
+      );
+    }
+    return {
+      data: {
+        ...sessionDataOf(data, { authorization_id: authorizationId, capture_id: capture.id, status: capture.status }),
+        ...receivableFeesOf(capture),
+      },
+    };
+  }
+
+  private async captureAuthorization(
+    data: Record<string, unknown>,
+    order: PayPalOrder,
+  ): Promise<{ capture: PayPalOrderPayment; authorizationId: string }> {
+    const sessionId = requireString(data, 'session_id');
+    const found = capturableAuthorizationOf(order);
+    if (!found) {
+      throw noCapturableAuthorizationError(order);
+    }
+    if (isExpired(found)) {
+      throw expiredError(found.id);
+    }
+    const authorizationId = isPastHonorPeriod(found) ? await reauthorize(this.client, sessionId, found.id) : found.id;
+    try {
+      const capture = await this.moneyClient.request<PayPalOrderPayment>(
+        'capture',
+        'POST',
+        `/v2/payments/authorizations/${pathId('payment', authorizationId)}/capture`,
+        {
+          body: { final_capture: true },
+          requestId: `${sessionId}-capture-${authorizationId}`,
+          representation: true,
+        },
+      );
+      return { capture, authorizationId };
+    } catch (error) {
+      if (error instanceof PayPalApiError && error.hasIssue('AUTHORIZATION_EXPIRED')) {
+        throw expiredError(authorizationId);
+      }
+      throw error;
+    }
+  }
+
+  async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentOutput> {
+    const data = input.data ?? {};
+    const currencyCode = requireString(data, 'currency_code');
+    const captureId = requireString(data, 'capture_id');
+    const value = formatAmount(input.amount, currencyCode);
+    const idempotencyKey = input.context?.idempotency_key;
+    if (!idempotencyKey) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, 'PayPal refund needs an idempotency key');
+    }
+    const recordedId = recordedRefundIdOf(idempotencyKey);
+    const refund = recordedId
+      ? await confirmExternalRefund(this.client, recordedId, data, { captureId, value, currencyCode })
+      : await createRefund(this.client, data, { captureId, value, currencyCode, idempotencyKey });
+    return {
+      data: {
+        ...sessionDataOf(data),
+        paypal_refund_ids: [...new Set([...refundIdsOf(data), refund.id])],
+        ...(recordedId !== undefined && {
+          paypal_refund_booked_values: { ...bookedRefundValuesOf(data), [refund.id]: value },
+        }),
+        ...payableFeesOf(data, refund),
+      },
+    };
+  }
+
+  async cancelPayment(input: CancelPaymentInput): Promise<CancelPaymentOutput> {
+    const data = input.data ?? {};
+    const sessionId = requireString(data, 'session_id');
+    const orderId = requireString(data, 'paypal_order_id');
+    // @medusajs/payment 2.23.2: ohne idempotency_key nur, wenn authorizePaymentSession die Zahlung nicht anlegen kann
+    if (input.context?.idempotency_key === undefined) {
+      return { data: sessionDataOf(data) };
+    }
+    const paymentId = input.context.idempotency_key;
+    const order = await this.getOrder(orderId).catch(async (error: unknown) => {
+      const ids = {
+        session_id: sessionId,
+        paypal_order_id: orderId,
+        authorization_id: optionalString(data, 'authorization_id'),
+      };
+      await this.alertVoidFailed(ids, paymentId, error);
+      throw error;
+    });
+    const capture = firstCaptureOf(order);
+    if (capture) {
+      this.logger.error(
+        `[paypal] Cancel refused for session ${sessionId}: PayPal order ${orderId} has capture ${capture.id} with status ${capture.status}; check whether Medusa refunded it, and if the capture is PENDING or no refund follows, reconcile manually in PayPal`,
+      );
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `PayPal order ${orderId} has capture ${capture.id} (${capture.status}), cancel refused; refund it instead`,
+      );
+    }
+    const authorization = authorizationOf(order);
+    const authorizationId =
+      capturableAuthorizationOf(order)?.id ?? optionalString(data, 'authorization_id') ?? authorization?.id;
+    if (!authorizationId) {
+      return { data: sessionDataOf(data) };
+    }
+    if (holdsNoMoneyAnywhere(order)) {
+      return { data: sessionDataOf(data, { status: 'VOIDED', authorization_id: authorizationId }) };
+    }
+    try {
+      await voidAuthorization(this.client, sessionId, authorizationId);
+    } catch (error) {
+      const ids = { session_id: sessionId, paypal_order_id: orderId, authorization_id: authorizationId };
+      await this.alertVoidFailed(ids, paymentId, error, order.purchase_units?.[0]?.amount);
+      throw error;
+    }
+    return { data: sessionDataOf(data, { status: 'VOIDED', authorization_id: authorizationId }) };
+  }
+
+  private async alertVoidFailed(
+    ids: { session_id: string; paypal_order_id: string; authorization_id: string | undefined },
+    paymentId: string,
+    error: unknown,
+    amount?: PayPalAlert['amount'],
+  ): Promise<void> {
+    // Medusas cancelPaymentStep verschluckt den Fehler (core-flows payment/steps/cancel-payment.js), Befund F-043
+    this.logger.error(`[paypal] ALERT void-failed ${JSON.stringify({ ...ids, error: errorMessageOf(error) })}`);
+    await this.emitAlert({
+      kind: 'void-failed',
+      reference: ids.session_id,
+      ids: { ...ids, payment_id: paymentId },
+      amount,
+    });
+  }
+
+  async updatePayment(input: UpdatePaymentInput): Promise<UpdatePaymentOutput> {
+    const data = input.data ?? {};
+    const orderId = requireString(data, 'paypal_order_id');
+    const currencyCode = requireString(data, 'currency_code');
+    if (input.currency_code.toUpperCase() !== currencyCode) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, 'PayPal order currency cannot be changed');
+    }
+    const value = formatAmount(input.amount, currencyCode);
+    if (value === optionalString(data, 'amount')) {
+      return { data: sessionDataOf(data) };
+    }
+    await this.client.request('update order', 'PATCH', `/v2/checkout/orders/${pathId('order', orderId)}`, {
+      body: [
+        {
+          op: 'replace',
+          path: "/purchase_units/@reference_id=='default'/amount",
+          value: { currency_code: currencyCode, value },
+        },
+      ],
+    });
+    return { data: sessionDataOf(data, { amount: value }) };
+  }
+
+  async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
+    const orderId = optionalString(input.data, 'paypal_order_id');
+    if (orderId) {
+      await this.releaseAuthorization(input.data ?? {}, orderId);
+    }
+    const sessionId = optionalString(input.data, 'session_id');
+    if (sessionId) {
+      this.deletedSessions.remember(sessionId, orderId, optionalString(input.data, 'status') === 'DECLINED');
+    }
+    return { data: input.data };
+  }
+
+  private alertDelete(fields: Record<string, unknown>): void {
+    this.logger.error(`[paypal] ALERT delete ${JSON.stringify(fields)}`);
+  }
+
+  private async releaseAuthorization(data: Record<string, unknown>, orderId: string): Promise<void> {
+    const session_id = optionalString(data, 'session_id');
+    const failed = (error: unknown) => {
+      this.alertDelete({
+        session_id,
+        paypal_order_id: orderId,
+        error: errorMessageOf(error),
+      });
+    };
+    const order = await this.getOrder(orderId).catch((error: unknown) => failed(error));
+    if (!order) {
+      return;
+    }
+    const capture = firstCaptureOf(order);
+    const held = heldPaymentOf(order);
+    if (held) {
+      this.alertDelete({
+        session_id,
+        paypal_order_id: orderId,
+        authorization_id: capture ? authorizationOf(order)?.id : held.id,
+        capture_id: capture?.id,
+      });
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${held.id} (${held.status}); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it`,
+      );
+    }
+    if (capture) {
+      return;
+    }
+    const active = capturableAuthorizationOf(order);
+    if (active) {
+      try {
+        await voidAuthorization(this.client, requireString(data, 'session_id'), active.id);
+        this.logger.info(`[paypal] Voided authorization ${active.id} of deleted session ${session_id}`);
+      } catch (error) {
+        failed(error);
+      }
+    }
+  }
+
+  async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
+    return { data: await this.getOrder(requireString(input.data, 'paypal_order_id')) };
+  }
+
+  async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
+    try {
+      return { status: paymentStatusOf(await this.getOrder(requireString(input.data, 'paypal_order_id'))) };
+    } catch {
+      return { status: 'pending' };
+    }
+  }
+
+  async getWebhookActionAndData(payload: ProviderWebhookPayload['payload']): Promise<WebhookActionResult> {
+    try {
+      const rawBody = Buffer.isBuffer(payload.rawData) ? payload.rawData.toString('utf8') : payload.rawData;
+      if (!isJson(rawBody)) {
+        return { action: PaymentActions.FAILED };
+      }
+      const signature = await checkWebhookSignature(
+        this.webhookClient,
+        this.settings.webhook_id,
+        rawBody,
+        payload.headers,
+      );
+      if (signature !== 'authentic') {
+        if (signature === 'rejected') {
+          this.logger.error(rejectedWebhookLogOf(payload.data));
+        }
+        return { action: PaymentActions.FAILED };
+      }
+      const event = payload.data as WebhookEvent;
+      if (requiresManualAction(event)) {
+        this.logger.error(webhookAlertLogOf(event));
+        await this.emitAlert(webhookAlertOf(event));
+        return { action: PaymentActions.NOT_SUPPORTED };
+      }
+      const result = webhookActionResultOf(event);
+      const sessionId = result.data?.session_id;
+      if (sessionId && this.deletedSessions.has(sessionId)) {
+        return await this.settleDeletedSession(event, sessionId);
+      }
+      return result;
+    } catch (error) {
+      this.logger.warn(`[paypal] Webhook processing failed: ${errorMessageOf(error)}`);
+      return { action: PaymentActions.FAILED };
+    }
+  }
+
+  private async holdsMoneyAt(orderId: string): Promise<boolean> {
+    try {
+      const order = await this.getOrder(orderId, this.webhookClient);
+      const openAuthorization = !firstCaptureOf(order) && capturableAuthorizationOf(order) !== undefined;
+      return heldPaymentOf(order) !== undefined || openAuthorization;
+    } catch {
+      return true;
+    }
+  }
+
+  private async settleDeletedSession(event: WebhookEvent, sessionId: string): Promise<WebhookActionResult> {
+    const { orderId, declined } = this.deletedSessions.entryOf(sessionId) ?? { orderId: undefined, declined: false };
+    const paypalHoldsMoney = orderId !== undefined && (await this.holdsMoneyAt(orderId));
+    if (declined && !paypalHoldsMoney) {
+      this.logger.info(
+        `[paypal] Webhook ${event.event_type} ignored: payment session ${sessionId} was declined and deleted`,
+      );
+      return { action: PaymentActions.NOT_SUPPORTED };
+    }
+    const alert = deletedSessionAlertOf(event, sessionId, orderId, paypalHoldsMoney);
+    if (paypalHoldsMoney) {
+      this.logger.error(`[paypal] ALERT deleted-session ${JSON.stringify(alert)}`);
+    } else {
+      this.logger.info(`[paypal] Webhook ${event.event_type} ignored: payment session ${sessionId} was deleted`);
+    }
+    if (alert) {
+      await this.emitAlert(alert);
+    }
+    return { action: PaymentActions.NOT_SUPPORTED };
+  }
+
+  private async emitAlert(alert: PayPalAlert): Promise<void> {
+    try {
+      await this.eventBus.emit({ name: PAYPAL_ALERT_EVENT, data: alert });
+    } catch (error) {
+      this.logger.warn(`[paypal] Alert event failed: ${errorMessageOf(error)}`);
+    }
+  }
+
+  private async getOrder(orderId: string, client = this.client): Promise<PayPalOrder> {
+    return client.request<PayPalOrder>('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`);
+  }
+}
+
+export default PayPalProviderService;

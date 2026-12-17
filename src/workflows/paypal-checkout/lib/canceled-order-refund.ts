@@ -1,0 +1,64 @@
+import type { RefundDTO, RemoteQueryFunction } from '@medusajs/framework/types';
+import { MathBN, OrderStatus } from '@medusajs/framework/utils';
+import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
+import {
+  addOrderTransactionStep,
+  refundPaymentStep,
+  useQueryGraphStep,
+  useRemoteQueryStep,
+} from '@medusajs/medusa/core-flows';
+import type { RefundPaymentWorkflowInput } from '@medusajs/medusa/core-flows';
+
+export async function isOrderOfPaymentCanceled(query: Pick<RemoteQueryFunction, 'graph'>, paymentId: string) {
+  const { data } = await query.graph({
+    entity: 'payment',
+    fields: ['payment_collection.order.status'],
+    filters: { id: paymentId },
+  });
+  return data[0]?.payment_collection.order?.status === OrderStatus.CANCELED;
+}
+
+// refundPaymentWorkflow bucht zusätzlich eine Credit Line, die Medusa an stornierten Bestellungen verweigert (create-order-refund-credit-lines.js)
+export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
+  'refund-payment-of-canceled-order',
+  function (input: RefundPaymentWorkflowInput) {
+    const { data: before } = useQueryGraphStep({
+      entity: 'payment',
+      fields: ['refunds.id', 'payment_collection.order.id'],
+      filters: { id: input.payment_id },
+      options: { isList: false, throwIfKeyNotFound: true },
+    });
+    when('refund-reason-exists', { input }, (data) => data.input.refund_reason_id !== undefined).then(() =>
+      useRemoteQueryStep({
+        entry_point: 'refund_reason',
+        fields: ['id'],
+        variables: { id: input.refund_reason_id },
+        list: false,
+        throw_if_key_not_found: true,
+      }),
+    );
+    const payment = refundPaymentStep(input);
+    const transactions = transform({ input, before, payment }, (data) => {
+      const orderId = data.before.payment_collection.order?.id;
+      if (orderId === undefined) {
+        return [];
+      }
+      const earlierRefundIds = new Set(data.before.refunds.map((refund: Pick<RefundDTO, 'id'> | null) => refund?.id));
+      return (data.payment.refunds ?? [])
+        .filter(
+          (refund) =>
+            (data.input.idempotency_key !== undefined && refund.idempotency_key === data.input.idempotency_key) ||
+            !earlierRefundIds.has(refund.id),
+        )
+        .map((refund) => ({
+          order_id: orderId,
+          amount: MathBN.mult(refund.raw_amount ?? refund.amount, -1),
+          currency_code: data.payment.currency_code,
+          reference: 'refund',
+          reference_id: refund.id,
+        }));
+    });
+    addOrderTransactionStep(transactions);
+    return new WorkflowResponse(payment);
+  },
+);

@@ -1,0 +1,225 @@
+# Alerts
+
+For shop staff who receive PayPal alerts, and for developers who watch the logs.
+
+Each alert you get in the feed (the notifications behind the bell in the admin) or by mail contains the steps itself,
+after "What to do:". You do not need to open any file. Events with the default text only say to check the details in the
+PayPal dashboard. To read the wording in advance, see `src/workflows/paypal-notifications/lib/messages/en.ts` and
+`de.ts` of the package; this page does not repeat it.
+
+## How alerts arrive
+
+Every alert appears in the admin feed. Kinds with the channel "feed + mail" also go to `SHOP_ALERT_EMAIL`, if it is set.
+The language follows `SHOP_NOTIFICATION_LOCALE` ([Languages](setup.md#languages)).
+
+- **Each case reports once:** one feed entry and one mail per kind and reference, even if the case stays open for weeks.
+  `refund-missing-at-paypal`, `canceled-order-not-refunded`, `refund-not-recorded` and `capture-after-cancel` show the
+  open amount; a new open amount brings a new alert.
+- **Check the feed daily.** It does not remind you. `refund-not-recorded` needs action but comes only in the feed.
+- **Track open cases yourself,** for example as tickets. The plugin keeps no "done" state. The open reconciliation cases
+  are the lines `[paypal] ALERT reconciliation`, `[paypal] ALERT transaction-search` and
+  `[paypal] Payment <id> is still not captured` of the last run.
+- **A failed mail comes back only with the same alert.** Medusa sends a notification again only if the earlier one with
+  the same key failed. Reconciliation alerts come again at the next run while the case is open. Webhook alerts come
+  again only if you [resend the webhook](troubleshooting.md#resend-a-webhook). The feed entry does not depend on the
+  mail.
+
+## Reconciliation
+
+The job `reconcile-paypal-payments` compares Medusa with PayPal at every full hour. It runs only if `PAYPAL_CLIENT_ID`
+and `PAYPAL_CLIENT_SECRET` are set. You cannot start it by hand. It writes no "run finished" line, so a quiet log does
+not prove that it runs.
+
+Each run checks every PayPal payment session in these windows, counted from the session's creation:
+
+| Payment session                             | Checked for |
+| ------------------------------------------- | ----------- |
+| Without Medusa payment and without order    | 7 days      |
+| With payment or order                       | 30 days     |
+| With captured payment                       | 180 days    |
+| With a payment canceled at most 30 days ago | 180 days    |
+
+- Findings without an order, `payment-not-recorded` and `capture-without-order-transaction` wait more than 1 hour, so
+  that webhooks can arrive first.
+- `authorization-uncaptured` comes more than 2 days after the authorization.
+- `authorization-expiring` comes in the last 24 hours before PayPal's `expiration_time`, or before day 29 after the
+  authorization if PayPal sends none.
+- An error in one session does not stop the others. Missed runs are not repeated.
+
+What reconciliation does by itself:
+
+- Voids an authorization without an order after more than 1 hour, and reports `authorization-without-order`.
+- Voids the open authorization of an order canceled more than 1 hour ago, if PayPal shows exactly one authorization,
+  `CREATED`, and no capture. Otherwise it reports `canceled-order-authorization-open`.
+- Records refunds made directly in PayPal ([conditions](admin.md#refund)).
+
+With `PAYPAL_RECONCILIATION_AUTO_VOID=false`, reconciliation and Transaction Search void nothing. They report
+`authorization-void-disabled` or `canceled-order-authorization-open` instead. Refunds are still recorded. Voids outside
+reconciliation still happen, for example when staff cancel an order.
+
+### Transaction Search
+
+Transaction Search is optional and recommended for production ([setup](setup.md#transaction-search)). Reconciliation
+cannot see payment sessions that Medusa has deleted; Transaction Search can. It reads the transactions of the last 30
+days that carry a session ID in `custom_field`.
+
+- An authorization older than 1 hour, still `CREATED`, whose session the database does not know: voided, alert
+  `authorization-without-session`.
+- A capture without a known session, or for a session without an order older than 7 days: `capture-without-order`, or
+  `payment-pending-without-order` while PayPal reviews it. The log line repeats on every run while the transaction is in
+  the 30-day window, even after a refund.
+
+**It requires exactly one Medusa instance per PayPal account.** It voids every authorization with a session ID that this
+database does not know, including those of a second shop or a staging instance on the same account.
+
+Observed in the sandbox: PayPal delivers transactions up to 3 hours late.
+
+## Alert kinds
+
+The grouping follows what each alert says; the plugin sets no deadlines. A `…-payment-link` variant belongs to a payment
+link. For those, **never cancel the order**: canceling also refunds the paid main payment.
+
+Webhook events without a text of their own get a default text, in the feed only: `PAYMENT.REFUND.PENDING`,
+`RISK.DISPUTE.CREATED` and every `CUSTOMER.DISPUTE.*` other than `CREATED`.
+
+### Act now
+
+A buyer was charged and Medusa does not show it correctly, or money flows back.
+
+| Kind                                  | Source                             | Channel     | Meaning                                  |
+| ------------------------------------- | ---------------------------------- | ----------- | ---------------------------------------- |
+| `capture-without-order`               | reconciliation, Transaction Search | feed + mail | Money captured, no order                 |
+| `capture-after-cancel`                | reconciliation                     | feed + mail | Money captured for a canceled payment    |
+| `canceled-order-not-refunded`         | reconciliation                     | feed + mail | Order canceled, capture not refunded     |
+| `refund-missing-at-paypal`            | reconciliation                     | feed + mail | Refund in Medusa, missing at PayPal      |
+| `authorization-expiring`              | reconciliation                     | feed + mail | Authorization expires within 24 hours    |
+| `authorization-expiring-payment-link` | reconciliation                     | feed + mail | The same, for a payment link             |
+| `receiving-limit-exceeded`            | provider                           | feed + mail | PayPal account at its receiving limit    |
+| `money-for-deleted-session`           | webhook                            | feed + mail | PayPal holds money for a deleted session |
+| `PAYMENT.CAPTURE.REVERSED`            | webhook                            | feed + mail | Chargeback                               |
+| `PAYMENT.REFUND.FAILED`               | webhook                            | feed + mail | Refund failed at PayPal                  |
+| `CUSTOMER.DISPUTE.CREATED`            | webhook                            | feed + mail | Buyer opened a dispute                   |
+
+Further help:
+
+- `capture-without-order`, `money-for-deleted-session`:
+  [Money taken, but no order](troubleshooting.md#money-taken-but-no-order),
+  [Resend a webhook](troubleshooting.md#resend-a-webhook).
+- `capture-after-cancel`, `canceled-order-not-refunded`: [Beyond the alert text](#beyond-the-alert-text).
+- `PAYMENT.CAPTURE.REVERSED`, `CUSTOMER.DISPUTE.CREATED`: [Disputes and reversals](admin.md#disputes-and-reversals).
+
+### Before shipping
+
+Do not ship, or the order is not recorded as paid.
+
+| Kind                                        | Source         | Channel     | Meaning                                  |
+| ------------------------------------------- | -------------- | ----------- | ---------------------------------------- |
+| `payment-not-recorded`                      | reconciliation | feed + mail | Order exists, Medusa has no payment      |
+| `capture-without-order-transaction`         | reconciliation | feed + mail | Capture on the payment, not on the order |
+| `capture-missing-at-paypal`                 | reconciliation | feed + mail | Capture in Medusa, missing at PayPal     |
+| `authorization-lost-at-paypal`              | reconciliation | feed + mail | Authorization voided or denied at PayPal |
+| `authorization-lost-at-paypal-payment-link` | reconciliation | feed + mail | The same, for a payment link             |
+| `PAYMENT.CAPTURE.DECLINED`                  | webhook        | feed + mail | Capture declined                         |
+| `PAYMENT.CAPTURE.DENIED`                    | webhook        | feed + mail | Capture denied                           |
+
+### Before the authorization expires
+
+| Kind                                    | Source         | Channel     | Meaning                      |
+| --------------------------------------- | -------------- | ----------- | ---------------------------- |
+| `authorization-uncaptured`              | reconciliation | feed + mail | Not captured for over 2 days |
+| `authorization-uncaptured-payment-link` | reconciliation | feed + mail | The same, for a payment link |
+
+### Soon
+
+Needs clarification; no money is moving.
+
+| Kind                                | Source                             | Channel     | Meaning                                 |
+| ----------------------------------- | ---------------------------------- | ----------- | --------------------------------------- |
+| `payment-pending-without-order`     | reconciliation, Transaction Search | feed + mail | PayPal reviews the payment, no order    |
+| `capture-not-recorded`              | reconciliation                     | feed + mail | Captured at PayPal, not in Medusa       |
+| `canceled-order-authorization-open` | reconciliation                     | feed + mail | Order canceled, authorization open      |
+| `refund-not-recorded`               | reconciliation                     | feed        | PayPal refund not recorded in Medusa    |
+| `authorization-void-disabled`       | reconciliation, Transaction Search | feed + mail | Orphaned authorization kept, not voided |
+| `authorization-without-order`       | reconciliation                     | feed + mail | No order; authorization voided          |
+| `void-failed`                       | provider                           | feed + mail | PayPal did not confirm a void           |
+| `PAYMENT.CAPTURE.PENDING`           | webhook                            | feed        | PayPal reviews a capture                |
+
+### No action
+
+| Kind                            | Source             | Channel     | Meaning                                   |
+| ------------------------------- | ------------------ | ----------- | ----------------------------------------- |
+| `authorization-without-session` | Transaction Search | feed + mail | Authorization without session, voided     |
+| `payment-link-declined`         | payment link       | feed + mail | Payment-link payment declined             |
+| `approval-for-deleted-session`  | webhook            | feed        | Approval for a deleted session, no charge |
+
+## Beyond the alert text
+
+**`capture-after-cancel`.** The admin cannot refund a canceled payment; refund in PayPal. Afterwards reconciliation
+reports `refund-not-recorded` once, and logs `[paypal] ALERT reconciliation refund-not-recorded` every hour until 30
+days after the cancel. This is expected; ignore it.
+
+**`canceled-order-not-refunded`.** You can also refund in the admin, on the payment. The refund route works on canceled
+orders.
+
+**Expired authorizations** are not reported as `authorization-lost-at-paypal`. That kind needs PayPal to show the
+authorization as voided or denied, or the PayPal order as voided. After the expiry, the log lines of
+`authorization-uncaptured` and `authorization-expiring` repeat every hour until the session is 30 days old, without a
+new feed entry. Capture then fails ([Capture](admin.md#capture)).
+
+**`PAYMENT.CAPTURE.DECLINED`, `PAYMENT.CAPTURE.DENIED`.** An order exists if the capture ran after the purchase: in
+manual-capture mode, or after a `PENDING` capture.
+
+**Disputes and reversals:** [Disputes and reversals](admin.md#disputes-and-reversals).
+
+**`void-failed` without an order.** After aborted cart completion, reconciliation voids the authorization after more
+than 1 hour and reports `authorization-without-order`. If that void fails too, no new feed entry or mail comes, only
+`[paypal] reconciliation failed for session …` on every run. Then void it in PayPal.
+
+**`refund-not-recorded`:** details in
+[Record a refund by hand](troubleshooting.md#record-a-refund-by-hand-for-developers).
+
+## Log lines
+
+**Alert on level `error`.** Lines on level `warn` are hints. `authorization-without-order`,
+`authorization-without-session` and `payment-link-declined` write no `error` line.
+
+Alerts that also appear in the log:
+
+- `[paypal] ALERT reconciliation <kind> {…}` (error): on every run while open.
+- `[paypal] ALERT transaction-search <kind> {…}` (error): on every run.
+- `[paypal] ALERT webhook {…}` (error): on every delivery.
+- `[paypal] ALERT void-failed {…}` and `[paypal] ALERT deleted-session {…}` (error).
+- `[paypal] Payment <id> is still not captured; …` (warn): `authorization-uncaptured`, on every run.
+- `[paypal] Payment <id> is still not captured and its authorization expires within a day; …` (warn):
+  `authorization-expiring`, on every run.
+
+Only in the log, with no feed entry:
+
+- `[paypal] ALERT delete {…}` (error): Medusa wanted to delete a payment session while PayPal holds money, and the
+  plugin refused; or reading the order or the void failed during deletion. Check the payment in PayPal.
+- `[paypal] Cancel refused for session …` (error): PayPal has a capture. Check whether Medusa refunded.
+- `[paypal] reconciliation failed for session …` (error): on every run. With `404` (warn), PayPal does not know the
+  order, for example a sandbox session after switching to live. Harmless.
+- `[paypal] reconciliation could not void the authorization …` (error): `canceled-order-authorization-open` follows.
+- `[paypal] reconciliation could not record PayPal refund …` (warn): `refund-not-recorded` follows.
+- `[paypal] transaction-search failed …` (error).
+- `[paypal] Transaction Search not permitted …` (warn): permission missing, on every run.
+- `[paypal] Webhook rejected: PayPal did not confirm the signature; …` (error):
+  [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
+- `[paypal] Webhook processing failed: …` (warn): webhook not processed.
+- `[paypal] Alert event failed: …` (warn) and `[paypal] could not emit alert …` (error): no feed entry, no mail.
+- `[shop] SHOP_ALERT_EMAIL is not set, …` (warn): a mail alert went only to the feed.
+- `[shop] SHOP_NOTIFICATION_LOCALE "<tag>" is not supported (de, en), …` (warn): [Languages](setup.md#languages).
+- `An error occurred while processing paypal.alert:` (warn with Redis, error without): Medusa failed to write the feed
+  entry or send the mail; the next line names the reason. With Redis,
+  `One or more subscribers of paypal.alert failed. Retrying is not configured. …` follows. The same with
+  `payment_link.created` concerns the payment link mail.
+
+## When nothing is reported
+
+- A webhook without signature headers is dropped silently. A webhook with headers but without PayPal's confirmation logs
+  `Webhook rejected`. PayPal still counts the delivery as successful, because Medusa answers 200 before the check.
+- A lost alert webhook, after a restart without Redis or for an event you did not subscribe to: no reconciliation
+  catches up disputes and reversals.
+- Refunds of payment sessions older than 180 days are neither recorded nor reported ([Refund](admin.md#refund)).
+- An ordinary decline at checkout, a refused refund or a failed capture in the admin shows only an error message.

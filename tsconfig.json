@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // Medusa kompiliert und lädt das Plugin als CommonJS; ESM-Syntax mit verbatimModuleSyntax ginge dort nicht
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "verbatimModuleSyntax": false,
+    "esModuleInterop": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    // plugin:build bettet sonst den Quelltext als Inline-Sourcemap ein; die .map-Dateien bleiben über "files" draußen
+    "sourceMap": true,
+    "declaration": true,
+    "outDir": "./.medusa/server",
+    "rootDir": "./",
+    "jsx": "react-jsx"
+  },
+  "ts-node": {
+    "swc": true
+  },
+  "include": ["**/*"],
+  "exclude": ["node_modules", ".medusa", "dist", ".stryker-tmp", "src/admin", "storefront", "examples"]
+}

@@ -1,0 +1,19 @@
+packages:
+  - examples/*
+
+packageExtensions:
+  # importiert typescript-estree, ohne es zu deklarieren: https://github.com/medusajs/medusa/issues/17473
+  '@medusajs/eslint-plugin':
+    dependencies:
+      '@typescript-eslint/typescript-estree': ^8.74.0
+
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  msgpackr-extract: true
+  '@medusajs/telemetry': false
+  protobufjs: false
+
+# Medusa braucht diese Pakete im obersten node_modules: https://docs.medusajs.com/learn/configurations/pnpm#monorepo
+publicHoistPattern:
+  - '*@medusajs/*'

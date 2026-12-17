@@ -1,0 +1,119 @@
+{
+  "name": "@bhofstaetter/medusa-paypal",
+  "version": "0.1.0",
+  "description": "PayPal payment plugin for Medusa 2: payment provider, admin widgets, storefront component",
+  "keywords": [
+    "medusa",
+    "medusa-plugin",
+    "medusa-plugin-payment",
+    "medusa-v2",
+    "paypal"
+  ],
+  "homepage": "https://github.com/bhofstaetter/medusa-paypal#readme",
+  "bugs": {
+    "url": "https://github.com/bhofstaetter/medusa-paypal/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bhofstaetter/medusa-paypal.git"
+  },
+  "files": [
+    ".medusa/server/src",
+    "!.medusa/server/src/**/__tests__",
+    "!.medusa/server/src/**/_testing.*",
+    "!.medusa/server/src/**/*.map",
+    "dist/storefront",
+    "docs",
+    "examples",
+    "!examples/*/node_modules",
+    "!examples/*/package.json",
+    "!examples/**/tsconfig.json",
+    "!examples/storefront/route-types.ts"
+  ],
+  "type": "commonjs",
+  "exports": {
+    "./package.json": "./package.json",
+    "./providers/*": "./.medusa/server/src/providers/*/index.js",
+    "./paypal-checkout": {
+      "types": "./.medusa/server/src/workflows/paypal-checkout/index.d.ts",
+      "default": "./.medusa/server/src/workflows/paypal-checkout/index.js"
+    },
+    "./env-flag": {
+      "types": "./.medusa/server/src/workflows/paypal-reconciliation/env-flag.d.ts",
+      "default": "./.medusa/server/src/workflows/paypal-reconciliation/env-flag.js"
+    },
+    "./admin": {
+      "import": "./.medusa/server/src/admin/index.mjs",
+      "require": "./.medusa/server/src/admin/index.js",
+      "default": "./.medusa/server/src/admin/index.js"
+    },
+    "./storefront": {
+      "types": "./dist/storefront/PayPalPayment.d.ts",
+      "default": "./dist/storefront/PayPalPayment.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "medusa plugin:build && pnpm run build:storefront",
+    "build:storefront": "tsc -p storefront/tsconfig.build.json && node -e \"fs.writeFileSync('dist/storefront/package.json', JSON.stringify({ type: 'module' }))\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/admin/tsconfig.json && tsc --noEmit -p storefront/tsconfig.json && pnpm -r --filter \"./examples/*\" typecheck",
+    "test": "vitest run && vitest run --root storefront",
+    "test:mutation": "stryker run",
+    "prepack": "pnpm run build",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "check": "pnpm run format:check && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test"
+  },
+  "devDependencies": {
+    "@medusajs/admin-sdk": "2.23.2",
+    "@medusajs/cli": "2.23.2",
+    "@medusajs/eslint-plugin": "2.23.2",
+    "@medusajs/framework": "2.23.2",
+    "@medusajs/medusa": "2.23.2",
+    "@medusajs/types": "2.23.2",
+    "@medusajs/ui": "4.3.2",
+    "@paypal/react-paypal-js": "^10.6.1",
+    "@stryker-mutator/core": "^9.6.1",
+    "@swc/core": "^1.16.22",
+    "@tanstack/react-query": "5.107.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "ajv": "8.13.0",
+    "ajv-formats": "^2.1.1",
+    "i18next": "^27.1.1",
+    "jsdom": "^31.0.1",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "18.0.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@medusajs/admin-sdk": "^2.23.0",
+    "@medusajs/framework": "^2.23.0",
+    "@medusajs/medusa": "^2.23.0",
+    "@medusajs/types": "^2.23.0",
+    "@medusajs/ui": "^4.3.2",
+    "@paypal/react-paypal-js": "^10.6.1",
+    "@tanstack/react-query": "^5.107.1",
+    "react": "^19.3.1",
+    "react-i18next": "^18.0.1",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

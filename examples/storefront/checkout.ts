@@ -1,0 +1,115 @@
+import { notFound } from '@tanstack/react-router';
+import { createServerFn } from '@tanstack/react-start';
+import { getCookie } from '@tanstack/react-start/server';
+import { z } from 'zod';
+
+import { medusa } from './medusa';
+
+const PAYPAL_PAYMENT_PROVIDER = 'pp_paypal_paypal';
+const PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
+const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];
+
+const paypalSessionDataSchema = z.object({
+  paypal_order_id: z.string().min(1),
+  intent: z.enum(['AUTHORIZE', 'CAPTURE']),
+});
+
+const statusOf = (error: unknown) => (error instanceof Error && 'status' in error ? error.status : undefined);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : '');
+
+async function retrieveCart() {
+  const cartId = getCookie('cart_id');
+  if (!cartId) return null;
+  const { cart } = await medusa()
+    .store.cart.retrieve(cartId)
+    .catch((error: unknown) => {
+      if (statusOf(error) === 404) return { cart: null };
+      throw error;
+    });
+  return cart;
+}
+
+// Medusas Abschluss eines schon abgeschlossenen Warenkorbs legt nichts an und liefert dessen Bestellung
+async function orderOfCompletedCart(cartId: string) {
+  const completed = await medusa()
+    .store.cart.complete(cartId)
+    .catch((error: unknown) => {
+      if (statusOf(error) === 400) return null;
+      throw error;
+    });
+  return completed?.type === 'order' ? { orderId: completed.order.id } : 'cartExpired';
+}
+
+export const getPayPalCheckout = createServerFn({ method: 'GET' }).handler(async () => {
+  const cart = await retrieveCart();
+  if (!cart) throw notFound();
+  const placed = cart.completed_at ? await orderOfCompletedCart(cart.id) : null;
+  if (placed === 'cartExpired') throw notFound();
+  return {
+    currencyCode: cart.currency_code,
+    paypalClientId: process.env.PAYPAL_CLIENT_ID ?? '',
+    placedOrderId: placed?.orderId ?? null,
+  };
+});
+
+export const startPayPalPayment = createServerFn({ method: 'POST' }).handler(async () => {
+  const cart = await retrieveCart();
+  if (!cart) return 'cartExpired';
+  if (cart.completed_at) return orderOfCompletedCart(cart.id);
+  try {
+    const { payment_collection } = await medusa().store.payment.initiatePaymentSession(cart, {
+      provider_id: PAYPAL_PAYMENT_PROVIDER,
+    });
+    const session = payment_collection.payment_sessions?.find(
+      (candidate) => candidate.provider_id === PAYPAL_PAYMENT_PROVIDER,
+    );
+    const data = paypalSessionDataSchema.parse(session?.data);
+    return { paypalOrderId: data.paypal_order_id, intent: data.intent };
+  } catch (error) {
+    if (messageOf(error).includes('PayPal already holds a payment for this cart')) return 'paymentHeld';
+    throw error;
+  }
+});
+
+async function rejectionOf(cartId: string, approvedPayPalOrderId: string) {
+  const { cart } = await medusa().store.cart.retrieve(cartId, {
+    fields:
+      'payment_collection.payment_sessions.provider_id,payment_collection.payment_sessions.status,payment_collection.payment_sessions.data',
+  });
+  const session = cart.payment_collection?.payment_sessions?.find(
+    (candidate) => candidate.provider_id === PAYPAL_PAYMENT_PROVIDER,
+  );
+  if (session && session.data['paypal_order_id'] !== approvedPayPalOrderId) return 'sessionReplaced';
+  const paidInMedusa = session?.status === 'authorized' || session?.status === 'captured';
+  const paypalHoldsMoney =
+    session?.status === 'pending' && !PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data['status']));
+  return paidInMedusa || paypalHoldsMoney ? 'paymentPending' : 'paymentFailed';
+}
+
+async function unlessMoneyHeld<T extends string>(cartId: string, approvedPayPalOrderId: string, outcome: T) {
+  const rejection = await rejectionOf(cartId, approvedPayPalOrderId);
+  return rejection === 'paymentFailed' ? outcome : rejection;
+}
+
+export const completePayPalCheckout = createServerFn({ method: 'POST' })
+  .validator(z.object({ paypalOrderId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const cart = await retrieveCart();
+    if (!cart) return 'cartExpired';
+    if (cart.completed_at) return orderOfCompletedCart(cart.id);
+    try {
+      const completed = await medusa().store.cart.complete(cart.id);
+      return completed.type === 'order' ? { orderId: completed.order.id } : rejectionOf(cart.id, data.paypalOrderId);
+    } catch (error) {
+      const status = statusOf(error);
+      const message = messageOf(error);
+      if (status === 400 && message.startsWith('Not enough stock available')) {
+        return unlessMoneyHeld(cart.id, data.paypalOrderId, 'soldOut');
+      }
+      if (status === 400 && CART_CHANGED_TEXTS.some((text) => message.includes(text))) {
+        return unlessMoneyHeld(cart.id, data.paypalOrderId, 'cartChanged');
+      }
+      if (status === 400 || status === 422) return rejectionOf(cart.id, data.paypalOrderId);
+      throw error;
+    }
+  });

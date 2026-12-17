@@ -1,0 +1,108 @@
+import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
+import {
+  acquireLockStep,
+  createOrderPaymentCollectionWorkflow,
+  createPaymentSessionsWorkflow,
+  emitEventStep,
+  processPaymentWorkflow,
+  releaseLockStep,
+} from '@medusajs/medusa/core-flows';
+
+import { PAYPAL_PROVIDER_ID } from '../paypal-checkout';
+import { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
+import { assertPaymentLinkAbandonableStep } from './steps/assert-abandonable';
+import { assertPaymentLinkOpenStep } from './steps/assert-open';
+import { assertPaymentLinkPaidStep } from './steps/assert-paid';
+import { cancelPaymentLinkCollectionStep } from './steps/cancel-link-collection';
+import { cancelStuckPaymentLinkPaymentStep } from './steps/cancel-stuck-payment';
+import { issuePaymentLinkTokenStep } from './steps/issue-token';
+import { paymentLinkSessionDataStep } from './steps/order-session-data';
+import { preparePaymentLinkCompletionStep } from './steps/prepare-completion';
+import { reusablePaymentLinkSessionStep } from './steps/reusable-session';
+
+const THIRTY_SECONDS = 30;
+const TEN_SECONDS = 10;
+const TWO_MINUTES = 120;
+
+type LinkAccess = { payment_collection_id: string; token: string };
+
+export { paymentLinkOfCollection, paymentLinkViewOf } from './lib/collections';
+export { orderIdOf, tokenOf } from './lib/requests';
+export { paymentLinkCompletionErrorOf } from './lib/completion-error';
+export { answerPaymentLinkConflict } from './lib/conflict';
+export { stuckPaymentLinkOfOrder } from './lib/abandon-target';
+export { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
+export { assertCollectionIsOfCartCheckout } from './lib/cart-checkout-collection';
+export { isPaymentLinkCollection, paymentLinkUrl } from './lib/token';
+
+export const createPaymentLinkWorkflow = createWorkflow('create-payment-link', function (input: { order_id: string }) {
+  const link = issuePaymentLinkTokenStep(input);
+  const created = transform({ input, link }, (data) => ({
+    order_id: data.input.order_id,
+    payment_collection_id: data.link.payment_collection_id,
+  }));
+  emitEventStep({ eventName: PAYMENT_LINK_CREATED_EVENT, data: created });
+  return new WorkflowResponse(link);
+});
+
+export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
+  'start-payment-link-pay-pal-session',
+  function (input: LinkAccess) {
+    acquireLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
+    const open = assertPaymentLinkOpenStep(input);
+    const reusable = reusablePaymentLinkSessionStep(input);
+    const created = when('payment-link-needs-new-pay-pal-session', { reusable }, (data) => !data.reusable).then(
+      function () {
+        const sessionData = paymentLinkSessionDataStep(open);
+        const sessionInput = transform({ open, sessionData }, (data) => ({
+          payment_collection_id: data.open.payment_collection_id,
+          provider_id: PAYPAL_PROVIDER_ID,
+          data: data.sessionData,
+        }));
+        const session = createPaymentSessionsWorkflow.runAsStep({ input: sessionInput });
+        return transform({ session }, (data) => ({
+          paypal_order_id: data.session.data['paypal_order_id'],
+          intent: data.session.data['intent'],
+        }));
+      },
+    );
+    const started = transform({ reusable, created }, (data) => data.reusable ?? data.created);
+    releaseLockStep({ key: input.payment_collection_id });
+    return new WorkflowResponse(started);
+  },
+);
+
+export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link', function (input: LinkAccess) {
+  acquireLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
+  const settlement = preparePaymentLinkCompletionStep(input);
+  const processInput = transform({ settlement }, (data) => ({
+    action: data.settlement.action,
+    data: { session_id: data.settlement.session_id, amount: data.settlement.amount },
+  }));
+  const processed = processPaymentWorkflow.runAsStep({ input: processInput });
+  const verifyInput = transform({ input, processed }, (data) => data.input);
+  const paid = assertPaymentLinkPaidStep(verifyInput);
+  releaseLockStep({ key: input.payment_collection_id });
+  return new WorkflowResponse(paid);
+});
+
+export const abandonPaymentLinkPaymentWorkflow = createWorkflow(
+  'abandon-payment-link-payment',
+  function (input: { payment_collection_id: string }) {
+    acquireLockStep({ key: input.payment_collection_id, timeout: TEN_SECONDS, ttl: TWO_MINUTES });
+    const target = assertPaymentLinkAbandonableStep(input);
+    cancelStuckPaymentLinkPaymentStep(target);
+    when('payment-link-needs-replacement-collection', { target }, (data) => data.target.needs_replacement).then(
+      function () {
+        const replacement = transform({ target }, (data) => ({
+          order_id: data.target.order_id,
+          amount: data.target.replacement_amount,
+        }));
+        return createOrderPaymentCollectionWorkflow.runAsStep({ input: replacement });
+      },
+    );
+    cancelPaymentLinkCollectionStep(input);
+    releaseLockStep({ key: input.payment_collection_id });
+    return new WorkflowResponse(input);
+  },
+);

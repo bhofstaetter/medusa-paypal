@@ -1,0 +1,13 @@
+import { MedusaError } from '@medusajs/framework/utils';
+
+export function validatePayPalOptions(options: Record<string, unknown>): void {
+  for (const name of ['client_id', 'client_secret', 'webhook_id']) {
+    if (typeof options[name] !== 'string' || options[name] === '') {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, `PayPal option "${name}" is required`);
+    }
+  }
+  const { environment } = options;
+  if (environment !== undefined && environment !== 'sandbox' && environment !== 'production') {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'PayPal option "environment" must be sandbox or production');
+  }
+}

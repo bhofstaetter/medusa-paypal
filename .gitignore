@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.medusa/
+*.tsbuildinfo
+*.tgz
+.env
+.env.*
+!.env.example
+.idea/
+coverage/
+.DS_Store
+*.log
+reports/mutation/
+.stryker-tmp/

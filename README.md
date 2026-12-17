@@ -1,0 +1,163 @@
+# @bhofstaetter/medusa-paypal
+
+A PayPal plugin for Medusa 2. Buyers pay with the PayPal buttons. You capture at checkout or later in the admin, for
+example after shipping (`PAYPAL_AUTO_CAPTURE=false`). Alerts and mails come in English or German.
+
+## Why this plugin
+
+- Every hour, reconciliation compares Medusa with PayPal and finds money without an order and unrecorded captures or
+  refunds.
+- Alerts go to the admin feed (the notifications behind the bell) and by mail, also for disputes, reversals and declined
+  captures. Each alert says what to do.
+- While PayPal holds money for a cart, nobody can change the cart. Before checkout completes, the plugin checks amount,
+  currency and shipping address.
+- If the buyer closes the tab after approving, the signed PayPal webhook still creates the order.
+- A network error or a retry does not charge the buyer twice.
+
+The plugin captures only the full amount.
+
+## Compatibility
+
+| Package version | Medusa peer range | Tested with   | Node  |
+| --------------- | ----------------- | ------------- | ----- |
+| 0.1.0           | `^2.23.0`         | Medusa 2.23.2 | >= 26 |
+
+Some safeguards depend on Medusa internals. Read [Update](docs/operations.md#update) before a Medusa upgrade.
+
+## Requirements
+
+- The Medusa admin runs on the same origin as the backend (Medusa's default `/app`).
+- A PayPal business account with a REST app.
+- A public HTTPS URL of the backend for webhooks. For local work, see [Local development](#local-development).
+- Redis if you run more than one backend process ([Redis](docs/setup.md#redis)).
+
+The plugin needs these parts but does not bring them:
+
+| You provide                            | Used for                                      | Example or details                                        |
+| -------------------------------------- | --------------------------------------------- | --------------------------------------------------------- |
+| Notification providers for feed, email | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                              |
+| Order confirmation                     | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)    |
+| Storefront checkout page               | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                   |
+| Storefront page `/pay/<id>`            | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page) |
+
+- Without a feed provider, only the feed entry fails. The alert mail still goes out.
+- Without an email provider, the mail fails with a [log line](docs/alerts.md#log-lines).
+
+### Storefront
+
+- `PayPalPayment` needs no particular router. After a restart it calls your `onRestart` so the storefront reloads its
+  data, for example `router.invalidate()` with TanStack Router.
+- The [examples](examples/storefront/) are TanStack Start code. To copy them, also install `@medusajs/js-sdk`,
+  `@tanstack/react-start`, `react-dom` and `zod`. `examples/storefront/package.json` has the tested versions; replace
+  its `workspace:*` with the published version.
+- With another React framework, write the server calls yourself from [Storefront](docs/storefront.md).
+
+## Installation
+
+```sh
+# Backend
+pnpm add @bhofstaetter/medusa-paypal
+# Storefront (only for the PayPalPayment component)
+pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js
+```
+
+Peer dependencies and their ranges are in `package.json`. The backend uses all peers except `@paypal/react-paypal-js`,
+including `react-i18next` for the widgets. The storefront uses only `react` and `@paypal/react-paypal-js`.
+
+**pnpm in a storefront-only project.** By default pnpm installs all peers, including the backend ones. Then `pnpm add`
+stops with `ERR_PNPM_IGNORED_BUILDS` (build scripts of `@medusajs/telemetry`, `msgpackr-extract`, `protobufjs` and
+others). Turn off automatic peer installation in `pnpm-workspace.yaml`:
+
+```yaml
+autoInstallPeers: false
+```
+
+pnpm then warns about missing backend peers. This is expected.
+
+| Entry point                                    | Side       | Content                                                              |
+| ---------------------------------------------- | ---------- | -------------------------------------------------------------------- |
+| `@bhofstaetter/medusa-paypal`                  | Backend    | Plugin name for `plugins[].resolve`; not importable                  |
+| `@bhofstaetter/medusa-paypal/providers/paypal` | Backend    | Payment provider                                                     |
+| `@bhofstaetter/medusa-paypal/env-flag`         | Backend    | `flagOf`: required for `auto_capture`, optional check of other flags |
+| `@bhofstaetter/medusa-paypal/paypal-checkout`  | Backend    | `PAYPAL_PROVIDER_ID` (`pp_paypal_paypal`) and helpers                |
+| `@bhofstaetter/medusa-paypal/storefront`       | Storefront | Component `PayPalPayment`, German texts `PAYPAL_PAYMENT_MESSAGES_DE` |
+
+## Quick start
+
+1. **Install the package** ([Installation](#installation)). In `medusa-config.ts`, add the plugin to `plugins` and the
+   provider to the payment module. Keep your own `projectConfig` ([`medusa-config.ts`](docs/setup.md#medusa-configts)).
+2. **Create a PayPal REST app** in the sandbox. Note the client ID and secret ([PayPal app](docs/setup.md#paypal-app)).
+3. **Add a webhook to the app** with the URL `https://<public backend URL>/hooks/payment/paypal_paypal` and the events
+   from [Webhook](docs/setup.md#webhook). Note the webhook ID. Without a public URL, see
+   [Local development](#local-development).
+4. **Fill in the backend `.env`** (see [Configuration](#configuration)).
+5. **Start the backend** with `npx medusa develop`. If the start stops, the message names the missing option, or the
+   invalid value and its option ([Provider options](docs/setup.md#provider-options)). If you have no admin user yet,
+   create one with `npx medusa user -e <email> -p <password>`.
+6. **In the Medusa admin,** open Settings → Regions, edit the region and enable the payment provider `pp_paypal_paypal`.
+   The region's currency must be in the [currency list](docs/setup.md#supported-currencies). Copy a key from Settings →
+   Publishable API Keys for the storefront.
+7. **Build the storefront side:** fill its `.env` from the [template](docs/setup.md#env-templates), then add checkout
+   and payment link page ([Storefront](docs/storefront.md)).
+8. **Get a sandbox buyer:** a personal account from the sandbox accounts in the PayPal developer dashboard. Log in with
+   it at checkout.
+9. **Buy something small.** Then check:
+   - The order is in the admin. The widget "PayPal fees" in the order's side column shows gross, fee and net. If the
+     widget is missing, rebuild the admin or restart `medusa develop`.
+   - Buy again and close the tab after approving. The order must appear after a few seconds. A wrong webhook ID shows
+     only as the log line `Webhook rejected`.
+   - After the next full hour, the feed has no alert about the test purchases.
+   - Alert mails: [No alert mails](docs/troubleshooting.md#no-alert-mails).
+
+### Local development
+
+Webhooks need a public URL. You have two options:
+
+- **Tunnel** (ngrok or similar): point the sandbox webhook at the tunnel URL and use the real webhook ID. Everything
+  works as in production.
+- **Placeholder ID:** any non-empty `PAYPAL_WEBHOOK_ID` lets the backend start. The signature check then rejects every
+  webhook.
+  - Works: purchase with the tab open, capture and refund in the admin, payment links, reconciliation and its alerts.
+  - Does not work: order after a closed tab, recording `PENDING` payments, all webhook alerts.
+
+Medusa's `notification-local` with `channels: ['feed', 'email']` writes mails to the log ([Email](docs/setup.md#email)).
+
+To work on the plugin itself, use the Node version from `.node-version` and the pnpm version from `packageManager`, then
+run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database or Docker is needed.
+
+## Configuration
+
+The only full reference is [docs/setup.md](docs/setup.md#environment-variables). The backend needs at least:
+
+```sh
+PAYPAL_CLIENT_ID=<client ID of the REST app>
+PAYPAL_CLIENT_SECRET=<secret of the REST app>
+PAYPAL_WEBHOOK_ID=<ID of the webhook>
+# For the sandbox, leave PAYPAL_ENVIRONMENT out. Never set it empty.
+```
+
+- `PAYPAL_WEBHOOK_ID` is required only when PayPal is configured. With the conditional entry from
+  [`examples/backend/medusa-config.ts`](examples/backend/medusa-config.ts), the backend starts without PayPal if
+  `PAYPAL_CLIENT_ID` is empty.
+- Payment links need `STOREFRONT_URL`. Alert mails need `SHOP_ALERT_EMAIL`.
+- Alerts and mails are English by default; `SHOP_NOTIFICATION_LOCALE=de` switches to German
+  ([Languages](docs/setup.md#languages)).
+- Every value takes effect only after a restart.
+
+## Documentation
+
+| I want to …                                                        | File                                       |
+| ------------------------------------------------------------------ | ------------------------------------------ |
+| connect the backend, configure, set up email and Redis             | [Setup](docs/setup.md)                     |
+| build the checkout and the payment link page                       | [Storefront](docs/storefront.md)           |
+| capture, refund, cancel, create payment links, look up terms       | [Admin](docs/admin.md)                     |
+| understand an alert or a log line                                  | [Alerts](docs/alerts.md)                   |
+| fix a problem: money without order, no mails, outage, restore      | [Troubleshooting](docs/troubleshooting.md) |
+| go live, run routine tasks, update, shut down                      | [Operations](docs/operations.md)           |
+| copy working code: `medusa-config.ts`, checkout, payment link page | [Examples](examples/)                      |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The PayPal OpenAPI files in
+[`src/providers/paypal/__tests__/spec/`](src/providers/paypal/__tests__/spec/) come from PayPal and are licensed under
+Apache-2.0 ([LICENSE](src/providers/paypal/__tests__/spec/LICENSE)). They are not part of the npm package.

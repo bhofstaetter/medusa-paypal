@@ -1,0 +1,453 @@
+import { MedusaError } from '@medusajs/framework/utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  authorizationAged,
+  authorizedPayments,
+  capturedOrderRoute,
+  capturedPayments,
+  createService,
+  errorBody,
+  mockPayPal,
+  order,
+  sessionData,
+} from '../_testing';
+import PayPalProviderService from '../service';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const createOrder = { 'POST /v2/checkout/orders': { body: { id: 'ORDER1', status: 'PAYER_ACTION_REQUIRED' } } };
+
+describe('initiatePayment', () => {
+  it('creates an authorize order carrying the session id and echoes it', async () => {
+    const calls = mockPayPal(createOrder);
+    const { service } = createService({ auto_capture: false });
+
+    const result = await service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    expect(result).toEqual({
+      id: 'ORDER1',
+      data: {
+        session_id: 'payses_1',
+        paypal_order_id: 'ORDER1',
+        intent: 'AUTHORIZE',
+        currency_code: 'EUR',
+        amount: '10.50',
+        status: 'PAYER_ACTION_REQUIRED',
+        authorization_id: null,
+        capture_id: null,
+      },
+    });
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({
+      intent: 'AUTHORIZE',
+      payment_source: { paypal: { experience_context: { shipping_preference: 'NO_SHIPPING' } } },
+      purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } }],
+    });
+    expect(calls[0]?.headers['paypal-request-id']).toBe('payses_1-create');
+  });
+
+  it('overwrites forged settlement ids and drops foreign keys', async () => {
+    mockPayPal(createOrder);
+    const { service } = createService();
+
+    const result = await service.initiatePayment({
+      amount: 1,
+      currency_code: 'EUR',
+      data: { session_id: 's', capture_id: 'FORGED', authorization_id: 'FORGED', extra: 1 },
+    });
+
+    expect(result.data).toMatchObject({ capture_id: null, authorization_id: null });
+    expect(result.data).not.toHaveProperty('extra');
+  });
+
+  it('uses intent CAPTURE by default', async () => {
+    const calls = mockPayPal(createOrder);
+    const { service } = createService();
+
+    const result = await service.initiatePayment({ amount: 1, currency_code: 'EUR', data: { session_id: 's' } });
+
+    expect(result.data?.intent).toBe('CAPTURE');
+    expect(JSON.parse(calls[0]?.body ?? '').intent).toBe('CAPTURE');
+  });
+
+  it('formats zero-decimal currencies without decimals', async () => {
+    mockPayPal(createOrder);
+    const { service } = createService();
+
+    const result = await service.initiatePayment({ amount: 1000, currency_code: 'JPY', data: { session_id: 's' } });
+
+    expect(result.data?.amount).toBe('1000');
+  });
+
+  it('rounds half up exactly', async () => {
+    mockPayPal(createOrder);
+    const { service } = createService();
+
+    const result = await service.initiatePayment({ amount: 1.005, currency_code: 'EUR', data: { session_id: 's' } });
+
+    expect(result.data?.amount).toBe('1.01');
+  });
+
+  it.each([
+    ['HUF', 1000.5, '1001'],
+    ['TWD', 99.5, '100'],
+    ['JPY', 1000.4, '1000'],
+  ])('formats %s without decimals, rounding half up', async (currency_code, amount, expected) => {
+    mockPayPal(createOrder);
+    const { service } = createService();
+
+    const result = await service.initiatePayment({ amount, currency_code, data: { session_id: 's' } });
+
+    expect(result.data?.amount).toBe(expected);
+  });
+
+  it.each(['ISK', 'INR', 'XXX'])('rejects %s, which PayPal does not support, without a request', async (code) => {
+    const calls = mockPayPal(createOrder);
+    const { service } = createService();
+
+    await expect(
+      service.initiatePayment({ amount: 1, currency_code: code, data: { session_id: 's' } }),
+    ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining('support') });
+    expect(calls).toEqual([]);
+  });
+
+  it('formats a TWD update without decimals and refuses an unsupported refund currency', async () => {
+    const calls = mockPayPal({ 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } });
+    const { service } = createService();
+    const twd = sessionData({ currency_code: 'TWD', amount: '100', capture_id: 'CAP1' });
+
+    const result = await service.updatePayment({ amount: 250, currency_code: 'TWD', data: twd });
+    await expect(
+      service.refundPayment({
+        amount: 1,
+        data: { ...twd, currency_code: 'INR' },
+        context: { idempotency_key: 'r1' },
+      }),
+    ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA });
+
+    expect(result.data).toMatchObject({ amount: '250' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('throws without a session id', async () => {
+    mockPayPal(createOrder);
+    const { service } = createService();
+
+    await expect(service.initiatePayment({ amount: 1, currency_code: 'EUR', data: {} })).rejects.toThrow('session_id');
+  });
+});
+
+describe('updatePayment', () => {
+  it('patches only the amount of the existing order', async () => {
+    const calls = mockPayPal({ 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } });
+    const { service } = createService();
+
+    const result = await service.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() });
+
+    expect(result.data).toEqual(sessionData({ amount: '20.00' }));
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['PATCH /v2/checkout/orders/ORDER1']);
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual([
+      {
+        op: 'replace',
+        path: "/purchase_units/@reference_id=='default'/amount",
+        value: { currency_code: 'EUR', value: '20.00' },
+      },
+    ]);
+  });
+
+  it('sends nothing when the amount is unchanged', async () => {
+    const calls = mockPayPal({});
+    const { service } = createService();
+
+    const result = await service.updatePayment({ amount: 10.5, currency_code: 'EUR', data: sessionData() });
+
+    expect(result.data).toEqual(sessionData());
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses a currency change', async () => {
+    mockPayPal({});
+    const { service } = createService();
+
+    await expect(service.updatePayment({ amount: 10, currency_code: 'USD', data: sessionData() })).rejects.toThrow(
+      'currency',
+    );
+  });
+});
+
+const getOrder = (reply: { status?: number; body?: unknown }) => ({ 'GET /v2/checkout/orders/ORDER1': reply });
+const alertOf = (logged: string[]) => JSON.parse((logged[0] ?? '').replace('[paypal] ALERT delete ', ''));
+
+describe('deletePayment', () => {
+  it.each(['CREATED', 'APPROVED'])('does nothing for a %s order without authorization', async (status) => {
+    const calls = mockPayPal(getOrder({ body: order(status) }));
+    const { service, logged } = createService();
+
+    expect(await service.deletePayment({ data: sessionData() })).toEqual({ data: sessionData() });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /v2/checkout/orders/ORDER1']);
+    expect(logged).toEqual([]);
+  });
+
+  it('does nothing without a PayPal order id', async () => {
+    const calls = mockPayPal({});
+    const { service, logged } = createService();
+
+    await service.deletePayment({ data: {} });
+
+    expect(calls).toEqual([]);
+    expect(logged).toEqual([]);
+  });
+
+  it('voids an active authorization so it is not orphaned', async () => {
+    const calls = mockPayPal({
+      ...getOrder({ body: order('COMPLETED', authorizedPayments) }),
+      'POST /v2/payments/authorizations/AUTH1/void': { status: 204 },
+    });
+    const { service, logged } = createService();
+
+    await service.deletePayment({ data: sessionData() });
+
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'GET /v2/checkout/orders/ORDER1',
+      'POST /v2/payments/authorizations/AUTH1/void',
+    ]);
+    expect(calls[1]?.headers['paypal-request-id']).toMatch(/^payses_1-void-[0-9a-f-]{36}$/);
+    expect(logged).toEqual([expect.stringContaining('Voided authorization AUTH1')]);
+  });
+
+  it.each(['PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'])(
+    'refuses to delete the session and alerts when PayPal holds a %s capture',
+    async (status) => {
+      const payments = { ...authorizedPayments, captures: [{ id: 'CAP1', status }] };
+      const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
+      const { service, logged } = createService();
+
+      await expect(service.deletePayment({ data: sessionData() })).rejects.toMatchObject({
+        type: MedusaError.Types.NOT_ALLOWED,
+        message: expect.stringContaining(`holds capture CAP1 (${status})`),
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(logged[0]).toMatch(/^\[paypal\] ALERT delete /);
+      expect(alertOf(logged)).toEqual({
+        session_id: 'payses_1',
+        paypal_order_id: 'ORDER1',
+        authorization_id: 'AUTH1',
+        capture_id: 'CAP1',
+      });
+    },
+  );
+
+  it('refuses to delete the session and alerts while PayPal reviews the authorization', async () => {
+    const payments = { authorizations: [authorizationAged('AUTH1', 0, 'PENDING')] };
+    const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
+    const { service, logged } = createService();
+
+    await expect(service.deletePayment({ data: sessionData() })).rejects.toMatchObject({
+      type: MedusaError.Types.NOT_ALLOWED,
+      message: expect.stringContaining('holds authorization AUTH1 (PENDING)'),
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(logged).toHaveLength(1);
+    expect(alertOf(logged)).toEqual({ session_id: 'payses_1', paypal_order_id: 'ORDER1', authorization_id: 'AUTH1' });
+  });
+
+  it.each(['DENIED', 'VOIDED'])('deletes the session of a %s authorization without void or alert', async (status) => {
+    const payments = { authorizations: [authorizationAged('AUTH1', 0, status)] };
+    const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
+    const { service, logged } = createService();
+
+    expect(await service.deletePayment({ data: sessionData() })).toEqual({ data: sessionData() });
+    expect({ calls: calls.length, logged }).toEqual({ calls: 1, logged: [] });
+  });
+
+  it.each(['REFUNDED', 'DECLINED', 'FAILED'])('deletes the session of a %s capture', async (status) => {
+    mockPayPal(getOrder({ body: order('COMPLETED', { captures: [{ id: 'CAP1', status }] }) }));
+    const { service } = createService();
+
+    expect(await service.deletePayment({ data: sessionData() })).toEqual({ data: sessionData() });
+  });
+
+  it('does not alert for a refunded capture', async () => {
+    mockPayPal(getOrder({ body: order('COMPLETED', { captures: [{ id: 'CAP1', status: 'REFUNDED' }] }) }));
+    const { service, logged } = createService();
+
+    await service.deletePayment({ data: sessionData() });
+
+    expect(logged).toEqual([]);
+  });
+
+  it('alerts with the debug id instead of throwing when PayPal fails', async () => {
+    mockPayPal(getOrder({ status: 500, body: errorBody('INTERNAL_SERVER_ERROR') }));
+    const { service, logged } = createService();
+
+    await service.deletePayment({ data: sessionData() });
+
+    expect(logged).toHaveLength(1);
+    expect(alertOf(logged)).toMatchObject({ session_id: 'payses_1', paypal_order_id: 'ORDER1' });
+    expect(alertOf(logged).error).toContain('debug id debug1');
+  });
+
+  it('alerts instead of throwing when the void fails', async () => {
+    mockPayPal({
+      ...getOrder({ body: order('COMPLETED', authorizedPayments) }),
+      'POST /v2/payments/authorizations/AUTH1/void': {
+        status: 422,
+        body: errorBody('UNPROCESSABLE_ENTITY', 'AUTHORIZATION_EXPIRED'),
+      },
+      'GET /v2/payments/authorizations/AUTH1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
+    });
+    const { service, logged, emitted } = createService();
+
+    await service.deletePayment({ data: sessionData() });
+
+    expect(alertOf(logged)).toMatchObject({ paypal_order_id: 'ORDER1' });
+    expect(alertOf(logged).error).toContain('PayPal void failed: 422');
+    expect(emitted).toEqual([]);
+  });
+});
+
+describe('retrievePayment', () => {
+  it('wraps the PayPal order', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order('APPROVED') } });
+    const { service } = createService();
+
+    expect(await service.retrievePayment({ data: sessionData() })).toEqual({ data: order('APPROVED') });
+  });
+});
+
+describe('getPaymentStatus', () => {
+  it.each([
+    ['CREATED', undefined, 'pending'],
+    ['APPROVED', undefined, 'pending'],
+    ['PAYER_ACTION_REQUIRED', undefined, 'requires_more'],
+    ['VOIDED', undefined, 'canceled'],
+    ['COMPLETED', authorizedPayments, 'authorized'],
+    ['COMPLETED', capturedPayments, 'authorized'],
+    ['COMPLETED', { authorizations: [{ id: 'A', status: 'VOIDED' }] }, 'canceled'],
+  ])('maps %s to the Medusa status', async (status, payments, expected) => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order(status, payments) } });
+    const { service } = createService();
+
+    expect(await service.getPaymentStatus({ data: sessionData() })).toEqual({ status: expected });
+  });
+
+  it('reports pending when PayPal fails', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { status: 503 } });
+    const { service } = createService();
+
+    expect(await service.getPaymentStatus({ data: sessionData() })).toEqual({ status: 'pending' });
+  });
+});
+
+describe('PayPal endpoints used by the provider', () => {
+  type Operation = [
+    string,
+    Record<string, { status?: number; body?: unknown }>,
+    (service: PayPalProviderService) => unknown,
+  ];
+  const verified = { 'POST /v1/notifications/verify-webhook-signature': { body: { verification_status: 'SUCCESS' } } };
+  const authorizedOrder = { 'GET /v2/checkout/orders/ORDER1': { body: order('COMPLETED', authorizedPayments) } };
+  const authorization = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
+  const event = { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP1', custom_id: 'payses_1' } };
+
+  it.each<Operation>([
+    [
+      'initiatePayment',
+      createOrder,
+      (s) => s.initiatePayment({ amount: 1, currency_code: 'EUR', data: { session_id: 's' } }),
+    ],
+    [
+      'authorizePayment',
+      {
+        'GET /v2/checkout/orders/ORDER1': { body: order('APPROVED') },
+        'POST /v2/checkout/orders/ORDER1/authorize': { body: order('COMPLETED', authorizedPayments) },
+      },
+      (s) => s.authorizePayment({ data: sessionData() }),
+    ],
+    [
+      'capturePayment',
+      {
+        ...authorizedOrder,
+        'POST /v2/payments/authorizations/AUTH1/capture': { body: { id: 'CAP1', status: 'COMPLETED' } },
+      },
+      (s) => s.capturePayment({ data: authorization }),
+    ],
+    [
+      'refundPayment',
+      {
+        ...capturedOrderRoute(),
+        'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF1', status: 'COMPLETED' } },
+      },
+      (s) =>
+        s.refundPayment({ amount: 3, data: sessionData({ capture_id: 'CAP1' }), context: { idempotency_key: 'k1' } }),
+    ],
+    [
+      'cancelPayment',
+      { ...authorizedOrder, 'POST /v2/payments/authorizations/AUTH1/void': { status: 204 } },
+      (s) => s.cancelPayment({ data: authorization, context: { idempotency_key: 'pay_1' } }),
+    ],
+    [
+      'deletePayment',
+      { ...authorizedOrder, 'POST /v2/payments/authorizations/AUTH1/void': { status: 204 } },
+      (s) => s.deletePayment({ data: authorization }),
+    ],
+    ['getPaymentStatus', authorizedOrder, (s) => s.getPaymentStatus({ data: sessionData() })],
+    ['retrievePayment', authorizedOrder, (s) => s.retrievePayment({ data: sessionData() })],
+    [
+      'updatePayment',
+      { 'PATCH /v2/checkout/orders/ORDER1': { status: 204 } },
+      (s) => s.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() }),
+    ],
+    [
+      'getWebhookActionAndData',
+      verified,
+      (s) =>
+        s.getWebhookActionAndData({
+          data: event,
+          rawData: JSON.stringify(event),
+          headers: {
+            'paypal-auth-algo': 'SHA256withRSA',
+            'paypal-cert-url': 'https://api.paypal.com/cert.pem',
+            'paypal-transmission-id': 'tx1',
+            'paypal-transmission-sig': 'sig1',
+            'paypal-transmission-time': '2026-01-01T00:00:00Z',
+          },
+        }),
+    ],
+  ])('never uses the Transaction Search in %s', async (_name, routes, run) => {
+    const calls = mockPayPal(routes);
+    const { service } = createService();
+
+    await run(service);
+
+    expect({
+      asked: calls.length > 0,
+      searches: calls.filter((call) => call.path.startsWith('/v1/reporting/')),
+    }).toEqual({
+      asked: true,
+      searches: [],
+    });
+  });
+});
+
+describe('validateOptions', () => {
+  const valid = { client_id: 'a', client_secret: 'b', webhook_id: 'c' };
+
+  it('accepts a valid set', () => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, environment: 'production' })).not.toThrow();
+  });
+
+  it.each(['client_id', 'client_secret', 'webhook_id'])('names the missing option %s', (name) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, [name]: undefined })).toThrow(name);
+  });
+
+  it('rejects an unknown environment', () => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, environment: 'live' })).toThrow('environment');
+  });
+});

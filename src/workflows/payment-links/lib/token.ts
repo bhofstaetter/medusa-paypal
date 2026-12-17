@@ -1,0 +1,33 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+
+import { MedusaError } from '@medusajs/framework/utils';
+
+export const PAYMENT_LINK_TOKEN_KEY = 'payment_link_token';
+
+export function newPaymentLinkToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function digestOf(value: string): Buffer {
+  return createHash('sha256').update(value).digest();
+}
+
+export function isPaymentLinkToken(stored: unknown, given: unknown): boolean {
+  if (typeof stored !== 'string' || stored === '' || typeof given !== 'string') {
+    return false;
+  }
+  return timingSafeEqual(digestOf(stored), digestOf(given));
+}
+
+export function isPaymentLinkCollection(metadata: Record<string, unknown> | null | undefined): boolean {
+  const token = metadata?.[PAYMENT_LINK_TOKEN_KEY];
+  return typeof token === 'string' && token !== '';
+}
+
+export function paymentLinkUrl(collectionId: string, token: string, storefrontUrl: string | undefined): string {
+  if (!/^https?:\/\/[^/\s]/.test(storefrontUrl ?? '')) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'STOREFRONT_URL must be an absolute http(s) URL');
+  }
+  const base = (storefrontUrl ?? '').replace(/\/+$/, '');
+  return `${base}/pay/${collectionId}#token=${token}`;
+}

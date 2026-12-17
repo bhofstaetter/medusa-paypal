@@ -1,0 +1,104 @@
+import { createHash } from 'node:crypto';
+
+import { MedusaError } from '@medusajs/framework/utils';
+
+import type { PayPalAmount } from './types';
+
+const MEDUSA_REFUND_MARKER = 'medusa-refund';
+const MEDUSA_REFUND_PREFIX = `${MEDUSA_REFUND_MARKER}.`;
+// PayPal accepts 127 characters (refund_request.custom_id) and echoes only these (refund.custom_id pattern)
+const CUSTOM_ID_MAX_LENGTH = 127;
+const ECHOED_CUSTOM_ID = /^[A-Za-z0-9_.,-]+$/;
+
+export function medusaRefundCustomIdOf(idempotencyKey: string): string {
+  const plain = `${MEDUSA_REFUND_PREFIX}${idempotencyKey}`;
+  const fits = plain.length <= CUSTOM_ID_MAX_LENGTH && ECHOED_CUSTOM_ID.test(idempotencyKey);
+  return fits ? plain : `${MEDUSA_REFUND_PREFIX}${createHash('sha256').update(idempotencyKey).digest('hex')}`;
+}
+
+export function isMedusaRefund(refund: { custom_id?: string }): boolean {
+  return refund.custom_id === MEDUSA_REFUND_MARKER || refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX) === true;
+}
+
+export function medusaRefundKeyOf(refund: { custom_id?: string }): string | undefined {
+  return refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX)
+    ? refund.custom_id.slice(MEDUSA_REFUND_PREFIX.length)
+    : undefined;
+}
+
+const RECORDED_KEY_PREFIX = 'paypal-refund:';
+
+export const recordedRefundKeyOf = (paypalRefundId: string) => `${RECORDED_KEY_PREFIX}${paypalRefundId}`;
+
+export function recordedRefundIdOf(idempotencyKey: string | undefined): string | undefined {
+  const suffixed = idempotencyKey?.startsWith(RECORDED_KEY_PREFIX)
+    ? idempotencyKey.slice(RECORDED_KEY_PREFIX.length)
+    : '';
+  // Medusa sperrt einen Schlüssel nach einer abgelehnten Buchung für jeden anderen Betrag (resolveRefundRequest_)
+  const id = suffixed.split(':')[0] ?? '';
+  return id === '' ? undefined : id;
+}
+
+export function refundIdsOf(data: Record<string, unknown> | undefined): string[] {
+  const ids = data?.['paypal_refund_ids'];
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
+export function bookedRefundValuesOf(data: Record<string, unknown> | undefined): Record<string, string> {
+  const values = data?.['paypal_refund_booked_values'];
+  const entries = values !== null && typeof values === 'object' ? Object.entries(values) : [];
+  return Object.fromEntries(entries.filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
+export type PayPalRefundDetails = {
+  id: string;
+  status?: string;
+  amount?: PayPalAmount;
+  custom_id?: string;
+  seller_payable_breakdown?: unknown;
+  links?: { href: string; rel: string }[];
+};
+
+const refusal = (refund: PayPalRefundDetails, reason: string) =>
+  new MedusaError(MedusaError.Types.NOT_ALLOWED, `PayPal refund ${refund.id} cannot be recorded in Medusa: ${reason}`);
+
+export function assertRecordable(
+  refund: PayPalRefundDetails,
+  expected: {
+    captureId: string;
+    value: string;
+    currencyCode: string;
+    knownIds: string[];
+    replacement?: { failedIds: string; bookableValue: string };
+  },
+): void {
+  const capturePath = `/v2/payments/captures/${expected.captureId}`;
+  const belongsToCapture = refund.links?.some(
+    (link) => link.rel === 'up' && new URL(link.href).pathname === capturePath,
+  );
+  if (!belongsToCapture) {
+    throw refusal(refund, `it does not belong to capture ${expected.captureId}`);
+  }
+  if (refund.status !== 'COMPLETED') {
+    throw refusal(refund, `its status is ${refund.status ?? 'unknown'}, only COMPLETED refunds are recorded`);
+  }
+  if (expected.knownIds.includes(refund.id)) {
+    throw refusal(refund, 'Medusa already booked it');
+  }
+  const { replacement } = expected;
+  const failedAt = 'that Medusa booked and that failed at PayPal';
+  if (replacement && !(Number(replacement.bookableValue) > 0)) {
+    throw refusal(refund, `it replaces refunds ${replacement.failedIds} ${failedAt}`);
+  }
+  const matches =
+    refund.amount?.currency_code === expected.currencyCode &&
+    expected.value === (replacement?.bookableValue ?? refund.amount.value);
+  if (!matches) {
+    throw refusal(
+      refund,
+      replacement
+        ? `amount ${expected.value} ${expected.currencyCode} differs from the ${replacement.bookableValue} ${expected.currencyCode} not covered by refunds ${replacement.failedIds} ${failedAt}`
+        : `amount ${refund.amount?.value} ${refund.amount?.currency_code} differs from the request`,
+    );
+  }
+}

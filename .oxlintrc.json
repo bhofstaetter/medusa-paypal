@@ -1,0 +1,228 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "warn"
+  },
+  "options": {
+    "typeAware": true,
+    "typeCheck": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "env": {
+    "builtin": true
+  },
+  // routeTree.gen.ts: vom TanStack-Router-Plugin generiert und bei jedem dev/build überschrieben
+  // .stryker-tmp: Sandbox-Kopien der Mutationstests (Stryker), enthalten instrumentierten Code
+  "ignorePatterns": ["**/.stryker-tmp/**", "**/.medusa/**", "**/.next/**", "**/dist/**", "**/routeTree.gen.ts"],
+  "rules": {
+    "eslint/no-warning-comments": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": "allow-with-description",
+        "ts-ignore": true,
+        "ts-nocheck": true
+      }
+    ],
+    "unicorn/no-abusive-eslint-disable": "error",
+    "eslint/prefer-const": "error",
+    "unicorn/prefer-ternary": ["error", "only-single-line"],
+    "eslint/no-nested-ternary": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-explicit-any": "error",
+    "import/no-mutable-exports": "error",
+    "unicorn/filename-case": [
+      "error",
+      {
+        "cases": {
+          "kebabCase": true,
+          "pascalCase": true
+        }
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.{jsx,tsx}"],
+      "plugins": ["react", "jsx-a11y"],
+      "rules": {
+        // automatische JSX-Runtime (jsx: react-jsx), React muss nicht im Scope sein
+        "react/react-in-jsx-scope": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
+      "plugins": ["vitest"],
+      "rules": {
+        "vitest/no-disabled-tests": "error",
+        "vitest/no-focused-tests": "error",
+        "vitest/no-commented-out-tests": "error",
+        "vitest/expect-expect": "error",
+        "vitest/no-restricted-matchers": [
+          "error",
+          {
+            "toHaveBeenCalled": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben",
+            "toHaveBeenCalledWith": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben",
+            "toHaveBeenCalledTimes": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/**/*.{ts,js}", "examples/backend/**/*.{ts,js}"],
+      "rules": {
+        "@medusajs/no-async-workflow-constructor": "error",
+        "@medusajs/no-conditional-expressions-in-workflow": "error",
+        "@medusajs/no-console-log-in-workflow": "warn",
+        "@medusajs/no-direct-variable-mutation-in-workflow": "error",
+        "@medusajs/no-duplicate-step-id-in-workflow": "error",
+        "@medusajs/no-if-in-workflow-constructor": "error",
+        "@medusajs/no-loops-in-workflow": "error",
+        "@medusajs/no-nested-when-in-workflow": "error",
+        "@medusajs/no-new-date-in-workflow": "error",
+        "@medusajs/no-spread-in-workflow": "error",
+        "@medusajs/no-throw-in-transform": "error",
+        "@medusajs/no-throw-in-workflow-constructor": "error",
+        "@medusajs/no-try-catch-in-workflow": "error",
+        "@medusajs/no-wildcard-with-specific-fields": "warn",
+        "@medusajs/import-from-framework-not-internal": "warn",
+        "@medusajs/no-mikroorm-direct-import": "warn",
+        "@medusajs/use-medusa-error-not-generic-error": "warn",
+        "@medusajs/link-create-keys-modules-enum": "warn",
+        "@medusajs/prefer-container-registration-keys": "warn",
+        "@medusajs/prefer-link-over-remote-link": "warn",
+        "@medusajs/prefer-modules-enum": "warn",
+        "@medusajs/prices-in-major-units": "warn",
+        "@medusajs/step-id-kebab-case": "warn",
+        "@medusajs/step-must-return-step-response": "error",
+        "@medusajs/when-block-must-have-name": "warn",
+        "@medusajs/workflow-id-matches-export-or-filename": "warn",
+        "@medusajs/workflow-must-return-workflow-response": "error",
+        "@medusajs/zod-import-source": "warn"
+      }
+    },
+    {
+      "files": ["src/api/**/*.{ts,tsx}"],
+      "rules": {
+        "@medusajs/authenticate-flag-name-and-type": "error",
+        "@medusajs/no-deprecated-remote-query-config": "warn",
+        "@medusajs/no-service-mutations-in-api-route": "warn",
+        "@medusajs/route-file-naming": "error",
+        "@medusajs/route-handler-exports-uppercase": "error",
+        "@medusajs/route-params-must-be-defined": "error"
+      }
+    },
+    {
+      "files": ["src/api/**/*.{ts,tsx}", "src/admin/routes/**/*.{ts,tsx}"],
+      "rules": {
+        "@medusajs/route-dynamic-folder-syntax": "error"
+      }
+    },
+    {
+      "files": ["src/**/middleware.{ts,js}", "src/**/middlewares.{ts,js}"],
+      "rules": {
+        "@medusajs/allow-fields-must-be-global-middleware": "error",
+        "@medusajs/middleware-must-call-next": "warn",
+        "@medusajs/middlewares-file-location-and-name": "error",
+        "@medusajs/no-trailing-slash-in-route-matcher": "warn",
+        "@medusajs/prefer-allow-fields-middleware": "warn"
+      }
+    },
+    {
+      "files": ["src/providers/**/*.{ts,tsx}"],
+      "rules": {
+        "@medusajs/medusa-context-on-context-param": "warn",
+        "@medusajs/service-constructor-must-call-super": "error",
+        "@medusajs/service-methods-must-be-async": "error",
+        "@medusajs/use-inject-manager-on-public-methods": "warn"
+      }
+    },
+    {
+      "files": ["src/providers/**/index.{ts,js}"],
+      "rules": {
+        "@medusajs/module-name-snake-case": "error"
+      }
+    },
+    {
+      "files": ["src/providers/**/loaders/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "@medusajs/loader-must-be-exported-in-module-definition": "warn"
+      }
+    },
+    {
+      "files": ["src/providers/**/models/**/*.{ts,js}"],
+      "rules": {
+        "@medusajs/data-model-table-name-snake-case": "warn",
+        "@medusajs/link-no-cross-module-relationship": "error",
+        "@medusajs/no-reserved-default-properties-in-model": "error",
+        "@medusajs/primary-key-required": "warn"
+      }
+    },
+    {
+      "files": ["src/admin/**/*.{ts,tsx,js,jsx}"],
+      "rules": {
+        "@medusajs/admin-env-vars-import-meta": "warn",
+        "@medusajs/admin-no-medusa-utils-import": "error"
+      }
+    },
+    {
+      "files": ["src/admin/widgets/**/*.{tsx,jsx}", "src/admin/routes/**/page.{tsx,jsx}"],
+      "rules": {
+        "@medusajs/admin-component-must-be-arrow-function": "error",
+        "@medusajs/widget-zone-must-be-string-literal": "error"
+      }
+    },
+    {
+      "files": ["src/admin/widgets/**/*.{tsx,jsx}"],
+      "rules": {
+        "@medusajs/widget-must-export-config": "error",
+        "@medusajs/widget-must-have-default-export": "error"
+      }
+    },
+    {
+      "files": ["src/admin/routes/**/*.{tsx,jsx}"],
+      "rules": {
+        "@medusajs/ui-route-file-name-page-tsx": "error"
+      }
+    },
+    {
+      "files": ["src/admin/routes/**/page.{tsx,jsx}"],
+      "rules": {
+        "@medusajs/no-config-on-dynamic-ui-route": "warn",
+        "@medusajs/ui-route-config-via-define-route-config": "warn",
+        "@medusajs/ui-route-must-have-default-export": "error"
+      }
+    },
+    {
+      "files": ["src/links/**/*.{ts,tsx,js,mjs,cjs}"],
+      "rules": {
+        "@medusajs/link-uses-linkable-properties": "warn",
+        "@medusajs/read-only-link-requires-field": "error"
+      }
+    },
+    {
+      "files": ["src/subscribers/**/*.{ts,js}", "examples/backend/src/subscribers/**/*.{ts,js}"],
+      "rules": {
+        "@medusajs/subscriber-config-export-required": "error",
+        "@medusajs/subscriber-default-export-must-be-async": "error",
+        "@medusajs/subscriber-default-export-required": "error",
+        "@medusajs/prefer-workflow-event-over-module-event": "warn"
+      }
+    },
+    {
+      "files": ["src/jobs/**/*.{ts,js}"],
+      "rules": {
+        "@medusajs/scheduled-job-config-required": "error",
+        "@medusajs/scheduled-job-default-export-async": "error",
+        "@medusajs/scheduled-job-default-export-required": "error",
+        "@medusajs/scheduled-job-schedule-valid-cron": "error"
+      }
+    }
+  ],
+  "jsPlugins": ["@medusajs/eslint-plugin"]
+}

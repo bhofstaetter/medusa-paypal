@@ -1,0 +1,15 @@
+import type { IEventBusModuleService, Logger, MedusaContainer } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+
+import { PAYPAL_ALERT_EVENT, errorMessageOf } from '../../../providers/paypal/client';
+import type { PayPalAlert } from '../../../providers/paypal/client';
+
+export async function emitPayPalAlert(container: MedusaContainer, alert: PayPalAlert) {
+  try {
+    await container.resolve<IEventBusModuleService>(Modules.EVENT_BUS).emit({ name: PAYPAL_ALERT_EVENT, data: alert });
+  } catch (error) {
+    container
+      .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+      .error(`[paypal] could not emit alert ${alert.kind} ${alert.reference}: ${errorMessageOf(error)}`);
+  }
+}

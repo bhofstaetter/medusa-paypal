@@ -1,0 +1,59 @@
+import { MedusaError } from '@medusajs/framework/utils';
+
+import { retainedFeesOf } from './fees';
+import { bookedRefundValuesOf, refundIdsOf } from './refunds';
+import type { Intent } from './types';
+
+type Field =
+  | 'session_id'
+  | 'paypal_order_id'
+  | 'intent'
+  | 'currency_code'
+  | 'amount'
+  | 'status'
+  | 'authorization_id'
+  | 'capture_id';
+
+export function optionalString(data: Record<string, unknown> | undefined, field: Field): string | undefined {
+  const value = data?.[field];
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+export function requireString(data: Record<string, unknown> | undefined, field: Field): string {
+  const value = optionalString(data, field);
+  if (value === undefined) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, `PayPal payment data is missing "${field}"`);
+  }
+  return value;
+}
+
+export function requireIntent(data: Record<string, unknown> | undefined): Intent {
+  const value = requireString(data, 'intent');
+  if (value !== 'AUTHORIZE' && value !== 'CAPTURE') {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, `PayPal payment data has invalid "intent"`);
+  }
+  return value;
+}
+
+export function sessionDataOf(
+  data: Record<string, unknown> | undefined,
+  changes: Partial<Record<Field, string | null>> = {},
+): Record<string, unknown> {
+  const pick = (field: Field) => optionalString(data, field) ?? null;
+  const refundIds = refundIdsOf(data);
+  const bookedValues = bookedRefundValuesOf(data);
+  return {
+    ...(refundIds.length > 0 && { paypal_refund_ids: refundIds }),
+    ...(Object.keys(bookedValues).length > 0 && { paypal_refund_booked_values: bookedValues }),
+    ...retainedFeesOf(data),
+    session_id: pick('session_id'),
+    paypal_order_id: pick('paypal_order_id'),
+    intent: pick('intent'),
+    currency_code: pick('currency_code'),
+    amount: pick('amount'),
+    status: pick('status'),
+    authorization_id: pick('authorization_id'),
+    capture_id: pick('capture_id'),
+    ...changes,
+  };
+}

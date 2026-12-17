@@ -1,0 +1,274 @@
+# Troubleshooting
+
+For shop staff and developers who face a specific problem. Each section starts from a symptom and lists the steps.
+Sections marked "for developers" need curl or SQL.
+
+## Tools (for developers)
+
+**Admin token** for the admin API (Medusa standard; replace the placeholders):
+
+```sh
+curl -s -X POST "https://<backend>/auth/user/emailpass" \
+  -H "Content-Type: application/json" --data '{"email":"<admin-email>","password":"<password>"}'
+# Response: {"token":"<admin-token>"}; in every further call: -H "Authorization: Bearer <admin-token>"
+```
+
+**From PayPal to Medusa.** The details of a PayPal transaction or PayPal order show the payment session ID `payses_…` as
+`custom_id`. Refunds made through Medusa carry `custom_id` = `medusa-refund.<idempotency key>` at PayPal, or
+`medusa-refund.<SHA-256 of the key>` if the key is long or has other characters than letters, digits and `_.,-`. Find
+the payment:
+
+```sh
+curl -s -H "Authorization: Bearer <admin-token>" \
+  "https://<backend>/admin/payments?payment_session_id=<payses_…>&fields=%2Bdata"
+```
+
+An empty list means Medusa has no payment for this session. The payment names its `payment_collection_id`. The admin
+shows the order for it, or query the database. Example for PostgreSQL with the schema of Medusa 2.23.2, read-only:
+
+```sql
+-- Example: session, payment, cart and order for a session ID or PayPal ID
+select s.id as session_id, s.status, s.data->>'paypal_order_id' as paypal_order_id, s.data->>'status' as paypal_status,
+       p.id as payment_id, p.captured_at, p.canceled_at, cpc.cart_id, opc.order_id
+from payment_session s
+left join payment p on p.payment_session_id = s.id
+left join cart_payment_collection cpc on cpc.payment_collection_id = s.payment_collection_id and cpc.deleted_at is null
+left join order_payment_collection opc on opc.payment_collection_id = s.payment_collection_id and opc.deleted_at is null
+where s.id = '<payses_…>'   -- or: s.data->>'paypal_order_id' = '<PayPal order ID>'
+                            -- or: p.data->>'capture_id' = '<transaction code of the buyer>'
+```
+
+## Money taken, but no order
+
+In PayPal, an authorization only reserves money. A capture with status `COMPLETED` has charged it. `PENDING` is accepted
+but still under review.
+
+1. In PayPal, find the transaction by the buyer's email or the transaction code. Note status and `custom_id`.
+2. **Authorization without order:** nothing was charged. Reconciliation voids it after more than 1 hour and reports
+   `authorization-without-order`; with `PAYPAL_RECONCILIATION_AUTO_VOID=false` it only reports
+   `authorization-void-disabled`. Tell the buyer that the authorization will be released and ask them to order again.
+3. **`PENDING`:** do not refund and do not let the buyer pay again. PayPal is reviewing; the order is created with
+   `PAYMENT.CAPTURE.COMPLETED`. Look up the reason in the PayPal account, for example a currency the account must accept
+   first.
+4. **`COMPLETED`:** search Medusa with the payment session ID ([tools](#tools-for-developers)).
+   - Order exists: nothing to do. Point the buyer to the order.
+   - Session exists, no order: [resend the webhook](#resend-a-webhook) `PAYMENT.CAPTURE.COMPLETED` and check again after
+     a few seconds. If no order appears, refund in PayPal and inform the buyer.
+   - Session unknown: the session was deleted, or it was created after a backup that has since been restored. Refund in
+     PayPal and inform the buyer.
+5. If an alert already reported it (`capture-without-order`, `money-for-deleted-session`), follow the
+   [alert](alerts.md).
+6. If no webhook gets recorded at all, check for [rejected webhooks](#webhooks-are-rejected).
+
+The backend prevents a second payment for the same cart. While PayPal holds money, it refuses changes and a new payment
+with `PayPal already holds a payment for this cart …`.
+
+## Webhooks are rejected
+
+A wrong `PAYPAL_WEBHOOK_ID` causes no error at startup and no alert. The only sign in the log is
+`[paypal] Webhook rejected: …` for each webhook. Other signs:
+
+- Buyers who close the tab after approval get no order. Nothing was charged, and nothing is reported.
+- If cart completion breaks off after the capture, the webhook cannot repair it. Reconciliation reports the case after 1
+  hour.
+- Webhook alerts do not arrive: disputes, reversals, declined or pending captures, failed refunds.
+
+Fix: set `PAYPAL_WEBHOOK_ID` to the ID of the webhook in the PayPal app, restart the backend and
+[resend the webhooks](#resend-a-webhook). To check, use the test purchase with a closed tab from the
+[quick start](../README.md#quick-start), step 9.
+
+If PayPal shows the deliveries as failed with HTTP 400, the provider is not registered. The log then shows
+`Payment webhook error: Payment provider pp_paypal_paypal is not configured`. Check the payment module entry and
+`PAYPAL_CLIENT_ID` ([`medusa-config.ts`](setup.md#medusa-configts)).
+
+## No alert mails
+
+1. Search the log for `[shop] SHOP_ALERT_EMAIL is not set`: the variable is missing.
+2. Search the log for `An error occurred while processing paypal.alert:`. The next line names the reason
+   ([log lines](alerts.md#log-lines)).
+3. For developers: look at the stored mails. Medusa stores every notification with its status (`pending`, `success`,
+   `failure`):
+
+   ```sh
+   curl -s -H "Authorization: Bearer <admin-token>" \
+     "https://<backend>/admin/notifications?channel=email&order=-created_at&fields=%2Bstatus"
+   ```
+
+4. For developers: send a test mail. The plugin has no route or command for this. Add a script to the shop and run it
+   with `npx medusa exec ./src/scripts/test-alert-mail.ts`:
+
+   ```ts
+   import type { ExecArgs } from '@medusajs/framework/types';
+   import { Modules } from '@medusajs/framework/utils';
+
+   // Example: sends a mail through the same channel and template as the alert mails
+   export default async function testAlertMail({ container }: ExecArgs) {
+     await container.resolve(Modules.NOTIFICATION).createNotifications([
+       {
+         to: process.env.SHOP_ALERT_EMAIL ?? '',
+         channel: 'email',
+         template: 'paypal-alert',
+         data: { subject: 'PayPal alert: test', text: 'Test mail of the alert channel.' },
+       },
+     ]);
+   }
+   ```
+
+5. Does reconciliation run at all? Without `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` in the process it does nothing.
+   An open case writes a line on every run ([log lines](alerts.md#log-lines)). Without open cases there is no sign of
+   life.
+6. Search the log for `[paypal] Alert event failed` and `[paypal] could not emit alert`: the alert was not emitted, so
+   there is neither feed entry (notification behind the bell in the admin) nor mail. A reconciliation alert comes again
+   at the next run. For a webhook alert, [resend the webhook](#resend-a-webhook).
+
+Alerts whose mail failed come back only with the same alert ([details](alerts.md#how-alerts-arrive)).
+
+## Resend a webhook
+
+When an alert advises it, or after an outage.
+
+1. In the PayPal developer dashboard, open the webhook events of the app, in the live or sandbox view that matches the
+   environment. PayPal changes the menus from time to time. You need the list of delivered webhook events with the
+   option to resend an event.
+2. Find the event by the ID from the alert:
+
+   | Event                           | Resource ID =      |
+   | ------------------------------- | ------------------ |
+   | `PAYMENT.CAPTURE.COMPLETED`     | `capture_id`       |
+   | `PAYMENT.AUTHORIZATION.CREATED` | `authorization_id` |
+   | `CHECKOUT.ORDER.APPROVED`       | `paypal_order_id`  |
+
+   PayPal decides how long it keeps events for resending.
+
+3. Resend. Medusa processes the event about 5 s after it arrives.
+4. Check the result in the admin: the order or payment exists. The next reconciliation run confirms it: the
+   `[paypal] ALERT reconciliation` line for this session is gone.
+
+## Record a refund by hand (for developers)
+
+Only when Medusa shows less refunded than PayPal. This is the case with the alert `refund-not-recorded`, or for payment
+sessions older than 180 days. **Do not use the refund button in the admin:** it starts a new refund at PayPal, and while
+PayPal holds an unrecorded refund the provider rejects it with 400. Recording through the API with the key
+`paypal-refund:<refund ID>` only books the refund; PayPal pays nothing.
+
+Example with invented values: order of 49.90 €, 12.50 € refunded in the PayPal account.
+
+1. Read the alert: `session_id: payses_01ABC…`, `capture_id: 3C679366HH908993F`, open amount 12.50 EUR.
+2. In PayPal, look at the refunds of capture `3C679366HH908993F`: one refund `1JU08902781691411`, 12.50 EUR,
+   `COMPLETED`.
+3. In Medusa, look at the recorded refunds:
+
+   ```sh
+   curl -s -H "Authorization: Bearer <admin-token>" \
+     "https://<backend>/admin/payments?payment_session_id=payses_01ABC…"
+   ```
+
+   Result: payment `pay_01XYZ…`, `refunds` empty. The list includes refunds by default. So Medusa shows 12.50 € less.
+
+4. Record it. The amount is in the major currency unit and equals the amount of the PayPal refund:
+
+   ```sh
+   curl -s -X POST -H "Authorization: Bearer <admin-token>" -H "Content-Type: application/json" \
+     --data '{"amount":12.5,"idempotency_key":"paypal-refund:1JU08902781691411"}' \
+     "https://<backend>/admin/payments/pay_01XYZ…/refund"
+   ```
+
+   The provider records only if the refund belongs to this capture, is `COMPLETED`, is not yet recorded and the amount
+   matches. Otherwise it answers 400 with a reason, and nothing happens.
+
+5. If Medusa says the key already exists with a different amount, an earlier attempt used a wrong amount. Repeat with a
+   suffix: `paypal-refund:1JU08902781691411:2`. Everything after the second `:` is ignored.
+
+Afterwards the lock against new Medusa refunds of this payment is lifted.
+
+## Customer does not pay the payment link
+
+The plugin has no reminder and no deadline.
+
+- **Remind:** create the link again in the widget. It returns the same link. Send it to the customer yourself; a second
+  mail goes out only if the open amount changed or the first mail failed.
+- **What stays open:** the open collection blocks neither shipping nor further edits or returns. The edit lock applies
+  only to authorized PayPal payments. The link stays valid; the token does not expire.
+- **Close it**, as agreed with the customer:
+  - Paid another way, for example by bank transfer: mark the collection as paid in Medusa. The link then shows the
+    payment as paid and answers a payment attempt with 409.
+  - The extra amount is dropped: lower the total with another order edit. How Medusa adjusts the open collection is not
+    tested. Check the open payment widget afterwards.
+  - The whole order is dropped: cancel the order. This also refunds the main payment.
+
+## After an outage
+
+This applies to an outage, restart or crash of the backend.
+
+1. **Webhooks:** Medusa accepts webhooks with 200 as soon as the backend is reachable, and processes them in the
+   background, with Redis in up to 3 attempts, without Redis in one. If the backend was unreachable, PayPal retries
+   delivery by its own rules. This also applies if a proxy answered 502 or 503. Check the delivery status of the events
+   from the outage in the dashboard and [resend](#resend-a-webhook) the failed ones.
+2. **Without Redis,** webhooks that were accepted in the seconds before the restart but not yet processed are also lost.
+   PayPal shows them as delivered. Reconciliation reports missing records. Check disputes and reversals of that time in
+   the PayPal account.
+3. **Buyers who approved during the outage:** nothing was charged as long as completion did not run. If
+   `CHECKOUT.ORDER.APPROVED` arrives later, Medusa completes the purchase then, so the order is created later.
+4. **Reconciliation:** the next run checks all sessions in its windows. After the next full hour, look at feed and log.
+5. **Deleted sessions:** the backend remembers up to 1000 deleted sessions, only in memory and per process. A webhook
+   for one of them gives `money-for-deleted-session` or `approval-for-deleted-session`. After a restart, or in another
+   process, only Transaction Search detects money for them. Medusa assigns webhooks for unknown sessions to no cart and
+   records nothing. If Transaction Search is off, compare the PayPal transactions of the outage with the orders by hand.
+6. **Completion that ran during the crash:** with Redis, the webhook records the payment as soon as Medusa's lock on the
+   cart is free, after up to 120 s. Without Redis, a webhook accepted before the crash is lost. Reconciliation then
+   reports the case after 1 hour, for example `payment-not-recorded`, `capture-without-order-transaction` or
+   `capture-without-order`.
+
+**PayPal unreachable** while the backend runs:
+
+| Where                             | Effect                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------- |
+| Checkout                          | No payment session; the component shows an error with a retry button            |
+| Cart with a paid payment session  | Changes fail with 500; the cart stays unchanged                                 |
+| Capture, refund in the admin      | Error `PayPal <action> failed: …`, possibly with a PayPal debug ID              |
+| Cancel in manual-capture mode     | Order canceled, alert `void-failed`                                             |
+| Abandoning a payment-link payment | 409, PayPal did not answer the check; try again later                           |
+| Incoming webhook                  | `[paypal] Webhook processing failed: …` (warn); the event is dropped, resend it |
+| Reconciliation                    | `[paypal] reconciliation failed for session …` per session; next run catches up |
+
+## After a database restore
+
+A restore is unlikely, but reconciliation then acts on the old state. In manual-capture mode it voids authorizations of
+orders created after the backup. **Before the first start after a restore, set
+`PAYPAL_RECONCILIATION_AUTO_VOID=false`.** Reconciliation and Transaction Search then void nothing at PayPal and only
+report (`authorization-void-disabled`, `canceled-order-authorization-open`). The switch does not stop the provider: if a
+buyer from the gap changes the restored cart or starts a new payment there, Medusa deletes the old payment session, and
+the provider voids its authorization.
+
+What reconciliation does with the old state:
+
+- **Manual capture, without the switch:** orders created after the backup are missing. Their sessions are in the backup
+  without an order if they were created before the backup. If their authorization is still open at PayPal and older than
+  1 hour, reconciliation voids it at the next full hour after the start and reports `authorization-without-order`. The
+  money of these orders can then no longer be captured.
+- **Auto-capture:** only reports, no action (`capture-without-order`).
+- Captures in the admin after the backup: `capture-not-recorded`. Capture in the admin; PayPal does not capture again.
+- Orders canceled after the backup are active again. In manual-capture mode reconciliation reports
+  `authorization-lost-at-paypal`; cancel the order again. In auto-capture mode first record the refund by hand (next
+  point), then cancel; Medusa then refunds nothing more.
+- Medusa refunds after the backup: `refund-not-recorded`.
+  [Record them by hand](#record-a-refund-by-hand-for-developers). Refunds made directly in PayPal are recorded
+  correctly.
+- **Transaction Search,** without the switch, also voids authorizations for sessions the database does not know at all.
+
+Steps:
+
+1. Before the start, set `PAYPAL_RECONCILIATION_AUTO_VOID=false`. `PAYPAL_TRANSACTION_SEARCH` can stay on; with the
+   switch it only reports.
+2. In PayPal, list the payments between backup and restore (`custom_id` = payment session ID).
+3. To save orders from the gap, [resend the webhook](#resend-a-webhook) for every payment of the gap whose session the
+   backup knows: `CHECKOUT.ORDER.APPROVED`, `PAYMENT.AUTHORIZATION.CREATED` or `PAYMENT.CAPTURE.COMPLETED`. Medusa then
+   completes the cart if amount and shipping address still match. This path follows from the code and is not tested in
+   the sandbox.
+4. Medusa does not record payments for sessions the backup does not know, not even by webhook. Refund or void them in
+   PayPal and inform the buyers.
+5. If clarification takes longer, start the backend without PayPal ([running without PayPal](setup.md#medusa-configts)).
+   Or do not start the backend until it is clear. Without the provider, Medusa answers webhooks with 400; resend them
+   afterwards.
+6. After the first run, check every alert in PayPal before you act in the admin.
+7. Remove `PAYPAL_RECONCILIATION_AUTO_VOID` only when the gap is resolved. Automatic voiding is then active again.

@@ -1,0 +1,149 @@
+import { PaymentActions } from '@medusajs/framework/utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createService, errorBody, mockPayPal } from '../_testing';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
+const verified = { [VERIFY]: { body: { verification_status: 'SUCCESS' } } };
+const headers: Record<string, unknown> = {
+  'paypal-auth-algo': 'SHA256withRSA',
+  'paypal-cert-url': 'https://api.paypal.com/cert.pem',
+  'paypal-transmission-id': 'tx-1',
+  'paypal-transmission-sig': 'sig',
+  'paypal-transmission-time': '2026-01-01T00:00:00Z',
+};
+
+const deliver = (
+  event: Record<string, unknown>,
+  sent: Record<string, unknown> = headers,
+  rawData = JSON.stringify(event),
+) => createService().service.getWebhookActionAndData({ data: event, rawData, headers: sent });
+
+describe('signature headers', () => {
+  it('fails without verifying when a header is not a string', async () => {
+    const calls = mockPayPal(verified);
+    const { service } = createService();
+
+    const result = await service.getWebhookActionAndData({
+      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED' },
+      rawData: '{}',
+      headers: { ...headers, 'paypal-transmission-sig': 5 },
+    });
+
+    expect(result).toEqual({ action: PaymentActions.FAILED });
+    expect(calls).toEqual([]);
+  });
+
+  it.each(Object.keys(headers))('fails without verifying when only %s is missing', async (missing) => {
+    const calls = mockPayPal(verified);
+    const { [missing]: _removed, ...rest } = headers;
+
+    expect(await deliver({ event_type: 'PAYMENT.CAPTURE.COMPLETED' }, rest)).toEqual({ action: PaymentActions.FAILED });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('failure reporting', () => {
+  it('fails silently on a body that is not JSON', async () => {
+    mockPayPal(verified);
+    const { service, logged } = createService();
+
+    const result = await service.getWebhookActionAndData({ data: {}, rawData: '{nope', headers });
+
+    expect(result).toEqual({ action: PaymentActions.FAILED });
+    expect(logged).toEqual([]);
+  });
+
+  it('logs why the verification request failed', async () => {
+    mockPayPal({ [VERIFY]: { status: 500, body: errorBody('INTERNAL_SERVER_ERROR') } });
+    const { service, logged } = createService();
+
+    const result = await service.getWebhookActionAndData({
+      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED' },
+      rawData: '{"event_type":"PAYMENT.CAPTURE.COMPLETED"}',
+      headers,
+    });
+
+    expect(result).toEqual({ action: PaymentActions.FAILED });
+    expect(logged).toEqual([
+      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 500 INTERNAL_SERVER_ERROR (debug id debug1)',
+    ]);
+  });
+});
+
+describe('rejected signature', () => {
+  it('logs the likely wrong webhook id when PayPal does not confirm the signature', async () => {
+    mockPayPal({ [VERIFY]: { body: { verification_status: 'FAILURE' } } });
+    const { service, logged } = createService();
+
+    const result = await service.getWebhookActionAndData({
+      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED', id: 'WH-1' },
+      rawData: '{}',
+      headers,
+    });
+
+    expect(result).toEqual({ action: PaymentActions.FAILED });
+    expect(logged).toEqual([
+      '[paypal] Webhook rejected: PayPal did not confirm the signature; check that PAYPAL_WEBHOOK_ID is the ID of this webhook in the PayPal app (event "PAYMENT.CAPTURE.COMPLETED" "WH-1")',
+    ]);
+  });
+
+  it('logs only bounded strings of the untrusted event', async () => {
+    mockPayPal({ [VERIFY]: { body: { verification_status: 'FAILURE' } } });
+    const { service, logged } = createService();
+
+    await service.getWebhookActionAndData({ data: { event_type: 'X'.repeat(500), id: 5 }, rawData: '{}', headers });
+
+    expect(logged).toEqual([expect.stringMatching(new RegExp(`\\(event "X{64}"\\)$`))]);
+  });
+
+  it('stays silent when signature headers are missing', async () => {
+    mockPayPal(verified);
+    const { service, logged } = createService();
+
+    await service.getWebhookActionAndData({ data: { event_type: 'X' }, rawData: '{}', headers: {} });
+
+    expect(logged).toEqual([]);
+  });
+});
+
+describe('incomplete events', () => {
+  it.each([
+    ['an approved order without resource', { event_type: 'CHECKOUT.ORDER.APPROVED' }],
+    ['an approved order without purchase units', { event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER1' } }],
+    [
+      'an approved order whose purchase unit is empty',
+      { event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER1', purchase_units: [{}] } },
+    ],
+    [
+      'an approved order whose purchase unit has no amount',
+      {
+        event_type: 'CHECKOUT.ORDER.APPROVED',
+        resource: { id: 'ORDER1', purchase_units: [{ custom_id: 'payses_1' }] },
+      },
+    ],
+    ['a capture without resource', { event_type: 'PAYMENT.CAPTURE.COMPLETED' }],
+    [
+      'a capture without amount',
+      { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP1', custom_id: 'payses_1' } },
+    ],
+    ['an event without type', { resource: { id: 'CAP1', custom_id: 'payses_1' } }],
+  ])('does not support %s', async (_name, event) => {
+    mockPayPal(verified);
+
+    expect(await deliver(event)).toEqual({ action: PaymentActions.NOT_SUPPORTED });
+  });
+
+  it('still raises an alert for a manual event without resource', async () => {
+    mockPayPal(verified);
+    const { service, logged } = createService();
+    const event = { event_type: 'PAYMENT.CAPTURE.REVERSED' };
+
+    const result = await service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers });
+
+    expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
+    expect(logged).toEqual(['[paypal] ALERT webhook {"event_type":"PAYMENT.CAPTURE.REVERSED"}']);
+  });
+});
