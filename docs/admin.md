@@ -176,7 +176,9 @@ longer holds the authorization: voided, declined or expired. This blocks the ord
 ## PayPal fees
 
 The "PayPal fees" widget shows gross, PayPal fee and net of the capture for each payment. For each refund it shows the
-refunded fee with the refund ID, also for refunds recorded from PayPal.
+refunded fee with the refund ID, also for refunds recorded from PayPal. "Paid with" shows the PayPal button the buyer
+clicked (`paypal`, `card`, `sepa`, …) if the storefront sent it ([Storefront](storefront.md#checkout)); it is what the
+buyer's browser reported, not a confirmation by PayPal.
 
 - A payment through a payment link is a separate payment with its own fees.
 - Whether PayPal returns fees on refunds is up to PayPal. The widget shows the fee PayPal reports for each refund.

@@ -55,7 +55,9 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
     text. Replace the component with your own message.
   - If `start` throws, the component shows an error with a retry button.
   - Keep `start` stable with `useCallback`. Every new function starts a new payment.
-- `onApprove` has the type `({ paypalOrderId, retry, restart }) => Promise<void>`. It never runs twice at the same time.
+- `onApprove` has the type `({ paypalOrderId, fundingSource, retry, restart }) => Promise<void>`. It never runs twice at
+  the same time. `fundingSource` is the button the buyer clicked as the PayPal JS SDK names it (`paypal`, `card`,
+  `sepa`, …), or `undefined`. Send it with the completion (below) so the admin shows it.
 - `retry()` calls `start` again.
 - `restart()` first calls `onRestart` and waits for it, then calls `start` again. In `onRestart`, reload the cart or
   order data of the page, for example `router.invalidate()` with TanStack Router. If `onRestart` throws or rejects, the
@@ -76,7 +78,11 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
    most one per provider. Return `data.paypal_order_id` and `data.intent` from `start`. If the answer is 400
    `PayPal already holds a payment for this cart …`, return `null` and show that
    [PayPal holds money](#paypal-holds-money).
-2. **After approval:** `POST /store/carts/:id/complete`.
+2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
+   SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
+   `funding_source` in the PayPal payment data if it is 1 to 20 lower-case letters or digits, and ignores it otherwise.
+   It is the buyer's claim, shown to staff only; the plugin decides nothing on it. Neither PayPal's order nor its
+   webhooks tell which button was used.
 3. **On a decline,** read the state of the PayPal payment session: `GET /store/carts/:id` with `fields` =
    `payment_collection.payment_sessions.provider_id`, `….status`, `….data`. The example has the full paths. `status` is
    Medusa's session status; `data.status` is the status of the PayPal order.
@@ -162,11 +168,11 @@ The token is in the URL fragment, which the browser never sends to a server. So:
 - Send the token only in a header or body, never in a URL. Medusa's request log records URLs with query, and a token
   only in the query counts as missing.
 
-| Method and path                          | Input                          | Success                           |
-| ---------------------------------------- | ------------------------------ | --------------------------------- |
-| `GET /store/payment-links/:id`           | header `x-payment-link-token`  | 200 `{ payment_link: { … } }`     |
-| `POST /store/payment-links/:id/paypal`   | body `{ token }`, nothing else | 200 `{ paypal_order_id, intent }` |
-| `POST /store/payment-links/:id/complete` | body `{ token }`, nothing else | 200 `{ status: 'paid' }`          |
+| Method and path                          | Input                                    | Success                           |
+| ---------------------------------------- | ---------------------------------------- | --------------------------------- |
+| `GET /store/payment-links/:id`           | header `x-payment-link-token`            | 200 `{ payment_link: { … } }`     |
+| `POST /store/payment-links/:id/paypal`   | body `{ token }`, nothing else           | 200 `{ paypal_order_id, intent }` |
+| `POST /store/payment-links/:id/complete` | body `{ token, paypal_funding_source? }` | 200 `{ status: 'paid' }`          |
 
 - `payment_link` contains `order_display_id`, `currency_code`, `amount`, `status` and
   `items: [{ id, title, quantity, total }]`.
