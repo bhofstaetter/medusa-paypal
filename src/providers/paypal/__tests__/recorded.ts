@@ -85,7 +85,10 @@ export type RecordedOrderStatus = keyof typeof ORDERS;
 export type RecordedAuthorizationStatus = keyof typeof AUTHORIZATIONS;
 export type RecordedCaptureStatus = keyof typeof CAPTURES;
 
-export const recordedOrder = (status: RecordedOrderStatus) => recordedBody<RecordedOrder>(...ORDERS[status]);
+export function recordedOrder(status: RecordedOrderStatus): RecordedOrder {
+  const [name, step] = ORDERS[status];
+  return recordedBody(name, step);
+}
 
 const paymentOf = (kind: keyof Payments, [name, step]: readonly [string, string]) => {
   const payment = recordedBody<RecordedOrder>(name, step).purchase_units[0]?.payments?.[kind]?.[0];
@@ -116,7 +119,32 @@ const EVENTS: Record<string, readonly [string, string]> = {
 };
 
 // A webhook event PayPal sent for one of our orders, or else the simulator's sample of that type
-export function recordedEvent(type: string): Record<string, unknown> & { event_type: string; resource: Record<string, unknown> } {
+export function recordedEvent(
+  type: string,
+): Record<string, unknown> & { event_type: string; resource: Record<string, unknown> } {
   const [name, step] = EVENTS[type] ?? ['webhook-events-simulated', type];
   return recordedBody(name, step);
+}
+
+type TransactionInfo = Record<string, unknown> & { transaction_event_code: string; transaction_status: string };
+type SearchPage = Record<string, unknown> & { transaction_details: { transaction_info: TransactionInfo }[] };
+
+// One Transaction Search row per event code and status, as PayPal listed it (T0006 S, T0200 S, T1107 S, T1300 P,
+// T1300 S, T1302 V, T1900 S, T9900 S); other codes and statuses are in unrecordable.ts
+export function recordedTransaction(code: string, status: string): TransactionInfo | undefined {
+  return recordedBody<SearchPage>('transaction-search', 'search').transaction_details.find(
+    ({ transaction_info }) =>
+      transaction_info.transaction_event_code === code && transaction_info.transaction_status === status,
+  )?.transaction_info;
+}
+
+// A search answer as PayPal sends it, listing these rows on one page of several
+export function recordedSearchPage(rows: { transaction_info: object }[], page = 1, totalPages = 1) {
+  return {
+    ...recordedBody<SearchPage>('transaction-search', 'search'),
+    transaction_details: rows,
+    page,
+    total_items: rows.length,
+    total_pages: totalPages,
+  };
 }

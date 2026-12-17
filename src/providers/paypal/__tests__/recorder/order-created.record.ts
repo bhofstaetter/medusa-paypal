@@ -4,18 +4,34 @@ import { recordScenario, requiredEnv, sandboxService, settled } from './record';
 
 const NOT_A_PAYPAL_ORDER = '0000000000000000X';
 
+const token = (secret: string) =>
+  fetch('https://api-m.sandbox.paypal.com/v1/oauth2/token', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${requiredEnv('PAYPAL_CLIENT_ID')}:${secret}`).toString('base64')}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials',
+  });
+
+const checkout = (unitPrice: string) => ({
+  shipping_address: {
+    first_name: 'Erika',
+    last_name: 'Muster',
+    address_1: 'Musterstrasse 1',
+    address_2: null,
+    city: 'Berlin',
+    province: null,
+    postal_code: '10115',
+    country_code: 'de',
+  },
+  items: [{ title: 'Ofen', quantity: 1, unit_price: unitPrice }],
+  totals: { item_subtotal: unitPrice, shipping_subtotal: '0.50', discount_subtotal: '0' },
+});
+
 // An order the buyer never approved: creating, reading and updating it, and PayPal's refusals around it
 it('order-created', async () => {
   await recordScenario('order-created', async ({ client, sessionId, step }) => {
-    const token = (secret: string) =>
-      fetch('https://api-m.sandbox.paypal.com/v1/oauth2/token', {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${Buffer.from(`${requiredEnv('PAYPAL_CLIENT_ID')}:${secret}`).toString('base64')}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: 'grant_type=client_credentials',
-      });
     await step('token', () => token(requiredEnv('PAYPAL_CLIENT_SECRET')), { token: true });
     await step('token wrong secret', () => token('wrong-secret'), { token: true });
     const service = sandboxService({ auto_capture: false });
@@ -69,20 +85,6 @@ it('order-created-with-details', async () => {
   await recordScenario('order-created-with-details', async ({ client, sessionId, step }) => {
     const service = sandboxService({ auto_capture: true });
     const session_id = sessionId('payses_1');
-    const checkout = (unitPrice: string) => ({
-      shipping_address: {
-        first_name: 'Erika',
-        last_name: 'Muster',
-        address_1: 'Musterstrasse 1',
-        address_2: null,
-        city: 'Berlin',
-        province: null,
-        postal_code: '10115',
-        country_code: 'de',
-      },
-      items: [{ title: 'Ofen', quantity: 1, unit_price: unitPrice }],
-      totals: { item_subtotal: unitPrice, shipping_subtotal: '0.50', discount_subtotal: '0' },
-    });
     const { id } = await step('create order', () =>
       service.initiatePayment({
         amount: 10.5,

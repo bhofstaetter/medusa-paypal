@@ -1,5 +1,7 @@
 // PayPal answers the sandbox cannot be made to send for an order of ours. They are the only hand-written PayPal payloads
 // in the tests; each starts from a recorded answer of the same object and changes only what the state changes.
+import { MedusaError } from '@medusajs/framework/utils';
+
 import {
   isRecordedAuthorizationStatus,
   isRecordedCaptureStatus,
@@ -7,6 +9,7 @@ import {
   recordedCapture,
   recordedEvent,
   recordedRefund,
+  recordedTransaction,
 } from './recorded';
 
 type Payment = Record<string, unknown>;
@@ -45,7 +48,10 @@ function statusDetailsOf(eventType: string): unknown {
 function stateOf(states: Record<string, Payment>, kind: string, status: string): Payment {
   const state = states[status];
   if (!state) {
-    throw new Error(`No recorded or unrecordable PayPal ${kind} with status ${status}`);
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `No recorded or unrecordable PayPal ${kind} with status ${status}`,
+    );
   }
   return state;
 }
@@ -73,7 +79,12 @@ export const TRANSACTION_SEARCH_NOT_PERMITTED = {
   name: 'NOT_AUTHORIZED',
   message: 'Authorization failed due to insufficient permissions.',
   debug_id: 'debug1',
-  details: [{ issue: 'PERMISSION_DENIED', description: 'You do not have permission to access or perform operations on this resource.' }],
+  details: [
+    {
+      issue: 'PERMISSION_DENIED',
+      description: 'You do not have permission to access or perform operations on this resource.',
+    },
+  ],
 };
 
 // Error answers for statuses and issues PayPal sends only on its own failures (5xx, 429, 401 on an expired token) or
@@ -85,4 +96,25 @@ export function errorBody(name: string, ...issues: string[]) {
     debug_id: 'debug1',
     ...(issues.length > 0 ? { details: issues.map((issue) => ({ issue })) } : {}),
   };
+}
+
+// Transaction Search rows the sandbox account has not listed, by event code and status, and why
+const UNRECORDED_TRANSACTIONS: Record<string, string> = {
+  'T1106 S': 'payment reversal, needs a chargeback',
+  'T1301 S': 'reauthorization, needs an authorization past its 3-day honor period',
+};
+
+export function transactionOf(code: string, status: string): Record<string, unknown> {
+  const recorded = recordedTransaction(code, status);
+  if (recorded) {
+    return recorded;
+  }
+  if (!UNRECORDED_TRANSACTIONS[`${code} ${status}`]) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `No recorded or unrecordable Transaction Search row ${code} ${status}`,
+    );
+  }
+  const base = recordedTransaction(code, 'S') ?? recordedTransaction('T0006', 'S');
+  return { ...base, transaction_event_code: code, transaction_status: status };
 }
