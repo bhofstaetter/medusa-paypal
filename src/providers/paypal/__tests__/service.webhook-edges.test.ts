@@ -61,14 +61,14 @@ describe('failure reporting', () => {
     const { service, logged } = createService();
 
     const result = await service.getWebhookActionAndData({
-      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED' },
-      rawData: '{"event_type":"PAYMENT.CAPTURE.COMPLETED"}',
+      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED', id: 'WH-1' },
+      rawData: '{"event_type":"PAYMENT.CAPTURE.COMPLETED","id":"WH-1"}',
       headers,
     });
 
     expect(result).toEqual({ action: PaymentActions.FAILED });
     expect(logged).toEqual([
-      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 500 INTERNAL_SERVER_ERROR (debug id debug1)',
+      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 500 INTERNAL_SERVER_ERROR (debug id debug1); resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-1")',
     ]);
   });
 });

@@ -206,9 +206,10 @@ Only in the log, with no feed entry:
 - `[paypal] Transaction Search not permitted …` (warn): permission missing, on every run.
 - `[paypal] Webhook rejected: PayPal did not confirm the signature; …` (error):
   [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
-- `[paypal] Webhook processing failed: …` (warn): webhook not processed.
-- `[paypal] Webhook dropped: no PayPal signature headers; …` (warn): scanners send these too. If the line names a
-  PayPal event type, a reverse proxy strips the `paypal-*` headers.
+- `[paypal] Webhook processing failed: …` (warn): webhook not processed, for example during a PayPal outage. The line
+  names the event; [resend it](troubleshooting.md#resend-a-webhook).
+- `[paypal] Webhook dropped: no PayPal signature headers; …` (warn): scanners send these too. If the line names a PayPal
+  event type, a reverse proxy strips the `paypal-*` headers.
 - `[paypal] Alert event failed: …` (warn) and `[paypal] could not emit alert …` (error): no feed entry, no mail.
 - `[shop] SHOP_ALERT_EMAIL is not set, …` (warn): a mail alert went only to the feed.
 - `[shop] SHOP_NOTIFICATION_LOCALE "<tag>" is not supported (de, en), …` (warn): [Languages](setup.md#languages).

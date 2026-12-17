@@ -58,6 +58,7 @@ import type { Intent, PayPalEnvironment, PayPalOrder, PayPalOrderPayment } from 
 import { voidAuthorization } from './lib/void-authorization';
 import {
   deletedSessionAlertOf,
+  failedWebhookLogOf,
   rejectedWebhookLogOf,
   requiresManualAction,
   unsignedWebhookLogOf,
@@ -458,7 +459,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       }
       return result;
     } catch (error) {
-      this.logger.warn(`[paypal] Webhook processing failed: ${errorMessageOf(error)}`);
+      this.logger.warn(failedWebhookLogOf(payload.data, errorMessageOf(error)));
       return { action: PaymentActions.FAILED };
     }
   }

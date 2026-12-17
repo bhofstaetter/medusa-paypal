@@ -83,6 +83,10 @@ export function rejectedWebhookLogOf(event: WebhookEvent): string {
   return `[paypal] Webhook rejected: PayPal did not confirm the signature; check that PAYPAL_WEBHOOK_ID is the ID of this webhook in the PayPal app ${loggedEventOf(event)}`;
 }
 
+export function failedWebhookLogOf(event: WebhookEvent, reason: string): string {
+  return `[paypal] Webhook processing failed: ${reason}; resend the event in PayPal ${loggedEventOf(event)}`;
+}
+
 export function unsignedWebhookLogOf(event: WebhookEvent): string {
   return `[paypal] Webhook dropped: no PayPal signature headers; if PayPal sent it, check that the reverse proxy forwards the paypal-* headers ${loggedEventOf(event)}`;
 }
