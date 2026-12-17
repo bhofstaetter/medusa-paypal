@@ -419,11 +419,8 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
-    try {
-      return { status: paymentStatusOf(await this.getOrder(requireString(input.data, 'paypal_order_id'))) };
-    } catch {
-      return { status: 'pending' };
-    }
+    // Errors propagate: a guessed status could misreport money PayPal holds
+    return { status: paymentStatusOf(await this.getOrder(requireString(input.data, 'paypal_order_id'))) };
   }
 
   async getWebhookActionAndData(payload: ProviderWebhookPayload['payload']): Promise<WebhookActionResult> {

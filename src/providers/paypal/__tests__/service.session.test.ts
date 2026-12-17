@@ -328,7 +328,7 @@ describe('getPaymentStatus', () => {
     ['PAYER_ACTION_REQUIRED', undefined, 'requires_more'],
     ['VOIDED', undefined, 'canceled'],
     ['COMPLETED', authorizedPayments, 'authorized'],
-    ['COMPLETED', capturedPayments, 'authorized'],
+    ['COMPLETED', capturedPayments, 'captured'],
     ['COMPLETED', { authorizations: [{ id: 'A', status: 'VOIDED' }] }, 'canceled'],
   ])('maps %s to the Medusa status', async (status, payments, expected) => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order(status, payments) } });
@@ -337,11 +337,13 @@ describe('getPaymentStatus', () => {
     expect(await service.getPaymentStatus({ data: sessionData() })).toEqual({ status: expected });
   });
 
-  it('reports pending when PayPal fails', async () => {
+  it('throws when PayPal fails instead of reporting pending', async () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { status: 503 } });
     const { service } = createService();
 
-    expect(await service.getPaymentStatus({ data: sessionData() })).toEqual({ status: 'pending' });
+    await expect(service.getPaymentStatus({ data: sessionData() })).rejects.toMatchObject({
+      message: 'PayPal get order failed: 503 UNKNOWN',
+    });
   });
 });
 

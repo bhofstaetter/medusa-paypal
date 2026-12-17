@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { authorizationAged, createService, mockPayPal, order, sessionData } from '../_testing';
+import { authorizationAged, createService, errorBody, mockPayPal, order, payPalTime, sessionData } from '../_testing';
 import { heldPaymentOf } from '../lib/orders';
 import type { PayPalOrder } from '../lib/types';
 
@@ -148,20 +148,88 @@ const statusOf = async (body: unknown) => {
 };
 
 describe('getPaymentStatus', () => {
-  it.each([
-    ['without purchase units', { id: 'ORDER1', status: 'COMPLETED' }],
-    ['without payments', order('COMPLETED')],
-    ['without authorizations', order('COMPLETED', {})],
-    ['with an empty authorization list', order('COMPLETED', { authorizations: [] })],
-    ['with a capture only', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'COMPLETED' }] })],
-  ])('treats a completed order %s as authorized', async (_name, body) => {
-    expect(await statusOf(body)).toBe('authorized');
+  it.each<[string, string, unknown]>([
+    ['a CREATED order', 'pending', order('CREATED')],
+    ['an APPROVED order', 'pending', order('APPROVED')],
+    ['a PAYER_ACTION_REQUIRED order', 'requires_more', order('PAYER_ACTION_REQUIRED')],
+    ['a VOIDED order', 'canceled', order('VOIDED')],
+    ['a completed order without purchase units', 'pending', { id: 'ORDER1', status: 'COMPLETED' }],
+    ['a completed order without payments', 'pending', order('COMPLETED')],
+    ['a completed order with an empty authorization list', 'pending', order('COMPLETED', { authorizations: [] })],
+    ['a COMPLETED capture', 'captured', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'COMPLETED' }] })],
+    [
+      'a PARTIALLY_REFUNDED capture',
+      'captured',
+      order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PARTIALLY_REFUNDED' }] }),
+    ],
+    ['a REFUNDED capture', 'captured', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'REFUNDED' }] })],
+    ['a PENDING capture', 'pending', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PENDING' }] })],
+    ['a DECLINED capture', 'error', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'DECLINED' }] })],
+    ['a FAILED capture', 'error', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'FAILED' }] })],
+    [
+      'a COMPLETED capture of a captured authorization',
+      'captured',
+      order('COMPLETED', {
+        authorizations: [authorizationAged('AUTH1', 1, 'CAPTURED')],
+        captures: [{ id: 'CAP1', status: 'COMPLETED' }],
+      }),
+    ],
+    [
+      'a live CREATED authorization',
+      'authorized',
+      order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 1)] }),
+    ],
+    [
+      'a live authorization next to a newer VOIDED one',
+      'authorized',
+      order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 2), authorizationAged('AUTH2', 1, 'VOIDED')] }),
+    ],
+    [
+      'an expired CREATED authorization',
+      'canceled',
+      order('COMPLETED', {
+        authorizations: [{ id: 'AUTH1', status: 'CREATED', expiration_time: payPalTime(NOW.getTime() - HOUR_MS) }],
+      }),
+    ],
+    [
+      'a PENDING authorization',
+      'pending',
+      order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 0, 'PENDING')] }),
+    ],
+    [
+      'a VOIDED authorization',
+      'canceled',
+      order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 1, 'VOIDED')] }),
+    ],
+    [
+      'a DENIED authorization',
+      'error',
+      order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 1, 'DENIED')] }),
+    ],
+    [
+      'a CAPTURED authorization whose capture PayPal does not list',
+      'pending',
+      order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 1, 'CAPTURED')] }),
+    ],
+  ])('maps %s to %s', async (_name, status, body) => {
+    expect(await statusOf(body)).toBe(status);
   });
 
-  it('treats a completed order with a voided authorization as canceled', async () => {
-    expect(await statusOf(order('COMPLETED', { authorizations: [{ id: 'AUTH1', status: 'VOIDED' }] }))).toBe(
-      'canceled',
-    );
+  it('throws instead of guessing when PayPal does not answer', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') } });
+
+    await expect(createService().service.getPaymentStatus({ data: sessionData() })).rejects.toMatchObject({
+      message: 'PayPal get order failed: 404 RESOURCE_NOT_FOUND (debug id debug1)',
+    });
+  });
+
+  it('throws when the session has no PayPal order', async () => {
+    await expect(
+      createService().service.getPaymentStatus({ data: sessionData({ paypal_order_id: null }) }),
+    ).rejects.toMatchObject({
+      type: MedusaError.Types.INVALID_DATA,
+      message: 'PayPal payment data is missing "paypal_order_id"',
+    });
   });
 });
 

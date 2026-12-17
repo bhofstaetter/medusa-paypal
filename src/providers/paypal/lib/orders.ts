@@ -153,28 +153,35 @@ function settledStatusOf(paymentStatus: string): AuthorizePaymentOutput['status'
     case 'PARTIALLY_REFUNDED':
     case 'REFUNDED':
       return 'captured';
+    case 'CREATED':
+      return 'authorized';
     case 'VOIDED':
       return 'canceled';
     case 'DECLINED':
     case 'DENIED':
     case 'FAILED':
       return 'error';
-    case 'PENDING':
-      return 'pending';
+    // PENDING, and an authorization CAPTURED/PARTIALLY_CAPTURED without a listed capture: never claim money
     default:
-      return 'authorized';
+      return 'pending';
   }
 }
 
 export function paymentStatusOf(order: PayPalOrder): PaymentSessionStatus {
-  switch (order.status) {
-    case 'PAYER_ACTION_REQUIRED':
-      return 'requires_more';
-    case 'VOIDED':
-      return 'canceled';
-    case 'COMPLETED':
-      return paymentsOf(order)?.authorizations?.[0]?.status === 'VOIDED' ? 'canceled' : 'authorized';
-    default:
-      return 'pending';
+  if (order.status === 'PAYER_ACTION_REQUIRED') {
+    return 'requires_more';
   }
+  if (order.status === 'VOIDED') {
+    return 'canceled';
+  }
+  const capture = firstCaptureOf(order);
+  if (capture) {
+    return settledStatusOf(capture.status);
+  }
+  const live = capturableAuthorizationOf(order);
+  if (live) {
+    return isExpired(live) ? 'canceled' : 'authorized';
+  }
+  const latest = newestOf(paymentsOf(order)?.authorizations ?? []);
+  return latest ? settledStatusOf(latest.status) : 'pending';
 }
