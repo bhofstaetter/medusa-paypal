@@ -21,7 +21,7 @@
           "paypal-debug-id": "debug1"
         },
         "body": {
-          "id": "WH-1",
+          "id": "WH-2",
           "create_time": "2018-08-15T21:30:35.780Z",
           "resource_type": "refund",
           "event_type": "PAYMENT.CAPTURE.REVERSED",
@@ -69,13 +69,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-1",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-1/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -106,7 +106,7 @@
           "paypal-debug-id": "debug2"
         },
         "body": {
-          "id": "WH-2",
+          "id": "WH-3",
           "create_time": "2019-02-14T22:20:08.370Z",
           "resource_type": "capture",
           "event_type": "PAYMENT.CAPTURE.DENIED",
@@ -158,13 +158,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-3",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-3/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -195,7 +195,7 @@
           "paypal-debug-id": "debug3"
         },
         "body": {
-          "id": "WH-3",
+          "id": "WH-4",
           "create_time": "2022-12-13T19:13:07.251Z",
           "resource_type": "capture",
           "event_type": "PAYMENT.CAPTURE.DECLINED",
@@ -276,13 +276,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-3",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-4",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-3/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-4/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -313,7 +313,7 @@
           "paypal-debug-id": "debug4"
         },
         "body": {
-          "id": "WH-4",
+          "id": "WH-5",
           "create_time": "2018-08-15T20:03:06.086Z",
           "resource_type": "capture",
           "event_type": "PAYMENT.CAPTURE.PENDING",
@@ -354,13 +354,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-4",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-5",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-4/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-5/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -390,7 +390,7 @@
           "paypal-debug-id": "debug5"
         },
         "body": {
-          "id": "WH-5",
+          "id": "WH-6",
           "create_time": "2023-03-16T12:30:12.929Z",
           "resource_type": "refund",
           "event_type": "PAYMENT.REFUND.PENDING",
@@ -442,13 +442,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-5",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-6",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-5/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-6/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -478,7 +478,7 @@
           "paypal-debug-id": "debug6"
         },
         "body": {
-          "id": "WH-6",
+          "id": "WH-7",
           "create_time": "2022-08-25T08:15:12.627Z",
           "resource_type": "refund",
           "event_type": "PAYMENT.REFUND.FAILED",
@@ -532,13 +532,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-6",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-7",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-6/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-7/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -567,7 +567,7 @@
           "paypal-debug-id": "debug7"
         },
         "body": {
-          "id": "WH-7",
+          "id": "WH-8",
           "create_time": "2018-06-21T13:36:33.000Z",
           "resource_type": "dispute",
           "event_type": "CUSTOMER.DISPUTE.CREATED",
@@ -617,13 +617,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-7",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-8",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-7/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-8/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -652,7 +652,7 @@
           "paypal-debug-id": "debug8"
         },
         "body": {
-          "id": "WH-8",
+          "id": "WH-9",
           "create_time": "2018-06-21T13:41:45.000Z",
           "resource_type": "dispute",
           "event_type": "CUSTOMER.DISPUTE.UPDATED",
@@ -712,13 +712,13 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-8",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-9",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-8/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-9/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
@@ -747,7 +747,7 @@
           "paypal-debug-id": "debug9"
         },
         "body": {
-          "id": "WH-9",
+          "id": "WH-10",
           "create_time": "2015-04-27T12:27:59Z",
           "resource_type": "dispute",
           "event_type": "RISK.DISPUTE.CREATED",
@@ -778,19 +778,110 @@
           },
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-9",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-10",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-9/resend",
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-10/resend",
               "rel": "resend",
               "method": "POST",
               "encType": "application/json"
             }
           ],
           "event_version": "1.0"
+        }
+      }
+    },
+    {
+      "name": "verify forged signature",
+      "request": {
+        "method": "POST",
+        "path": "/v1/notifications/verify-webhook-signature",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "auth_algo": "SHA256withRSA",
+          "cert_url": "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42-fca2a594-a5cafa77",
+          "transmission_id": "uuid1",
+          "transmission_sig": "Zm9yZ2Vk",
+          "transmission_time": "2026-01-01T00:00:00Z",
+          "webhook_id": "WH1",
+          "webhook_event": {
+            "id": "WH-2",
+            "create_time": "2018-08-15T21:30:35.780Z",
+            "resource_type": "refund",
+            "event_type": "PAYMENT.CAPTURE.REVERSED",
+            "summary": "A $ 2.51 USD capture payment was reversed",
+            "resource": {
+              "seller_payable_breakdown": {
+                "gross_amount": {
+                  "currency_code": "USD",
+                  "value": "2.51"
+                },
+                "paypal_fee": {
+                  "currency_code": "USD",
+                  "value": "0.00"
+                },
+                "net_amount": {
+                  "currency_code": "USD",
+                  "value": "2.51"
+                },
+                "total_refunded_amount": {
+                  "currency_code": "USD",
+                  "value": "2.51"
+                }
+              },
+              "amount": {
+                "currency_code": "USD",
+                "value": "2.51"
+              },
+              "update_time": "2018-08-15T14:30:10-07:00",
+              "create_time": "2018-08-15T14:30:10-07:00",
+              "links": [
+                {
+                  "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REF1",
+                  "rel": "self",
+                  "method": "GET"
+                },
+                {
+                  "href": "https://api.sandbox.paypal.com/v2/payments/captures/ID1",
+                  "rel": "up",
+                  "method": "GET"
+                }
+              ],
+              "id": "REF1",
+              "note_to_payer": "Payment reversed",
+              "status": "COMPLETED"
+            },
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2",
+                "rel": "self",
+                "method": "GET",
+                "encType": "application/json"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2/resend",
+                "rel": "resend",
+                "method": "POST",
+                "encType": "application/json"
+              }
+            ],
+            "event_version": "1.0",
+            "resource_version": "2.0"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug10"
+        },
+        "body": {
+          "verification_status": "FAILURE"
         }
       }
     }

@@ -71,7 +71,10 @@ export async function recordScenario(
     retries: 0,
   });
   const exchanges: Exchange[] = [];
-  const aliases: Record<string, string> = {};
+  // The provider tests' webhook id
+  const aliases: Record<string, string> = process.env['PAYPAL_WEBHOOK_ID']
+    ? { [process.env['PAYPAL_WEBHOOK_ID']]: 'WH1' }
+    : {};
   const realFetch = globalThis.fetch;
   let current: ({ name: string; count: number } & StepOptions) | undefined;
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {

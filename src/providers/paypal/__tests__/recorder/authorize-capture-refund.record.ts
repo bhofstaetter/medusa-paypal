@@ -4,16 +4,7 @@ import { it } from 'vitest';
 
 import { medusaRefundCustomIdOf } from '../../lib/refunds';
 import type { PayPalOrder } from '../../lib/types';
-import { checkWebhookSignature } from '../../lib/webhook-signature';
-import { recordEvents, recordScenario, requiredEnv, sandboxService, settled } from './record';
-
-const FORGED_HEADERS = {
-  'paypal-auth-algo': 'SHA256withRSA',
-  'paypal-cert-url': 'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42-fca2a594-a5cafa77',
-  'paypal-transmission-id': '00000000-0000-0000-0000-000000000000',
-  'paypal-transmission-sig': 'Zm9yZ2Vk',
-  'paypal-transmission-time': new Date().toISOString(),
-};
+import { recordEvents, recordScenario, sandboxService, settled } from './record';
 
 const paymentsOf = (order: PayPalOrder) => order.purchase_units?.[0]?.payments;
 
@@ -96,7 +87,7 @@ it('authorize-capture-refund', async () => {
     await refund('refund too much', '100.00', 'ref_2').first();
     const rest = await refund('refund rest', '7.50', 'ref_3').first();
     await step('get order refunded', getOrder);
-    const [approvedEvent] = await recordEvents(
+    await recordEvents(
       scenario,
       [id, authorizationId, captureId, refundId, rest instanceof Error ? '' : rest.id],
       [
@@ -106,9 +97,6 @@ it('authorize-capture-refund', async () => {
         'PAYMENT.CAPTURE.REFUNDED',
       ],
       since,
-    );
-    await step('verify forged signature', () =>
-      checkWebhookSignature(client, requiredEnv('PAYPAL_WEBHOOK_ID'), JSON.stringify(approvedEvent), FORGED_HEADERS),
     );
   });
 });
