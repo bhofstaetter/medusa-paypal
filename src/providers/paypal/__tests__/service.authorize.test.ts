@@ -46,6 +46,18 @@ describe('authorizePayment', () => {
     expect(calls[1]?.headers['paypal-request-id']).toBe('payses_1-authorize');
   });
 
+  it('keeps the funding source the buyer clicked in the payment data', async () => {
+    mockPayPal({
+      ...getOrder(order('APPROVED')),
+      'POST /v2/checkout/orders/ORDER1/authorize': { body: order('COMPLETED', authorizedPayments) },
+    });
+    const { service } = createService();
+
+    const result = await service.authorizePayment({ data: sessionData({ funding_source: 'card' }) });
+
+    expect(result.data).toEqual(sessionData({ status: 'COMPLETED', authorization_id: 'AUTH1', funding_source: 'card' }));
+  });
+
   it('requires the PayPal order id without asking PayPal', async () => {
     const calls = mockPayPal(getOrder(order('APPROVED')));
     const { service } = createService();

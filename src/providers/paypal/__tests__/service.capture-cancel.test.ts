@@ -35,6 +35,18 @@ describe('capturePayment', () => {
     expect(calls[1]?.headers['paypal-request-id']).toBe('payses_1-capture-AUTH1');
   });
 
+  it('keeps the funding source the buyer clicked in the captured payment data', async () => {
+    mockPayPal({
+      ...getOrder(order('COMPLETED', authorizedPayments)),
+      'POST /v2/payments/authorizations/AUTH1/capture': { body: { id: 'CAP1', status: 'COMPLETED' } },
+    });
+    const { service } = createService();
+
+    const result = await service.capturePayment({ data: { ...authorized, funding_source: 'sepa' } });
+
+    expect(result.data).toEqual({ ...authorized, capture_id: 'CAP1', status: 'COMPLETED', funding_source: 'sepa' });
+  });
+
   it('captures at PayPal even when the data carries a forged capture id', async () => {
     const calls = mockPayPal({
       ...getOrder(order('COMPLETED', authorizedPayments)),

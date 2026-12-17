@@ -12,7 +12,8 @@ type Field =
   | 'amount'
   | 'status'
   | 'authorization_id'
-  | 'capture_id';
+  | 'capture_id'
+  | 'funding_source';
 
 export function optionalString(data: Record<string, unknown> | undefined, field: Field): string | undefined {
   const value = data?.[field];
@@ -42,10 +43,12 @@ export function sessionDataOf(
   const pick = (field: Field) => optionalString(data, field) ?? null;
   const refundIds = refundIdsOf(data);
   const bookedValues = bookedRefundValuesOf(data);
+  const fundingSource = optionalString(data, 'funding_source');
   return {
     ...(refundIds.length > 0 && { paypal_refund_ids: refundIds }),
     ...(Object.keys(bookedValues).length > 0 && { paypal_refund_booked_values: bookedValues }),
     ...retainedFeesOf(data),
+    ...(fundingSource && { funding_source: fundingSource }),
     session_id: pick('session_id'),
     paypal_order_id: pick('paypal_order_id'),
     intent: pick('intent'),
