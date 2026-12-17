@@ -66,31 +66,57 @@ it('order-created', async () => {
 
 // The order body the provider sends with the cart's items and shipping address, intent CAPTURE
 it('order-created-with-details', async () => {
-  await recordScenario('order-created-with-details', async ({ sessionId, step }) => {
+  await recordScenario('order-created-with-details', async ({ client, sessionId, step }) => {
     const service = sandboxService({ auto_capture: true });
     const session_id = sessionId('payses_1');
-    await step('create order', () =>
+    const checkout = (unitPrice: string) => ({
+      shipping_address: {
+        first_name: 'Erika',
+        last_name: 'Muster',
+        address_1: 'Musterstrasse 1',
+        address_2: null,
+        city: 'Berlin',
+        province: null,
+        postal_code: '10115',
+        country_code: 'de',
+      },
+      items: [{ title: 'Ofen', quantity: 1, unit_price: unitPrice }],
+      totals: { item_subtotal: unitPrice, shipping_subtotal: '0.50', discount_subtotal: '0' },
+    });
+    const { id } = await step('create order', () =>
       service.initiatePayment({
         amount: 10.5,
         currency_code: 'eur',
+        data: { session_id, paypal_checkout: checkout('10') },
+      }),
+    );
+    // S3: a new amount alone on an order with items, as the plugin sent it before it added the breakdown
+    await step('update amount without breakdown', () =>
+      settled(
+        client.request('update order', 'PATCH', `/v2/checkout/orders/${id}`, {
+          body: [
+            {
+              op: 'replace',
+              path: "/purchase_units/@reference_id=='default'/amount",
+              value: { currency_code: 'EUR', value: '11.00' },
+            },
+          ],
+        }),
+      ),
+    );
+    await step('update amount', () =>
+      service.updatePayment({
+        amount: 11,
+        currency_code: 'eur',
         data: {
           session_id,
-          paypal_checkout: {
-            shipping_address: {
-              first_name: 'Erika',
-              last_name: 'Muster',
-              address_1: 'Musterstrasse 1',
-              address_2: null,
-              city: 'Berlin',
-              province: null,
-              postal_code: '10115',
-              country_code: 'de',
-            },
-            items: [{ title: 'Ofen', quantity: 1, unit_price: '10' }],
-            totals: { item_subtotal: '10', shipping_subtotal: '0.50', discount_subtotal: '0' },
-          },
+          paypal_order_id: id,
+          currency_code: 'EUR',
+          amount: '10.50',
+          paypal_checkout: checkout('10.50'),
         },
       }),
     );
+    await step('get order updated', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
   });
 });

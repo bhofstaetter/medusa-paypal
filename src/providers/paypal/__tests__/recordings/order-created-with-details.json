@@ -141,6 +141,278 @@
           ]
         }
       }
+    },
+    {
+      "name": "update amount without breakdown",
+      "request": {
+        "method": "PATCH",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": [
+          {
+            "op": "replace",
+            "path": "/purchase_units/@reference_id=='default'/amount",
+            "value": {
+              "currency_code": "EUR",
+              "value": "11.00"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "name": "UNPROCESSABLE_ENTITY",
+          "details": [
+            {
+              "field": "/purchase_units/@reference_id=='default'/amount/breakdown/item_total",
+              "location": "body",
+              "issue": "ITEM_TOTAL_REQUIRED",
+              "description": "If item details are specified (items.unit_amount and items.quantity) corresponding amount.breakdown.item_total is required."
+            }
+          ],
+          "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
+          "debug_id": "debug2",
+          "links": [
+            {
+              "href": "https://developer.paypal.com/api/rest/reference/orders/v2/errors/#ITEM_TOTAL_REQUIRED",
+              "rel": "information_link",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "update amount",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {
+                  "item_total": {
+                    "currency_code": "EUR",
+                    "value": "10.00"
+                  },
+                  "shipping": {
+                    "currency_code": "EUR",
+                    "value": "0.50"
+                  },
+                  "discount": {
+                    "currency_code": "EUR",
+                    "value": "0.00"
+                  }
+                }
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "items": [
+                {
+                  "name": "Ofen",
+                  "unit_amount": {
+                    "currency_code": "EUR",
+                    "value": "10.00"
+                  },
+                  "quantity": "1"
+                }
+              ],
+              "shipping": {
+                "name": {
+                  "full_name": "John Doe"
+                },
+                "address": {
+                  "address_line_1": "Street 1",
+                  "admin_area_2": "City",
+                  "postal_code": "12345",
+                  "country_code": "DE"
+                }
+              }
+            }
+          ],
+          "create_time": "2026-01-01T00:00:00Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "update amount #2",
+      "request": {
+        "method": "PATCH",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": [
+          {
+            "op": "replace",
+            "path": "/purchase_units/@reference_id=='default'/items",
+            "value": [
+              {
+                "name": "Ofen",
+                "quantity": "1",
+                "unit_amount": {
+                  "currency_code": "EUR",
+                  "value": "10.50"
+                }
+              }
+            ]
+          },
+          {
+            "op": "replace",
+            "path": "/purchase_units/@reference_id=='default'/amount",
+            "value": {
+              "currency_code": "EUR",
+              "value": "11.00",
+              "breakdown": {
+                "item_total": {
+                  "currency_code": "EUR",
+                  "value": "10.50"
+                },
+                "shipping": {
+                  "currency_code": "EUR",
+                  "value": "0.50"
+                },
+                "discount": {
+                  "currency_code": "EUR",
+                  "value": "0.00"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        }
+      }
+    },
+    {
+      "name": "get order updated",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug5"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "11.00",
+                "breakdown": {
+                  "item_total": {
+                    "currency_code": "EUR",
+                    "value": "10.50"
+                  },
+                  "shipping": {
+                    "currency_code": "EUR",
+                    "value": "0.50"
+                  },
+                  "discount": {
+                    "currency_code": "EUR",
+                    "value": "0.00"
+                  }
+                }
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "items": [
+                {
+                  "name": "Ofen",
+                  "unit_amount": {
+                    "currency_code": "EUR",
+                    "value": "10.50"
+                  },
+                  "quantity": "1"
+                }
+              ],
+              "shipping": {
+                "name": {
+                  "full_name": "John Doe"
+                },
+                "address": {
+                  "address_line_1": "Street 1",
+                  "admin_area_2": "City",
+                  "postal_code": "12345",
+                  "country_code": "DE"
+                }
+              }
+            }
+          ],
+          "create_time": "2026-01-01T00:00:00Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
     }
   ]
 }

@@ -21,7 +21,7 @@
           "access_token": "token",
           "token_type": "Bearer",
           "app_id": "APP-1",
-          "expires_in": 32203,
+          "expires_in": 32125,
           "nonce": "nonce1"
         }
       }
