@@ -142,6 +142,30 @@ describe('OrderPaypalFees', () => {
     await vi.waitFor(() => expect(fetchMock.mock.calls).toHaveLength(2));
   });
 
+  it('zeigt die Zahlungsart, die der Käufer bei PayPal angeklickt hat', async () => {
+    stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: breakdown, funding_source: 'card' } }]);
+    renderWidget();
+
+    expect((await screen.findByText('Bezahlt mit')).parentElement?.textContent).toBe('Bezahlt mitcard');
+  });
+
+  it('zeigt die Zahlungsart auf Englisch und auch vor der Erfassung ohne Gebühren', async () => {
+    stubPayments([{ id: 'pay_1', data: { funding_source: 'sepa' } }]);
+    renderWidget('en');
+
+    expect((await screen.findByText('Paid with')).parentElement?.textContent).toBe('Paid withsepa');
+    expect(screen.getByText('PayPal fees')).toBeTruthy();
+    expect(screen.queryByText('Gross')).toBeNull();
+  });
+
+  it('zeigt keine Zahlungsart, wenn sie unbekannt ist', async () => {
+    stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: breakdown, funding_source: 7 } }]);
+    renderWidget();
+
+    await screen.findByText('Brutto');
+    expect(screen.queryByText('Bezahlt mit')).toBeNull();
+  });
+
   it('zeigt nichts ohne Breakdown', async () => {
     stubPayments([
       { id: 'pay_1', data: { id: 'ORDER1' } },

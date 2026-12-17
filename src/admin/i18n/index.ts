@@ -25,6 +25,7 @@ const de = {
     fee: 'PayPal-Gebühr',
     net: 'Netto',
     refundedFee: 'Erstattete Gebühr ({{refundId}})',
+    fundingSource: 'Bezahlt mit',
   },
 };
 
@@ -54,6 +55,7 @@ const en = {
     fee: 'PayPal fee',
     net: 'Net',
     refundedFee: 'Refunded fee ({{refundId}})',
+    fundingSource: 'Paid with',
   },
 } satisfies typeof de;
 

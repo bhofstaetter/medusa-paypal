@@ -21,6 +21,7 @@ const paymentSchema = z.object({
     .object({
       seller_receivable_breakdown: receivableSchema.optional().catch(undefined),
       seller_payable_breakdowns: z.record(z.string(), payableSchema).optional().catch(undefined),
+      funding_source: z.string().optional().catch(undefined),
     })
     .nullish(),
 });
@@ -41,18 +42,20 @@ function amountWithCurrency({ value, currency_code }: Money, language: string) {
   }
 }
 
+const DetailRow = ({ label, value }: { label: string; value: string }) => (
+  <div className="flex justify-between gap-x-4">
+    <Text size="small" leading="compact" className="text-ui-fg-subtle">
+      {label}
+    </Text>
+    <Text size="small" leading="compact">
+      {value}
+    </Text>
+  </div>
+);
+
 const FeeRow = ({ label, money }: { label: string; money: Money }) => {
   const { i18n } = useTranslation();
-  return (
-    <div className="flex justify-between gap-x-4">
-      <Text size="small" leading="compact" className="text-ui-fg-subtle">
-        {label}
-      </Text>
-      <Text size="small" leading="compact">
-        {amountWithCurrency(money, i18n.language)}
-      </Text>
-    </div>
-  );
+  return <DetailRow label={label} value={amountWithCurrency(money, i18n.language)} />;
 };
 
 const OrderPaypalFees = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
@@ -76,12 +79,13 @@ const OrderPaypalFees = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
     .flatMap(({ payments: collectionPayments }) => collectionPayments ?? [])
     .map(({ id, data: paymentData }) => ({
       id,
+      fundingSource: paymentData?.funding_source,
       breakdown: paymentData?.seller_receivable_breakdown,
       refundFees: Object.entries(paymentData?.seller_payable_breakdowns ?? {}).flatMap(([refundId, { paypal_fee }]) =>
         paypal_fee ? [{ refundId, fee: paypal_fee }] : [],
       ),
     }))
-    .filter(({ breakdown, refundFees }) => breakdown || refundFees.length > 0);
+    .filter(({ fundingSource, breakdown, refundFees }) => fundingSource || breakdown || refundFees.length > 0);
   if (payments.length === 0) {
     return null;
   }
@@ -91,8 +95,9 @@ const OrderPaypalFees = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
       <Text size="small" leading="compact" weight="plus">
         {t('title')}
       </Text>
-      {payments.map(({ id, breakdown, refundFees }) => (
+      {payments.map(({ id, fundingSource, breakdown, refundFees }) => (
         <div key={id} className="flex flex-col gap-y-1">
+          {fundingSource ? <DetailRow label={t('fundingSource')} value={fundingSource} /> : null}
           {breakdown ? (
             <>
               <FeeRow label={t('gross')} money={breakdown.gross_amount} />
