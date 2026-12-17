@@ -20,7 +20,7 @@ The plugin captures only the full amount.
 
 | Package version | Medusa peer range | Tested with   | Node  |
 | --------------- | ----------------- | ------------- | ----- |
-| 0.1.0           | `^2.23.0`         | Medusa 2.23.2 | >= 26 |
+| >= 0.1.0        | `^2.23.0`         | Medusa 2.23.2 | >= 26 |
 
 Some safeguards depend on Medusa internals. Read [Update](docs/operations.md#update) before a Medusa upgrade.
 
@@ -124,6 +124,11 @@ Medusa's `notification-local` with `channels: ['feed', 'email']` writes mails to
 
 To work on the plugin itself, use the Node version from `.node-version` and the pnpm version from `packageManager`, then
 run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database or Docker is needed.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
+release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
+`refactor:` release nothing. Every push or merge to `main` runs the release workflow, which publishes the next version
+to npm after the owner's approval and creates the GitHub release with notes from these messages.
 
 ## Configuration
 

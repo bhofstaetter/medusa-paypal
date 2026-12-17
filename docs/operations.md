@@ -118,7 +118,8 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
 ## Update
 
 - This package version runs from Medusa 2.23 and is tested only with 2.23.2
-  ([compatibility](../README.md#compatibility)). There is no changelog yet for 0.1.0.
+  ([compatibility](../README.md#compatibility)). The changes per version are in the
+  [GitHub releases](https://github.com/bhofstaetter/medusa-paypal/releases).
 - Several protections depend on Medusa internals of the tested version: the lists of guarded admin and store routes and
   of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion and payment
   processing, the webhook route and how it hands events to the provider, Medusa's admin refund route that the plugin

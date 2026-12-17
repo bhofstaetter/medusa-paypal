@@ -1,6 +1,6 @@
 {
   "name": "@bhofstaetter/medusa-paypal",
-  "version": "0.1.0",
+  "version": "0.0.0-development",
   "description": "PayPal payment plugin for Medusa 2: payment provider, admin widgets, storefront component",
   "keywords": [
     "medusa",
@@ -77,6 +77,8 @@
     "@medusajs/types": "2.23.2",
     "@medusajs/ui": "4.3.2",
     "@paypal/react-paypal-js": "^10.6.1",
+    "@semantic-release/commit-analyzer": "14.0.0",
+    "@semantic-release/release-notes-generator": "15.0.1",
     "@stryker-mutator/core": "^9.6.1",
     "@swc/core": "^1.16.22",
     "@tanstack/react-query": "5.107.1",
@@ -87,6 +89,7 @@
     "@types/react-dom": "^19.3.0",
     "ajv": "8.13.0",
     "ajv-formats": "^2.1.1",
+    "conventional-changelog-conventionalcommits": "10.4.1",
     "i18next": "^27.1.1",
     "jsdom": "^31.0.1",
     "oxfmt": "^0.81.0",
@@ -95,6 +98,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "18.0.1",
+    "semantic-release": "26.0.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2",
