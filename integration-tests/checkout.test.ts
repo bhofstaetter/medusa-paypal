@@ -98,6 +98,69 @@ medusaIntegrationTestRunner({
       expect(paypal.calls.filter((call) => call.path.includes('/refund'))).toEqual([]);
     });
 
+    it('locks the cart when the answer to the capture is lost, and the webhook places the order', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      const session = await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      const capture = paypal.captureWith('COMPLETED');
+      // PayPal captures, but its answer never arrives
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
+        capture();
+        throw new TypeError('fetch failed');
+      };
+
+      const lost = await completeCart(api, store, cartId);
+
+      expect([lost.status, lost.data.message]).toEqual([500, 'PayPal authorize order failed: 0 NETWORK_ERROR']);
+      const [markedSession] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
+      expect([markedSession.status, markedSession.data.status]).toEqual(['pending', 'CREATED']);
+      expect(markedSession.data.payment_requested_at).toEqual(expect.any(String));
+      // a new shipping address would make the webhook's completion refuse the order and leave the money without one
+      const change = await api.post(
+        `/store/carts/${cartId}`,
+        { shipping_address: { ...markedSession.data.paypal_checkout.shipping_address, address_1: 'Other street 2' } },
+        { headers: store.headers, validateStatus: () => true },
+      );
+      expect([change.status, change.data.code]).toEqual([400, 'paypal_payment_held']);
+
+      const event = {
+        id: 'WH-2',
+        event_type: 'PAYMENT.CAPTURE.COMPLETED',
+        resource: { id: 'CAP1', status: 'COMPLETED', amount: paypal.amount(), custom_id: session.id },
+      };
+      const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
+      expect(hook.status).toBe(200);
+      const placed = await eventually(async () => {
+        const cart = await sessionsOfCart(getContainer(), cartId);
+        return cart.order ? cart : undefined;
+      });
+      const [paidSession] = placed.payment_collection.payment_sessions;
+      expect([paidSession.status, paidSession.data.capture_id]).toEqual(['authorized', 'CAP1']);
+    });
+
+    it('frees the cart when the capture whose answer was lost took no money', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
+        throw new TypeError('fetch failed');
+      };
+      expect((await completeCart(api, store, cartId)).status).toBe(500);
+      const orderReads = () => paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}`);
+      const changeEmail = (email: string) =>
+        api.post(`/store/carts/${cartId}`, { email }, { headers: store.headers, validateStatus: () => true });
+
+      const readsBefore = orderReads().length;
+      expect((await changeEmail('first@example.com')).status).toBe(200);
+      expect(orderReads().length).toBe(readsBefore + 1);
+      const [freed] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
+      expect(freed.data.payment_requested_at).toBeNull();
+      expect((await changeEmail('second@example.com')).status).toBe(200);
+      expect(orderReads().length).toBe(readsBefore + 1);
+    });
+
     it('keeps the cart open while the buyer has not approved, and completes it after approval', async () => {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);

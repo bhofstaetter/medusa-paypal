@@ -1,17 +1,25 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type { ILockingModule, IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 
 import { heldPaymentOf, pathId } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
+import type { SessionWriter } from './funding-source';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 type PayPal = { request: (operation: string, method: 'GET', path: string) => Promise<PayPalOrder> };
-type Session = { provider_id: string; data: Record<string, unknown> | null } | null;
+type Session = { id: string; provider_id: string; data: Record<string, unknown> | null } | null;
+type Deps = {
+  query: Query;
+  paypal: PayPal | undefined;
+  locking: Pick<ILockingModule, 'execute'>;
+  payment: IPaymentModuleService;
+};
 
 export type PaymentHolder = 'cart' | 'payment_collection';
 
-const SESSION_FIELDS = ['provider_id', 'data'];
+const SESSION_FIELDS = ['id', 'provider_id', 'data'];
+const LOCK_TIMEOUT_SECONDS = 30;
 const ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 
 async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: string): Promise<Session[]> {
@@ -31,11 +39,18 @@ async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: strin
   return data[0]?.cart?.completed_at ? [] : (data[0]?.payment_sessions ?? []);
 }
 
-// Unbezahlte Sessions bleiben bewusst ungeprüft; ein Einzug mit verlorener Antwort bleibt so unerkannt, deletePayment fängt ihn ab
+// The provider marks a session before it asks PayPal for money. Medusa merges session data on every write, so the
+// mark stays after PayPal's answer; that costs nothing, as a settled session is checked by its status anyway
+function isMarked(session: Session): boolean {
+  return session?.provider_id === PAYPAL_PROVIDER_ID && typeof session.data?.['payment_requested_at'] === 'string';
+}
+
+// Unpaid sessions without the mark stay unchecked on purpose, so cart changes before the charge cost no PayPal call
 function paidPayPalOrderIdOf(session: Session): string[] {
   const orderId = session?.data?.['paypal_order_id'];
   const paid =
-    session?.provider_id === PAYPAL_PROVIDER_ID && !ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data?.['status']));
+    session?.provider_id === PAYPAL_PROVIDER_ID &&
+    (isMarked(session) || !ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data?.['status'])));
   return paid && typeof orderId === 'string' ? [orderId] : [];
 }
 
@@ -44,14 +59,8 @@ async function holdsMoneyAtPayPal(paypal: PayPal, orderId: string): Promise<bool
   return heldPaymentOf(order) !== undefined;
 }
 
-// Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
-export async function assertPayPalHoldsNoPaymentOf(
-  deps: { query: Query; paypal: PayPal | undefined },
-  holder: PaymentHolder,
-  id: string,
-): Promise<void> {
-  const orderIds = (await sessionsOfOpenCart(deps.query, holder, id)).flatMap(paidPayPalOrderIdOf);
-  const { paypal } = deps;
+async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[]): Promise<void> {
+  const orderIds = sessions.flatMap(paidPayPalOrderIdOf);
   if (orderIds.length === 0) {
     return;
   }
@@ -69,4 +78,36 @@ export async function assertPayPalHoldsNoPaymentOf(
       'paypal_payment_held',
     );
   }
+}
+
+async function assertNoneHeldAndUnmark(deps: Deps, holder: PaymentHolder, id: string): Promise<void> {
+  const sessions = await sessionsOfOpenCart(deps.query, holder, id);
+  await assertNoneHeld(deps.paypal, sessions);
+  const unmarked = sessions
+    .flatMap((session) => (session && isMarked(session) ? [session] : []))
+    .map(async (session) => {
+      // only null removes a key from the merged session data
+      const data = { ...session.data, payment_requested_at: null };
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SessionWriter
+      await (deps.payment as unknown as SessionWriter).updatePaymentSessions({ id: session.id, data });
+    });
+  await Promise.all(unmarked);
+}
+
+// Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
+export async function assertPayPalHoldsNoPaymentOf(deps: Deps, holder: PaymentHolder, id: string): Promise<void> {
+  const sessions = await sessionsOfOpenCart(deps.query, holder, id);
+  if (!sessions.some(isMarked)) {
+    await assertNoneHeld(deps.paypal, sessions);
+    return;
+  }
+  // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check.
+  // The payment session route holds that lock already (lockCompletionUntilAnswered)
+  if (holder === 'payment_collection') {
+    await assertNoneHeldAndUnmark(deps, holder, id);
+    return;
+  }
+  await deps.locking.execute(id, async () => assertNoneHeldAndUnmark(deps, holder, id), {
+    timeout: LOCK_TIMEOUT_SECONDS,
+  });
 }

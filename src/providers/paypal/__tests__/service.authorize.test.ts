@@ -80,8 +80,7 @@ describe('authorizePayment', () => {
       { id: 'payses_1', data: sessionData({ intent, payment_requested_at: expect.any(String) }) },
     ]);
     expect(sessionWrites).toEqual(writesBeforeCharge);
-    // Medusa stores the returned data, which settles the session and drops the mark
-    expect(result.data).not.toHaveProperty('payment_requested_at');
+    expect(result.status).toBe(action === 'capture' ? 'captured' : 'authorized');
   });
 
   it('does not charge when the session cannot be marked', async () => {
@@ -99,10 +98,9 @@ describe('authorizePayment', () => {
     mockPayPal(getOrder(body));
     const { service, sessionWrites } = createService();
 
-    const result = await service.authorizePayment({ data: sessionData({ payment_requested_at: '2026-12-17' }) });
+    await service.authorizePayment({ data: sessionData() });
 
     expect(sessionWrites).toEqual([]);
-    expect(result.data).not.toHaveProperty('payment_requested_at');
   });
 
   it('requires the PayPal order id without asking PayPal', async () => {

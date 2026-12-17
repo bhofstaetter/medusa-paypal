@@ -7,7 +7,7 @@ type Session = { id: string; provider_id: string; status: string; data?: Record<
 type Deps = { payment: IPaymentModuleService; logger: Pick<Logger, 'warn'> };
 // MedusaService generates updatePaymentSessions, which writes without calling the provider (unlike
 // updatePaymentSession); @medusajs/types 2.23.2 does not declare it
-type SessionWriter = {
+export type SessionWriter = {
   updatePaymentSessions: (data: { id: string; data: Record<string, unknown> }) => Promise<unknown>;
 };
 
