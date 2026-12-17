@@ -26,6 +26,19 @@ describe('validateOptions', () => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, environment })).not.toThrow();
   });
 
+  it.each([undefined, true, false])('accepts auto_capture %s', (auto_capture) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, auto_capture })).not.toThrow();
+  });
+
+  it.each(['false', 'true', '', 0, 1, null])('refuses auto_capture %j', (auto_capture) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, auto_capture })).toThrow(
+      expect.objectContaining({
+        type: MedusaError.Types.INVALID_DATA,
+        message: 'PayPal option "auto_capture" must be true or false; read an environment variable with flagOf',
+      }),
+    );
+  });
+
   it.each(['staging', '', 'Sandbox'])('refuses the environment "%s"', (environment) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, environment })).toThrow(
       expect.objectContaining({

@@ -89,7 +89,7 @@ see [Redis](#redis).
 - `flagOf` (from `@bhofstaetter/medusa-paypal/env-flag`) turns an empty, `true` or `false` variable into `undefined` or
   a boolean and stops the start on any other value.
   - Required for `auto_capture`: pass `flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true`, as in
-    the example. The provider does not check the type, and the string `"false"` counts as true.
+    the example. The provider accepts only a boolean; a string such as `"false"` stops the start.
   - Optional for `PAYPAL_TRANSACTION_SEARCH` and `PAYPAL_RECONCILIATION_AUTO_VOID`: the plugin reads them itself.
     Calling `flagOf` on them in `medusa-config.ts` makes a typo stop the start instead of failing the hourly job.
 - The shop must not register its own handler for `completeCartWorkflow.hooks.validate`. The plugin uses it. A second
@@ -123,7 +123,8 @@ Missing or invalid values:
   ([Webhooks are rejected](troubleshooting.md#webhooks-are-rejected)).
 - `environment` with any other value, **including the empty string**: the start stops with
   `PayPal option "environment" must be sandbox or production`.
-- `auto_capture` is not checked. Every truthy value means capture.
+- `auto_capture` other than `true`, `false` or unset, **including the string `"false"`**: the start stops with
+  `PayPal option "auto_capture" must be true or false; read an environment variable with flagOf`.
 
 ## Environment variables
 
