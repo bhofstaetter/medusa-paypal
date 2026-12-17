@@ -1,5 +1,7 @@
 export { assertPayPalCaptureIsFull } from './lib/full-capture-only';
 export { assertPayPalSessionsMatchCart } from './lib/payment-matches-cart';
+export { addCompleteCartValidation, validateCartCompletion } from './lib/complete-cart-validation';
+export type { CompleteCartValidation } from './lib/complete-cart-validation';
 export { paymentSessionDataWithCartDetails, paymentSessionDataWithOrderDetails } from './lib/checkout-details';
 export {
   assertOrderPayPalPaymentIsCaptured,

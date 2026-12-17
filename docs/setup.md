@@ -95,8 +95,18 @@ see [Redis](#redis).
     the example. The provider accepts only a boolean; a string such as `"false"` stops the start.
   - Optional for `PAYPAL_TRANSACTION_SEARCH` and `PAYPAL_RECONCILIATION_AUTO_VOID`: the plugin reads them itself.
     Calling `flagOf` on them in `medusa-config.ts` makes a typo stop the start instead of failing the hourly job.
-- The shop must not register its own handler for `completeCartWorkflow.hooks.validate`. The plugin uses it. A second
-  handler stops the start with `Cannot define multiple hook handlers`.
+- The plugin uses `completeCartWorkflow.hooks.validate`, and Medusa allows only one handler per hook: a second one stops
+  the start with `Cannot define multiple hook handlers`. Add your own check to the plugin's handler instead, for example
+  in `src/workflows/hooks/complete-cart.ts` of the shop. It runs after the PayPal check, with the same input and context
+  as a hook handler; throw to refuse the completion.
+
+  ```ts
+  import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
+
+  addCompleteCartValidation(async ({ cart }, { container }) => {
+    // throw a MedusaError to refuse
+  });
+  ```
 
 **Without PayPal** (conditional entry, empty `PAYPAL_CLIENT_ID`, so no provider entry) the plugin stays loaded:
 
