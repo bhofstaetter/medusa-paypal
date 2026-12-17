@@ -1,6 +1,6 @@
 import { it } from 'vitest';
 
-import { recordScenario } from './record';
+import { recordScenario, settled } from './record';
 
 type Row = {
   transaction_info?: { transaction_event_code?: string; transaction_status?: string; custom_field?: string };
@@ -38,10 +38,10 @@ function onePerKind(body: unknown): unknown {
 it('transaction-search', async () => {
   await recordScenario('transaction-search', async ({ client, step }) => {
     const end = new Date(Math.floor(Date.now() / DAY_MS) * DAY_MS);
-    const window = (start: Date, page: number) =>
+    const window = (start: Date, page: number, until = end) =>
       `/v1/reporting/transactions?${new URLSearchParams({
         start_date: rfc3339(start),
-        end_date: rfc3339(end),
+        end_date: rfc3339(until),
         fields: 'transaction_info',
         balance_affecting_records_only: 'N',
         page_size: '500',
@@ -55,6 +55,9 @@ it('transaction-search', async () => {
     );
     await step('search empty', () =>
       client.request('transaction search', 'GET', window(new Date(end.getTime() - 60_000), 1)),
+    );
+    await step('search end before start', () =>
+      settled(client.request('transaction search', 'GET', window(end, 1, new Date(end.getTime() - DAY_MS)))),
     );
   });
 });

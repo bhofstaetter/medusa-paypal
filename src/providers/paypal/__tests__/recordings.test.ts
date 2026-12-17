@@ -35,8 +35,8 @@ describe('recorded PayPal answers', () => {
 
   it.each(names)('%s matches the PayPal spec snapshot', (name) => {
     const violations = recording(name)
-      // The simulator's sample events are not part of the plugin's API surface
-      .filter(({ request }) => request.path !== '/v1/notifications/simulate-event')
+      // The snapshot has no OAuth spec; the simulator's sample events are not part of the plugin's API surface
+      .filter(({ request }) => !['/v1/oauth2/token', '/v1/notifications/simulate-event'].includes(request.path))
       .flatMap(({ name: step, request, response }) =>
         specViolations({
           method: request.method,

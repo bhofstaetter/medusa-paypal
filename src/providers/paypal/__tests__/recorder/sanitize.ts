@@ -68,6 +68,9 @@ const FIXED: Record<string, string> = {
   payer_name: 'John Doe',
   alternate_full_name: 'John Doe',
   account_number: 'ACCOUNT1',
+  access_token: 'token',
+  app_id: 'APP-1',
+  nonce: 'nonce1',
 };
 
 const isObject = (value: unknown): value is Record<string, Json> =>
@@ -265,6 +268,10 @@ export class Sanitizer {
       result = result.split(real).join(placeholder);
     }
     result = result.replace(WEBHOOK_ID, (id) => this.placeholderOf(id, 'WH'));
+    // Random parts of request ids, e.g. the void's
+    result = result.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (id) =>
+      this.placeholderOf(id, 'uuid'),
+    );
     // Medusa session ids of other shops on the same sandbox account, e.g. in Transaction Search rows
     result = result.replace(/\bpayses_[0-9A-Z]{26}\b/g, (id) => this.placeholderOf(id, 'payses_'));
     result = result.replace(PAYPAL_ID, (id) => this.placeholderOf(id, id.length === 13 ? 'PAYER' : 'ID'));

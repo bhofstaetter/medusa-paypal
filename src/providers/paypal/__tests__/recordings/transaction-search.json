@@ -195,19 +195,19 @@
           "total_pages": 1,
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&balance_affecting_records_only=N&fields=transaction_info&page_size=500&page=2",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&start_date=2026-01-01T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
               "rel": "last",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&balance_affecting_records_only=N&fields=transaction_info&page_size=500&page=2",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&start_date=2026-01-01T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=2",
               "rel": "next",
               "method": "GET",
               "encType": "application/json"
             },
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-08T00%3A00%3A00Z&balance_affecting_records_only=N&fields=transaction_info&page_size=500&page=1",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&start_date=2026-01-01T00%3A00%3A00Z&fields=transaction_info&page_size=500&page=1",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
@@ -240,12 +240,48 @@
           "total_pages": 0,
           "links": [
             {
-              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?start_date=2026-01-07T23%3A59%3A00Z&fields=transaction_info&balance_affecting_records_only=N&end_date=2026-01-08T00%3A00%3A00Z&page_size=500&page=1",
+              "href": "https://api.sandbox.paypal.com/v1/reporting/transactions?end_date=2026-01-08T00%3A00%3A00Z&fields=transaction_info&start_date=2026-01-07T23%3A59%3A00Z&balance_affecting_records_only=N&page_size=500&page=1",
               "rel": "self",
               "method": "GET",
               "encType": "application/json"
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "search end before start",
+      "request": {
+        "method": "GET",
+        "path": "/v1/reporting/transactions?start_date=2026-01-08T00%3A00%3A00Z&end_date=2026-01-07T00%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        },
+        "body": {
+          "name": "INVALID_REQUEST",
+          "message": "Request is not well-formed, syntactically incorrect, or violates schema.",
+          "debug_id": "debug3",
+          "details": [
+            {
+              "field": "end_date",
+              "value": "2026-01-07T00:00:00Z",
+              "location": "query",
+              "issue": "start_date is later than end_date"
+            },
+            {
+              "field": "start_date",
+              "value": "2026-01-08T00:00:00Z",
+              "location": "query",
+              "issue": "start_date is later than end_date"
+            }
+          ],
+          "links": []
         }
       }
     }

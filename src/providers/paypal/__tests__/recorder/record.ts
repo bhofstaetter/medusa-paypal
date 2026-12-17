@@ -41,6 +41,8 @@ type StepOptions = {
   mockResponse?: object;
   // Shrinks a long answer before it is stored, e.g. a Transaction Search page of the whole account to one row per kind
   keep?: (body: unknown) => unknown;
+  // Records the access token request too, which every other step leaves out
+  token?: boolean;
 };
 
 export type Scenario = {
@@ -80,7 +82,7 @@ export async function recordScenario(
       headers.set('PayPal-Mock-Response', JSON.stringify(active.mockResponse));
     }
     const response = await realFetch(input, { ...init, headers });
-    if (!active || url.endsWith('/v1/oauth2/token') || !url.startsWith(SANDBOX)) {
+    if (!active || (url.endsWith('/v1/oauth2/token') && !active.token) || !url.startsWith(SANDBOX)) {
       return response;
     }
     const text = await response.text();
@@ -200,4 +202,49 @@ export function sandboxService(options: { auto_capture: boolean }) {
       ...options,
     },
   );
+}
+
+type WebhookEvent = {
+  id: string;
+  event_type: string;
+  resource?: { id?: string; supplementary_data?: { related_ids?: Record<string, string> } };
+};
+
+// Records PayPal's webhook events about these ids, read from the app's event list (GET /v1/notifications/webhooks-events)
+// once PayPal has created all wanted types; steps are named "event <type>"
+export async function recordEvents(
+  scenario: Scenario,
+  ids: string[],
+  types: string[],
+  since: Date,
+): Promise<WebhookEvent[]> {
+  const about = (event: WebhookEvent) =>
+    ids.includes(event.resource?.id ?? '') ||
+    Object.values(event.resource?.supplementary_data?.related_ids ?? {}).some((id) => ids.includes(id));
+  const listed = await poll(async () => {
+    const { events = [] } = await scenario.quietly(() =>
+      scenario.client.request<{ events?: WebhookEvent[] }>(
+        'list webhook events',
+        'GET',
+        `/v1/notifications/webhooks-events?page_size=300&start_time=${since.toISOString().replace(/\.\d+Z$/, 'Z')}`,
+      ),
+    );
+    const found = events.filter(about);
+    return types.every((type) => found.some((event) => event.event_type === type)) ? found : undefined;
+  }, 300_000);
+  const recorded: WebhookEvent[] = [];
+  for (const type of types) {
+    const event = listed.find((candidate) => candidate.event_type === type);
+    recorded.push(
+      // oxlint-disable-next-line no-await-in-loop -- one recording, steps in order
+      await scenario.step(`event ${type}`, () =>
+        scenario.client.request<WebhookEvent>(
+          'get webhook event',
+          'GET',
+          `/v1/notifications/webhooks-events/${event?.id}`,
+        ),
+      ),
+    );
+  }
+  return recorded;
 }

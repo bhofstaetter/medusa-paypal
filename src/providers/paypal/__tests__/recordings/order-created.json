@@ -2,6 +2,52 @@
   "scenario": "order-created",
   "exchanges": [
     {
+      "name": "token",
+      "request": {
+        "method": "POST",
+        "path": "/v1/oauth2/token",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "grant_type=client_credentials"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "scope": "https://uri.paypal.com/services/checkout/one-click-with-merchant-issued-token https://uri.paypal.com/services/payments/futurepayments https://uri.paypal.com/services/disputes/read-buyer https://uri.paypal.com/services/payments/realtimepayment https://uri.paypal.com/services/subscriptions/confirm-payment https://uri.paypal.com/services/payments/client-payments-eligibility https://api.paypal.com/v1/vault/credit-card https://api.paypal.com/v1/payments/.* https://uri.paypal.com/services/reporting/search/read https://uri.paypal.com/services/wallet/mandates/write https://uri.paypal.com/services/applications/webhooks https://uri.paypal.com/services/pricing/exchange-currency/read https://uri.paypal.com/services/credit/client-offer-presentment/read https://uri.paypal.com/services/disputes/update-seller https://uri.paypal.com/services/payments/payment/authcapture openid https://uri.paypal.com/services/disputes/read-seller https://uri.paypal.com/services/payments/orders/client_sdk_orders_api https://uri.paypal.com/services/payments/refund https://uri.paypal.com/services/disputes/create https://uri.paypal.com/services/pricing/quote-exchange-rates/read https://uri.paypal.com/services/documents/disputes/download https://uri.paypal.com/services/billing-agreements https://uri.paypal.com/services/checkout/payment-resources https://uri.paypal.com/services/wallet/mandates/read https://uri.paypal.com/payments/payouts https://api.paypal.com/v1/vault/credit-card/.* https://uri.paypal.com/services/shipping/trackers/readwrite https://uri.paypal.com/services/subscriptions",
+          "access_token": "token",
+          "token_type": "Bearer",
+          "app_id": "APP-1",
+          "expires_in": 32203,
+          "nonce": "nonce1"
+        }
+      }
+    },
+    {
+      "name": "token wrong secret",
+      "request": {
+        "method": "POST",
+        "path": "/v1/oauth2/token",
+        "headers": {
+          "content-type": "application/x-www-form-urlencoded"
+        },
+        "body": "grant_type=client_credentials"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "error": "invalid_client",
+          "error_description": "Client Authentication failed"
+        }
+      }
+    },
+    {
       "name": "create order",
       "request": {
         "method": "POST",
@@ -34,7 +80,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "paypal-debug-id": "debug1"
+          "paypal-debug-id": "debug3"
         },
         "body": {
           "id": "ORDER1",
@@ -84,7 +130,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "paypal-debug-id": "debug2"
+          "paypal-debug-id": "debug4"
         },
         "body": {
           "id": "ORDER1",
@@ -138,7 +184,7 @@
       "response": {
         "status": 422,
         "headers": {
-          "paypal-debug-id": "debug3"
+          "paypal-debug-id": "debug5"
         },
         "body": {
           "name": "UNPROCESSABLE_ENTITY",
@@ -149,7 +195,7 @@
             }
           ],
           "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
-          "debug_id": "debug3",
+          "debug_id": "debug5",
           "links": [
             {
               "href": "https://developer.paypal.com/api/rest/reference/orders/v2/errors/#ORDER_NOT_APPROVED",
@@ -175,7 +221,7 @@
       "response": {
         "status": 422,
         "headers": {
-          "paypal-debug-id": "debug5"
+          "paypal-debug-id": "debug7"
         },
         "body": {
           "name": "UNPROCESSABLE_ENTITY",
@@ -186,7 +232,7 @@
             }
           ],
           "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
-          "debug_id": "debug4",
+          "debug_id": "debug6",
           "links": [
             {
               "href": "https://developer.paypal.com/docs/api/orders/v2/#error-INSTRUMENT_DECLINED",
@@ -212,7 +258,7 @@
       "response": {
         "status": 500,
         "headers": {
-          "paypal-debug-id": "debug6"
+          "paypal-debug-id": "debug8"
         },
         "body": {
           "name": "INTERNAL_SERVER_ERROR",
@@ -235,7 +281,7 @@
       "response": {
         "status": 409,
         "headers": {
-          "paypal-debug-id": "debug8"
+          "paypal-debug-id": "debug10"
         },
         "body": {
           "name": "RESOURCE_CONFLICT",
@@ -246,7 +292,7 @@
             }
           ],
           "message": "The server has detected a conflict while processing this request.",
-          "debug_id": "debug7",
+          "debug_id": "debug9",
           "links": [
             {
               "href": "https://developer.paypal.com/api/rest/reference/orders/v2/errors/#PREVIOUS_REQUEST_IN_PROGRESS",
@@ -269,7 +315,7 @@
       "response": {
         "status": 200,
         "headers": {
-          "paypal-debug-id": "debug9"
+          "paypal-debug-id": "debug11"
         },
         "body": {
           "id": "ORDER1",
@@ -331,12 +377,84 @@
       "response": {
         "status": 204,
         "headers": {
-          "paypal-debug-id": "debug10"
+          "paypal-debug-id": "debug12"
         }
       }
     },
     {
-      "name": "get order unknown",
+      "name": "create order without payment source",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create-legacy",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "AUTHORIZE",
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug13"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "AUTHORIZE",
+          "status": "CREATED",
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "create_time": "2026-01-01T00:00:08Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER2",
+              "rel": "approve",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2/authorize",
+              "rel": "authorize",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order without payment source",
       "request": {
         "method": "GET",
         "path": "/v2/checkout/orders/ORDER2",
@@ -345,9 +463,68 @@
         }
       },
       "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug14"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "AUTHORIZE",
+          "status": "CREATED",
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "create_time": "2026-01-01T00:00:08Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER2",
+              "rel": "approve",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2/authorize",
+              "rel": "authorize",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order unknown",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER3",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
         "status": 404,
         "headers": {
-          "paypal-debug-id": "debug11"
+          "paypal-debug-id": "debug15"
         },
         "body": {
           "name": "RESOURCE_NOT_FOUND",
@@ -358,7 +535,7 @@
             }
           ],
           "message": "The specified resource does not exist.",
-          "debug_id": "debug11",
+          "debug_id": "debug15",
           "links": [
             {
               "href": "https://developer.paypal.com/api/rest/reference/orders/v2/errors/#INVALID_RESOURCE_ID",

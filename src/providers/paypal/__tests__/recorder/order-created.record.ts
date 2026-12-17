@@ -1,12 +1,23 @@
 import { it } from 'vitest';
 
-import { recordScenario, sandboxService, settled } from './record';
+import { recordScenario, requiredEnv, sandboxService, settled } from './record';
 
 const NOT_A_PAYPAL_ORDER = '0000000000000000X';
 
 // An order the buyer never approved: creating, reading and updating it, and PayPal's refusals around it
 it('order-created', async () => {
   await recordScenario('order-created', async ({ client, sessionId, step }) => {
+    const token = (secret: string) =>
+      fetch('https://api-m.sandbox.paypal.com/v1/oauth2/token', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${requiredEnv('PAYPAL_CLIENT_ID')}:${secret}`).toString('base64')}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: 'grant_type=client_credentials',
+      });
+    await step('token', () => token(requiredEnv('PAYPAL_CLIENT_SECRET')), { token: true });
+    await step('token wrong secret', () => token('wrong-secret'), { token: true });
     const service = sandboxService({ auto_capture: false });
     const session_id = sessionId('payses_1');
     const { id } = await step('create order', () =>
@@ -32,6 +43,20 @@ it('order-created', async () => {
         currency_code: 'eur',
         data: { session_id, paypal_order_id: id, currency_code: 'EUR', amount: '10.50' },
       }),
+    );
+    // Orders without payment_source start as CREATED; the plugin never creates one, but its status checks accept it
+    const legacy = await step('create order without payment source', () =>
+      client.request<{ id: string }>('create order', 'POST', '/v2/checkout/orders', {
+        body: {
+          intent: 'AUTHORIZE',
+          purchase_units: [{ custom_id: session_id, amount: { currency_code: 'EUR', value: '10.50' } }],
+        },
+        requestId: `${session_id}-create-legacy`,
+        representation: true,
+      }),
+    );
+    await step('get order without payment source', () =>
+      client.request('get order', 'GET', `/v2/checkout/orders/${legacy.id}`),
     );
     await step('get order unknown', () =>
       settled(client.request('get order', 'GET', `/v2/checkout/orders/${NOT_A_PAYPAL_ORDER}`)),
