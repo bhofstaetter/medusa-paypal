@@ -2,8 +2,8 @@
 # build: semantic-release dry run (.github/next-release.mjs) finds the next version and its notes from the commits
 # since the newest tag v*. Without a release-worthy commit the run ends green and the other jobs are skipped, so the
 # "npm" environment asks for no approval. Otherwise build sets the version in package.json (not committed), checks,
-# tests and packs. publish: npm publish of that tarball. github-release: tag v<version> on the built commit plus the
-# GitHub release with the notes. The tags are the release state; package.json in the repo keeps a placeholder version.
+# tests (unit and integration) and packs. publish: npm publish of that tarball. github-release: tag v<version> on the
+# built commit plus the GitHub release with the notes. The tags are the release state; package.json in the repo keeps a placeholder version.
 # Prerequisites: a GitHub environment "npm" with a required reviewer, and a trusted publisher on npmjs.com for
 # this workflow file and that environment with "npm publish" allowed. npm only offers trusted publishing for
 # existing packages, so the very first version must be published once locally.
@@ -33,6 +33,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # For the integration tests; PayPal's HTTP API is stubbed there
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     outputs:
       version: ${{ steps.check.outputs.version }}
       node-version: ${{ steps.check.outputs.node-version }}
@@ -90,6 +99,11 @@ jobs:
         run: pnpm run typecheck
       - if: steps.check.outputs.version != ''
         run: pnpm run test
+      # Already built above, so vitest directly instead of test:integration
+      - if: steps.check.outputs.version != ''
+        run: pnpm exec vitest run --config integration-tests/vitest.config.mts
+        env:
+          DB_PASSWORD: postgres
       # Already built above; pnpm pack drops packageManager and prepack from the published package.json
       - if: steps.check.outputs.version != ''
         run: pnpm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/package"
