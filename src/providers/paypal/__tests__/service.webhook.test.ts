@@ -223,6 +223,18 @@ describe('getWebhookActionAndData', () => {
     });
   });
 
+  it('asks for reconciliation of a failed refund in the legacy form, which names its capture as sale_id', async () => {
+    mockPayPal(verified);
+    const { service, emitted } = createService();
+
+    await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.REFUND.FAILED')));
+
+    expect(emitted[0]).toEqual({
+      name: 'paypal.reconcile-session',
+      data: { session_ids: [], paypal_ids: ['REF3', 'ID5'] },
+    });
+  });
+
   it('leaves a completed refund Medusa made to Medusa', async () => {
     mockPayPal(verified);
     const { service, emitted } = createService();

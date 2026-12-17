@@ -15,6 +15,8 @@ type Resource = {
   disputed_transactions?: { seller_transaction_id?: string }[];
   status?: string;
   links?: { href: string; rel: string }[];
+  // Legacy (v1) refund events name the refunded capture as sale_id instead of a link up
+  sale_id?: string;
 };
 
 export type WebhookEvent = {
@@ -79,7 +81,7 @@ export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | unde
     ?.find(({ rel }) => rel === 'up')
     ?.href.split('/')
     .pop();
-  const ids = [resource.id, upId, resource.supplementary_data?.related_ids?.order_id];
+  const ids = [resource.id, upId ?? resource.sale_id, resource.supplementary_data?.related_ids?.order_id];
   return {
     session_ids: resource.custom_id && !isMedusaRefund(resource) ? [resource.custom_id] : [],
     paypal_ids: ids.filter((id): id is string => typeof id === 'string' && id !== ''),
