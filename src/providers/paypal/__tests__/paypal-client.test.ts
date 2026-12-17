@@ -49,7 +49,7 @@ describe('token refresh', () => {
   it('fetches a new token and repeats the call once after a 401', async () => {
     const calls = stubPayPal({ status: 401, body: '{"name":"AUTHENTICATION_FAILURE"}' }, okOrder);
 
-    await expect(retrieve()).resolves.toMatchObject({ data: { id: 'ORDER1' } });
+    await expect(retrieve()).resolves.toMatchObject({ data: { paypal_order_id: 'ORDER1' } });
     expect(calls.map((call) => call.authorization)).toEqual(['Bearer token-1', 'Bearer token-2']);
   });
 
@@ -127,7 +127,7 @@ describe('retries', () => {
     await vi.advanceTimersByTimeAsync(999);
     expect(calls).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1);
-    await expect(result).resolves.toMatchObject({ data: { id: 'ORDER1' } });
+    await expect(result).resolves.toMatchObject({ data: { paypal_order_id: 'ORDER1' } });
     expect(calls).toHaveLength(3);
   });
 
@@ -163,7 +163,7 @@ describe('retries', () => {
   });
 
   it.each([
-    ['retries', '4', { data: expect.objectContaining({ id: 'ORDER1' }) }, 3],
+    ['retries', '4', { data: expect.objectContaining({ paypal_order_id: 'ORDER1' }) }, 3],
     ['gives up', '5', { httpStatus: 429 }, 2],
   ])(
     '%s a provider read at 3 s of its 8 s budget when the next wait is %s s',

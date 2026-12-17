@@ -364,11 +364,13 @@ describe('deletePayment', () => {
 });
 
 describe('retrievePayment', () => {
-  it('wraps the PayPal order', async () => {
+  it('returns the payment data with the live order status, not the PayPal order', async () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order('APPROVED') } });
     const { service } = createService();
 
-    expect(await service.retrievePayment({ data: sessionData() })).toEqual({ data: order('APPROVED') });
+    expect(await service.retrievePayment({ data: sessionData() })).toEqual({
+      data: sessionData({ status: 'APPROVED' }),
+    });
   });
 });
 

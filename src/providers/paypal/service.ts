@@ -33,6 +33,7 @@ import { DeletedSessions } from './lib/deleted-sessions';
 import { errorMessageOf } from './lib/error-message';
 import { payableFeesOf, receivableFeesOf } from './lib/fees';
 import { validatePayPalOptions } from './lib/options';
+import { pickedOf, selectionOf } from './lib/order-fields';
 import {
   authorizationOf,
   assertOrderMatchesSession,
@@ -46,6 +47,7 @@ import {
   isExpired,
   isPastHonorPeriod,
   noCapturableAuthorizationError,
+  paymentDataOf,
   paymentStatusOf,
 } from './lib/orders';
 import { PayPalApiError, PayPalClient, pathId } from './lib/paypal-client';
@@ -76,6 +78,7 @@ type Options = {
   webhook_id: string;
   environment?: PayPalEnvironment;
   auto_capture?: boolean;
+  retrieve_fields?: string[];
 };
 
 // The payment module's own service for its sessions, from the module container every provider receives
@@ -93,7 +96,8 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
   private readonly logger: Logger;
   private readonly eventBus: IEventBusModuleService;
   private readonly moduleContainer: InjectedDependencies;
-  private readonly settings: Required<Options>;
+  private readonly settings: Required<Omit<Options, 'retrieve_fields'>>;
+  private readonly retrievedFields: ReturnType<typeof selectionOf>;
   private readonly client: PayPalClient;
   private readonly moneyClient: PayPalClient;
   private readonly webhookClient: PayPalClient;
@@ -113,6 +117,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       environment: options.environment ?? 'sandbox',
       auto_capture: options.auto_capture ?? true,
     };
+    this.retrievedFields = selectionOf(options.retrieve_fields ?? []);
     const { client_id, client_secret } = options;
     this.client = new PayPalClient(client_id, client_secret, this.settings.environment, CALL_LIMITS);
     this.moneyClient = new PayPalClient(client_id, client_secret, this.settings.environment, MONEY_POST_LIMITS);
@@ -428,7 +433,10 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
-    return { data: await this.getOrder(requireString(input.data, 'paypal_order_id')) };
+    const order = await this.getOrder(requireString(input.data, 'paypal_order_id'));
+    // Buyer data only on request (option retrieve_fields), in a key of its own so it cannot replace the plugin's fields
+    const extra = this.retrievedFields.size > 0 ? pickedOf(order, this.retrievedFields) : undefined;
+    return { data: { ...paymentDataOf(order, input.data ?? {}), ...(extra !== undefined && { paypal_order: extra }) } };
   }
 
   async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {

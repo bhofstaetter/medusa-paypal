@@ -127,13 +127,26 @@ Without the conditional entry, the backend does not start with an empty client I
 
 ## Provider options
 
-| Option          | Required | Default   | Meaning                                       |
-| --------------- | -------- | --------- | --------------------------------------------- |
-| `client_id`     | yes      | –         | Client ID of the REST app                     |
-| `client_secret` | yes      | –         | Secret of the REST app                        |
-| `webhook_id`    | yes      | –         | ID of the PayPal webhook, for signature check |
-| `environment`   | no       | `sandbox` | `sandbox` or `production`                     |
-| `auto_capture`  | no       | `true`    | [Capture mode](admin.md#capture-mode)         |
+| Option            | Required | Default   | Meaning                                               |
+| ----------------- | -------- | --------- | ----------------------------------------------------- |
+| `client_id`       | yes      | –         | Client ID of the REST app                             |
+| `client_secret`   | yes      | –         | Secret of the REST app                                |
+| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check         |
+| `environment`     | no       | `sandbox` | `sandbox` or `production`                             |
+| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                 |
+| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds |
+
+`retrievePayment` returns the plugin's payment data (session and PayPal order ID, intent, amount, currency, live order
+status, authorization and capture ID) and by default no buyer data. Medusa itself does not call it. To add parts of the
+PayPal order, list them as dot paths; a path through a list applies to each element. The parts arrive under
+`paypal_order` in their original structure, paths the order does not have add nothing:
+
+```ts
+options: {
+  // …
+  // retrieve_fields: ['payer.email_address', 'purchase_units.shipping', 'payment_source'],
+},
+```
 
 Missing or invalid values:
 
@@ -144,6 +157,10 @@ Missing or invalid values:
   `PayPal option "environment" must be sandbox or production`.
 - `auto_capture` other than `true`, `false` or unset, **including the string `"false"`**: the start stops with
   `PayPal option "auto_capture" must be true or false; read an environment variable with flagOf`.
+- `retrieve_fields` other than a list of lowercase dot paths, or with a `constructor` or `prototype` segment: the start
+  stops with
+  `PayPal option "retrieve_fields" must be a list of dot paths into the PayPal order, such as "payer.email_address"`,
+  followed by the first invalid entry.
 
 ## Environment variables
 

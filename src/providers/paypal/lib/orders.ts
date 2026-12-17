@@ -134,16 +134,19 @@ export function authorizeResultOf(
   if (!authorization && !capture) {
     return undefined;
   }
+  return { status: settledStatusOf(capture?.status ?? authorization?.status ?? ''), data: paymentDataOf(order, data) };
+}
+
+// The payment data the plugin keeps, brought up to date with the live PayPal order
+export function paymentDataOf(order: PayPalOrder, data: Record<string, unknown>): Record<string, unknown> {
+  const capture = firstCaptureOf(order);
   return {
-    status: settledStatusOf(capture?.status ?? authorization?.status ?? ''),
-    data: {
-      ...sessionDataOf(data, {
-        status: order.status,
-        authorization_id: authorization?.id ?? null,
-        capture_id: capture && isCaptured(capture) ? capture.id : null,
-      }),
-      ...receivableFeesOf(capture),
-    },
+    ...sessionDataOf(data, {
+      status: order.status,
+      authorization_id: authorizationOf(order)?.id ?? null,
+      capture_id: capture && isCaptured(capture) ? capture.id : null,
+    }),
+    ...receivableFeesOf(capture),
   };
 }
 
