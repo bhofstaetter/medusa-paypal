@@ -14,11 +14,11 @@ async function completionLockKeyOf(query: Query, paymentCollectionId: string): P
   return data[0]?.cart?.id ?? paymentCollectionId;
 }
 
-export async function withCompletionOfCollectionLocked(
+export async function withCompletionOfCollectionLocked<T>(
   deps: { query: Query; locking: Pick<ILockingModule, 'execute'> },
   paymentCollectionId: string,
-  change: () => Promise<void>,
-): Promise<void> {
+  change: () => Promise<T>,
+): Promise<T> {
   const key = await completionLockKeyOf(deps.query, paymentCollectionId);
-  await deps.locking.execute(key, change, { timeout: LOCK_TIMEOUT_SECONDS });
+  return deps.locking.execute(key, change, { timeout: LOCK_TIMEOUT_SECONDS });
 }

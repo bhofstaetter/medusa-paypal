@@ -171,47 +171,124 @@ const issueWorkflow = createWorkflow(
   (input: { order_id: string }) => new WorkflowResponse(issuePaymentLinkTokenStep(input)),
 );
 
-function runIssue(sessions: Record<string, unknown>[]) {
-  const updatePaymentCollections = vi.fn<(id: string, data: unknown) => Promise<void>>(async () => {});
-  const collection = { id: 'paycol_1', status: 'not_paid', amount: 40, currency_code: 'eur', metadata: null };
+type Session = Record<string, unknown>;
+
+const collectionOf = (id: string) => ({ id, status: 'not_paid', amount: 40, currency_code: 'eur', metadata: null });
+
+function runIssue(sessions: Session[], { failingDelete = false, openCollectionIds = ['paycol_1'] } = {}) {
+  const events: string[] = [];
+  const updatePaymentCollections = vi.fn<(id: string, data: unknown) => Promise<void>>(async () => {
+    events.push('write token');
+  });
+  let reads = 0;
   const query = {
-    graph: async () => ({
-      data: [{ id: 'order_1', payment_collections: [{ ...collection, payment_sessions: sessions }] }],
-    }),
+    graph: async ({ entity }: { entity: string }) => {
+      if (entity === 'payment_collection') {
+        return { data: [{ cart: null }] };
+      }
+      const id = openCollectionIds[Math.min(reads, openCollectionIds.length - 1)] ?? '';
+      reads += 1;
+      return { data: [{ id: 'order_1', payment_collections: [{ ...collectionOf(id), payment_sessions: sessions }] }] };
+    },
   };
+  const payment = {
+    updatePaymentCollections,
+    listPaymentSessions: async ({ id }: { id: string[] }) =>
+      sessions
+        .filter((candidate) => id.includes(String(candidate['id'])))
+        .map((candidate) => Object.assign({}, candidate, { payment_collection: { id: 'paycol_1' } })),
+    deletePaymentSession: async (id: string) => {
+      if (failingDelete) {
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'provider down');
+      }
+      events.push(`delete ${id}`);
+    },
+    createPaymentSession: async () => {},
+  };
+  const locking = {
+    execute: async (key: string, job: () => Promise<unknown>) => {
+      events.push(`lock ${key}`);
+      try {
+        return await job();
+      } finally {
+        events.push(`unlock ${key}`);
+      }
+    },
+  };
+  const logger = { error: () => {}, info: () => {}, warn: () => {} };
   const run = issueWorkflow(
-    containerOf({ [ContainerRegistrationKeys.QUERY]: query, [Modules.PAYMENT]: { updatePaymentCollections } }),
+    containerOf({
+      [ContainerRegistrationKeys.QUERY]: query,
+      [ContainerRegistrationKeys.LOGGER]: logger,
+      [Modules.PAYMENT]: payment,
+      [Modules.LOCKING]: locking,
+    }),
   ).run({ input: { order_id: 'order_1' } });
-  return { run, updatePaymentCollections };
+  return { run, events, updatePaymentCollections };
 }
 
+const foreign = (status: string, id = 'payses_2') => session({ id, provider_id: 'pp_stripe_stripe', status, data: {} });
+
 describe('issuePaymentLinkTokenStep', () => {
-  it.each(['pending', 'requires_more', 'pending_authorization', 'authorized', 'captured'])(
-    'refuses a link while a session of another provider can still take money (%s) and changes nothing',
+  it.each(['pending_authorization', 'authorized', 'captured'])(
+    'refuses a link while a session of another provider holds or may hold money (%s) and changes nothing',
     async (status) => {
-      const { run, updatePaymentCollections } = runIssue([
-        session({ id: 'payses_2', provider_id: 'pp_stripe_stripe', status, data: {} }),
-      ]);
+      const { run, events } = runIssue([foreign('pending', 'payses_3'), foreign(status)]);
 
       await expect(run).rejects.toMatchObject({
         type: 'conflict',
         code: 'payment_link_conflict',
         message: `The open payment already has a payment session of pp_stripe_stripe (status ${status}) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.`,
       });
-      expect(updatePaymentCollections).not.toHaveBeenCalled();
+      expect(events).toEqual(['lock paycol_1', 'unlock paycol_1']);
     },
   );
 
-  it.each([
-    ['an errored session of another provider', session({ provider_id: 'pp_stripe_stripe', status: 'error' })],
-    ['a canceled session of another provider', session({ provider_id: 'pp_stripe_stripe', status: 'canceled' })],
-    ['an open PayPal session, which the link replaces or reuses', session()],
-  ])('issues the link despite %s', async (_name, leftover) => {
-    const { run, updatePaymentCollections } = runIssue([leftover]);
+  it('deletes sessions of other providers that hold no money yet, under the completion lock, before it issues the link', async () => {
+    const { run, events } = runIssue([
+      foreign('pending'),
+      foreign('requires_more', 'payses_3'),
+      session({ id: 'payses_1' }),
+    ]);
 
     const { result } = await run;
 
     expect(result).toMatchObject({ payment_collection_id: 'paycol_1', amount: 40, currency_code: 'eur' });
+    expect(events).toEqual(['lock paycol_1', 'delete payses_2', 'delete payses_3', 'write token', 'unlock paycol_1']);
+  });
+
+  it('issues no link when the other provider cannot delete its session', async () => {
+    const { run, events } = runIssue([foreign('pending')], { failingDelete: true });
+
+    await expect(run).rejects.toMatchObject({
+      type: 'conflict',
+      code: 'payment_link_conflict',
+      message:
+        'The open payment session of pp_stripe_stripe could not be canceled at that provider, so no payment link was created. Try again later. Nothing was changed.',
+    });
+    expect(events).toEqual(['lock paycol_1', 'unlock paycol_1']);
+  });
+
+  it('refuses when the open payment changed while it waited for the lock', async () => {
+    const { run, events } = runIssue([], { openCollectionIds: ['paycol_1', 'paycol_2'] });
+
+    await expect(run).rejects.toMatchObject({
+      type: 'conflict',
+      message: 'The open payment of the order changed meanwhile. Try again. Nothing was changed.',
+    });
+    expect(events).toEqual(['lock paycol_1', 'unlock paycol_1']);
+  });
+
+  it.each([
+    ['an errored session of another provider', foreign('error')],
+    ['a canceled session of another provider', foreign('canceled')],
+    ['an open PayPal session, which the link replaces or reuses', session()],
+  ])('issues the link despite %s without deleting it', async (_name, leftover) => {
+    const { run, events, updatePaymentCollections } = runIssue([leftover]);
+
+    const { result } = await run;
+
+    expect(events).toEqual(['lock paycol_1', 'write token', 'unlock paycol_1']);
     expect(updatePaymentCollections.mock.calls).toEqual([
       ['paycol_1', { metadata: { payment_link_token: result.token } }],
     ]);

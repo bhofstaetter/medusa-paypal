@@ -72,20 +72,24 @@ export async function findOpenCollectionOfOrder(query: Query, orderId: string): 
   return open;
 }
 
-// error and canceled sessions cannot take money any more; every other status still can
-const SESSION_STATUSES_WITHOUT_MONEY = new Set(['error', 'canceled']);
+// Medusa 2.23 PaymentSessionStatus: error and canceled are dead; pending and requires_more hold no money yet, while
+// pending_authorization (bank transfer, voucher …), authorized and captured hold or may already hold it
+const DEAD_SESSION_STATUSES = new Set(['error', 'canceled']);
+const SESSION_STATUSES_WITHOUT_MONEY = new Set(['pending', 'requires_more']);
 
 // A link session replaces the other sessions only once the buyer opens the link; until then both could be paid
-export function assertNoOtherPaymentCanTakeMoney(collection: PaymentLinkCollection): void {
-  const other = (collection.payment_sessions ?? []).find(
-    (session) =>
-      session && session.provider_id !== PAYPAL_PROVIDER_ID && !SESSION_STATUSES_WITHOUT_MONEY.has(session.status),
+export function otherProviderSessionsToDeleteOf(collection: PaymentLinkCollection): PaymentLinkSession[] {
+  const others = (collection.payment_sessions ?? []).filter(
+    (session): session is PaymentLinkSession =>
+      session !== null && session.provider_id !== PAYPAL_PROVIDER_ID && !DEAD_SESSION_STATUSES.has(session.status),
   );
-  if (other) {
+  const holding = others.find((session) => !SESSION_STATUSES_WITHOUT_MONEY.has(session.status));
+  if (holding) {
     throw paymentLinkRefusal(
-      `The open payment already has a payment session of ${other.provider_id} (status ${other.status}) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.`,
+      `The open payment already has a payment session of ${holding.provider_id} (status ${holding.status}) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.`,
     );
   }
+  return others;
 }
 
 export async function findCollectionByToken(

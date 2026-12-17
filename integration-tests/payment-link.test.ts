@@ -1,5 +1,5 @@
 import type { IPaymentModuleService } from '@medusajs/framework/types';
-import { Modules } from '@medusajs/framework/utils';
+import { Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
@@ -71,7 +71,7 @@ medusaIntegrationTestRunner({
       }
     });
 
-    it('refuses a payment link while a session of another provider could still take the money', async () => {
+    async function orderWithForeignSession(status?: PaymentSessionStatus) {
       const container = getContainer();
       const store = await seedStore(container);
       const customer = await loginAsCustomer(api, store);
@@ -85,29 +85,48 @@ medusaIntegrationTestRunner({
       const {
         result: [collection],
       } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: 20 } });
+      const collectionId = collection?.id ?? '';
       const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT);
       // as a storefront that lets buyers pay open amounts with another provider would
-      await payment.createPaymentSession(collection?.id ?? '', {
+      const session = await payment.createPaymentSession(collectionId, {
         provider_id: 'pp_system_default',
         currency_code: 'eur',
         amount: 20,
         data: {},
       });
-
-      const refused = await api
+      if (status) {
+        // as the webhook of an asynchronous provider (bank transfer) would
+        await payment.updatePaymentSession({ id: session.id, currency_code: 'eur', amount: 20, data: {}, status });
+      }
+      const created = await api
         .post('/admin/payment-links', { order_id: orderId }, { headers: await loginAsAdmin(api, container) })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
+      const sessions = await payment.listPaymentSessions({ payment_collection_id: collectionId });
+      const [stored] = await payment.listPaymentCollections({ id: collectionId });
+      return { created, collectionId, sessions, stored };
+    }
 
-      expect([refused.status, refused.data]).toEqual([
+    it('deletes a pending session of another provider and issues the payment link', async () => {
+      const { created, collectionId, sessions, stored } = await orderWithForeignSession();
+
+      expect([created.status, created.data.payment_link.payment_collection_id]).toEqual([200, collectionId]);
+      expect(sessions).toEqual([]);
+      expect(stored?.metadata).toEqual({ payment_link_token: expect.any(String) });
+    });
+
+    it('refuses a payment link while a session of another provider may already hold money', async () => {
+      const { created, sessions, stored } = await orderWithForeignSession(PaymentSessionStatus.PENDING_AUTHORIZATION);
+
+      expect([created.status, created.data]).toEqual([
         409,
         {
           code: 'payment_link_conflict',
           type: 'conflict',
           message:
-            'The open payment already has a payment session of pp_system_default (status pending) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.',
+            'The open payment already has a payment session of pp_system_default (status pending_authorization) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.',
         },
       ]);
-      const [stored] = await payment.listPaymentCollections({ id: collection?.id ?? '' });
+      expect(sessions.map(({ status }) => status)).toEqual(['pending_authorization']);
       expect(stored?.metadata ?? null).toBeNull();
     });
   },
