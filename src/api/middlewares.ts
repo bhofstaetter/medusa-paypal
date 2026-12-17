@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflowId, deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
-import { assertCollectionIsOfCartCheckout } from '../workflows/payment-links';
+import { assertStoreSessionIsAllowed } from '../workflows/payment-links';
 import {
   assertOrderPayPalPaymentIsCaptured,
   assertPayPalCaptureIsFull,
@@ -29,8 +29,9 @@ async function requireFullPayPalCapture(req: MedusaRequest, _res: MedusaResponse
 }
 
 async function rejectPaymentLinkCollection(req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) {
+  const { provider_id: providerId } = SessionBody.parse(req.validatedBody);
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY);
-  await assertCollectionIsOfCartCheckout(query, req.params['id'] ?? '');
+  await assertStoreSessionIsAllowed(query, req.params['id'] ?? '', providerId);
   next();
 }
 

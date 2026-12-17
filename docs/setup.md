@@ -316,8 +316,9 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 - `POST /admin/workflows-executions/:workflow_id/run` answers 400 for workflows that can void an authorization or create
   a collection:
   `The workflow <id> can cancel a PayPal authorization or open a payment collection outside the payment link; use the dedicated admin route instead`.
-- `POST /store/payment-collections/:id/payment-sessions` is allowed only for collections of a cart. Buyers cannot pay
-  order collections through the store API with any provider.
+- `POST /store/payment-collections/:id/payment-sessions` answers 400 for a collection with a payment link, whatever the
+  provider, and for PayPal on an order collection without link. Other providers can pay order collections without link
+  through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.
 - Before every locked order change, the plugin deletes PayPal payment sessions that are not authorized from open
   collections of the order.
 - Store responses with an order lose `payment_collections`, including the response of cart completion

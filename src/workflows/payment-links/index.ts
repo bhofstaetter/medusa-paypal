@@ -32,7 +32,7 @@ export { paymentLinkCompletionErrorOf } from './lib/completion-error';
 export { answerPaymentLinkConflict } from './lib/conflict';
 export { PAYPAL_CHECK_LIMITS, stuckPaymentLinkOfOrder } from './lib/abandon-target';
 export { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
-export { assertCollectionIsOfCartCheckout } from './lib/cart-checkout-collection';
+export { assertStoreSessionIsAllowed } from './lib/cart-checkout-collection';
 export { isPaymentLinkCollection, paymentLinkUrl } from './lib/token';
 
 export const createPaymentLinkWorkflow = createWorkflow('create-payment-link', function (input: { order_id: string }) {
