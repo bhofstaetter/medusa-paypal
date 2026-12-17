@@ -331,9 +331,8 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.
 - Before every locked order change, the plugin deletes PayPal payment sessions that are not authorized from open
   collections of the order.
-- Store responses with an order lose `payment_collections`, including the response of cart completion
-  ([Checkout](storefront.md#checkout)).
+- Store responses with an order lose the payment-link token (`metadata.payment_link_token` of a payment collection),
+  including the order list and the response of cart completion ([Checkout](storefront.md#checkout)).
 - The widget for open payments offers a PayPal link for the open collection of any order, whatever the provider.
 - PayPal access comes from the single provider entry. Several shops with different configuration in one process do not
   work.
-- The plugin does not filter the order list of a logged-in customer (`GET /store/orders`).

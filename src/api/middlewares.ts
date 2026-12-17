@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflowId, deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
-import { assertStoreSessionIsAllowed } from '../workflows/payment-links';
+import { assertStoreSessionIsAllowed, withoutPaymentLinkTokens } from '../workflows/payment-links';
 import {
   assertOrderPayPalPaymentIsCaptured,
   assertPayPalCaptureIsFull,
@@ -110,25 +110,15 @@ function rejectNewOrderPaymentCollection(_req: MedusaRequest, _res: MedusaRespon
   next();
 }
 
-const StoreOrderBody = z.looseObject({ order: z.looseObject({}) });
-
-function withoutPaymentCollections(body: unknown): unknown {
-  const parsed = StoreOrderBody.safeParse(body);
-  if (!parsed.success) {
-    return body;
-  }
-  const { payment_collections: _hidden, ...order } = parsed.data.order;
-  return { ...parsed.data, order };
-}
-
 function hidePaymentLinkFromStoreOrders(_req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
   // filtering req.queryConfig.fields is not enough: getOrderDetailWorkflow always adds payment_collections.*
   const send = res.json.bind(res);
-  res.json = (body: unknown) => send(withoutPaymentCollections(body));
+  res.json = (body: unknown) => send(withoutPaymentLinkTokens(body));
   next();
 }
 
 const storeOrderRoutes = [
+  { matcher: '/store/orders', method: 'GET' },
   { matcher: '/store/orders/:id', method: 'GET' },
   { matcher: '/store/orders/:id/transfer/request', method: 'POST' },
   { matcher: '/store/orders/:id/transfer/cancel', method: 'POST' },

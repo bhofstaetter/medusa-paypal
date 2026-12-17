@@ -6,6 +6,7 @@ import {
   isPaymentLinkToken,
   newPaymentLinkToken,
   paymentLinkUrl,
+  withoutPaymentLinkTokens,
 } from '../lib/token';
 
 describe('isPaymentLinkCollection', () => {
@@ -73,5 +74,62 @@ describe('paymentLinkUrl trailing slashes', () => {
 describe('PAYMENT_LINK_TOKEN_KEY', () => {
   it('names the metadata key the token is stored under', () => {
     expect(PAYMENT_LINK_TOKEN_KEY).toBe('payment_link_token');
+  });
+});
+
+const linkCollection = (metadata: Record<string, unknown> | null) => ({
+  id: 'paycol_1',
+  status: 'not_paid',
+  amount: 70,
+  created_at: new Date('2026-12-14T12:00:00Z'),
+  metadata,
+});
+
+describe('withoutPaymentLinkTokens', () => {
+  it('keeps the payment collections of a single order but drops the link token', () => {
+    const body = {
+      order: { id: 'order_1', payment_collections: [linkCollection({ [PAYMENT_LINK_TOKEN_KEY]: 'abc', note: 'x' })] },
+    };
+
+    expect(withoutPaymentLinkTokens(body)).toEqual({
+      order: {
+        id: 'order_1',
+        payment_collections: [
+          {
+            id: 'paycol_1',
+            status: 'not_paid',
+            amount: 70,
+            created_at: '2026-12-14T12:00:00.000Z',
+            metadata: { note: 'x' },
+          },
+        ],
+      },
+    });
+  });
+
+  it('drops the link token from every order of the order list', () => {
+    const body = {
+      orders: [
+        { id: 'order_1', payment_collections: [linkCollection({ [PAYMENT_LINK_TOKEN_KEY]: 'abc' })] },
+        { id: 'order_2', payment_collections: [linkCollection(null)] },
+      ],
+      count: 2,
+    };
+
+    expect(JSON.stringify(withoutPaymentLinkTokens(body))).not.toContain('abc');
+    expect(withoutPaymentLinkTokens(body)).toMatchObject({
+      orders: [{ payment_collections: [{ metadata: {} }] }, { payment_collections: [{ metadata: null }] }],
+      count: 2,
+    });
+  });
+
+  it('answers exactly what res.json would send for a body without token', () => {
+    const body = { type: 'cart', cart: { id: 'cart_1', total: 70 }, error: { message: 'no' } };
+
+    expect(withoutPaymentLinkTokens(body)).toEqual(JSON.parse(JSON.stringify(body)));
+  });
+
+  it('leaves an empty answer as it is', () => {
+    expect(withoutPaymentLinkTokens(undefined)).toBeUndefined();
   });
 });

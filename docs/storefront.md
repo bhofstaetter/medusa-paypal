@@ -109,8 +109,9 @@ checkout page shows the order on the next load if the cart was completed in the 
 completed cart creates nothing and returns its order. It answers 409 while the completion is still running. Otherwise
 the buyer learns about the order from the order confirmation.
 
-Store responses that contain an order have no `payment_collections`. This applies to `GET /store/orders/:id`,
-`POST /store/orders/:id/transfer/*` and `POST /store/carts/:id/complete`.
+Store responses that contain an order have no `payment_link_token` in the `metadata` of their payment collections. This
+applies to `GET /store/orders`, `GET /store/orders/:id`, `POST /store/orders/:id/transfer/*` and
+`POST /store/carts/:id/complete`.
 
 ### PayPal holds money
 

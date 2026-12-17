@@ -31,3 +31,13 @@ export function paymentLinkUrl(collectionId: string, token: string, storefrontUr
   const base = (storefrontUrl ?? '').replace(/\/+$/, '');
   return `${base}/pay/${collectionId}#token=${token}`;
 }
+
+// Serialized like res.json, so the answer is unchanged except for the token, wherever Medusa or a fields query put it
+export function withoutPaymentLinkTokens(body: unknown): unknown {
+  if (body === undefined) {
+    return body;
+  }
+  return JSON.parse(
+    JSON.stringify(body, (key, value: unknown) => (key === PAYMENT_LINK_TOKEN_KEY ? undefined : value)),
+  );
+}
