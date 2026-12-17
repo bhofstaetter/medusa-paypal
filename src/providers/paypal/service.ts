@@ -322,7 +322,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     error: unknown,
     amount?: PayPalAlert['amount'],
   ): Promise<void> {
-    // Medusas cancelPaymentStep verschluckt den Fehler (core-flows payment/steps/cancel-payment.js), Befund F-043
+    // Medusas cancelPaymentStep verschluckt den Fehler (core-flows payment/steps/cancel-payment.js)
     this.logger.error(`[paypal] ALERT void-failed ${JSON.stringify({ ...ids, error: errorMessageOf(error) })}`);
     await this.emitAlert({
       kind: 'void-failed',
