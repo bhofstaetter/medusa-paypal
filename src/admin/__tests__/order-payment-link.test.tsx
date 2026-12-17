@@ -143,6 +143,7 @@ describe('OrderPaymentLink', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Zahlungslink erstellen und kopieren' }));
 
     expect(await screen.findByText('Zahlungslink konnte nicht erstellt werden')).toBeTruthy();
+    expect(await screen.findByText('STOREFRONT_URL fehlt')).toBeTruthy();
     expect(copied).toEqual([]);
   });
 

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { errorBody, mockPayPal, order } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import { cancelStuckPaymentLinkPaymentStep } from '../steps/cancel-stuck-payment';
+import { issuePaymentLinkTokenStep } from '../steps/issue-token';
 import { reusablePaymentLinkSessionStep } from '../steps/reusable-session';
 
 // A step runs only inside a workflow, so each test wraps it in a minimal one
@@ -162,5 +163,57 @@ describe('reusablePaymentLinkSessionStep', () => {
 
     await expect(run([session()], false)).resolves.toBeNull();
     expect(calls).toEqual([]);
+  });
+});
+
+const issueWorkflow = createWorkflow(
+  'issue',
+  (input: { order_id: string }) => new WorkflowResponse(issuePaymentLinkTokenStep(input)),
+);
+
+function runIssue(sessions: Record<string, unknown>[]) {
+  const updatePaymentCollections = vi.fn<(id: string, data: unknown) => Promise<void>>(async () => {});
+  const collection = { id: 'paycol_1', status: 'not_paid', amount: 40, currency_code: 'eur', metadata: null };
+  const query = {
+    graph: async () => ({
+      data: [{ id: 'order_1', payment_collections: [{ ...collection, payment_sessions: sessions }] }],
+    }),
+  };
+  const run = issueWorkflow(
+    containerOf({ [ContainerRegistrationKeys.QUERY]: query, [Modules.PAYMENT]: { updatePaymentCollections } }),
+  ).run({ input: { order_id: 'order_1' } });
+  return { run, updatePaymentCollections };
+}
+
+describe('issuePaymentLinkTokenStep', () => {
+  it.each(['pending', 'requires_more', 'pending_authorization', 'authorized', 'captured'])(
+    'refuses a link while a session of another provider can still take money (%s) and changes nothing',
+    async (status) => {
+      const { run, updatePaymentCollections } = runIssue([
+        session({ id: 'payses_2', provider_id: 'pp_stripe_stripe', status, data: {} }),
+      ]);
+
+      await expect(run).rejects.toMatchObject({
+        type: 'conflict',
+        code: 'payment_link_conflict',
+        message: `The open payment already has a payment session of pp_stripe_stripe (status ${status}) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.`,
+      });
+      expect(updatePaymentCollections).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['an errored session of another provider', session({ provider_id: 'pp_stripe_stripe', status: 'error' })],
+    ['a canceled session of another provider', session({ provider_id: 'pp_stripe_stripe', status: 'canceled' })],
+    ['an open PayPal session, which the link replaces or reuses', session()],
+  ])('issues the link despite %s', async (_name, leftover) => {
+    const { run, updatePaymentCollections } = runIssue([leftover]);
+
+    const { result } = await run;
+
+    expect(result).toMatchObject({ payment_collection_id: 'paycol_1', amount: 40, currency_code: 'eur' });
+    expect(updatePaymentCollections.mock.calls).toEqual([
+      ['paycol_1', { metadata: { payment_link_token: result.token } }],
+    ]);
   });
 });

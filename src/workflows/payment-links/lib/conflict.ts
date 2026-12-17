@@ -3,6 +3,8 @@ import { MedusaError } from '@medusajs/framework/utils';
 const PAYMENT_LINK_CONFLICT_CODE = 'payment_link_conflict';
 const PAYMENT_LINK_BUSY_CODE = 'payment_link_busy';
 
+export const ADMIN_BUSY_MESSAGE = 'The payment is being processed by another request. Please try again shortly.';
+
 const BUSY_MESSAGE = 'This payment link is being processed by another request. Please reload the page in a moment.';
 
 export function paymentLinkRefusal(message: string) {

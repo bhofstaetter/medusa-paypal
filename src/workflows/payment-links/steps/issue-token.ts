@@ -2,7 +2,7 @@ import type { IPaymentModuleService } from '@medusajs/framework/types';
 import { BigNumber, ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
-import { findOpenCollectionOfOrder } from '../lib/collections';
+import { assertNoOtherPaymentCanTakeMoney, findOpenCollectionOfOrder } from '../lib/collections';
 import { PAYMENT_LINK_TOKEN_KEY, newPaymentLinkToken } from '../lib/token';
 
 export const issuePaymentLinkTokenStep = createStep(
@@ -11,6 +11,7 @@ export const issuePaymentLinkTokenStep = createStep(
     const query = container.resolve(ContainerRegistrationKeys.QUERY);
     const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT);
     const collection = await findOpenCollectionOfOrder(query, input.order_id);
+    assertNoOtherPaymentCanTakeMoney(collection);
     const existing = collection.metadata?.[PAYMENT_LINK_TOKEN_KEY];
     const token = typeof existing === 'string' && existing !== '' ? existing : newPaymentLinkToken();
     const created = token !== existing;

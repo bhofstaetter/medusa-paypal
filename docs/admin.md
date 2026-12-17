@@ -139,8 +139,11 @@ in the order's side column then shows the open amount.
   Without an address there is no mail and no message.
 - **Create again** returns the same link. A new mail goes out only if the open amount changed or the first mail failed.
   There is no "send mail again" function.
-- **If creating fails,** the widget shows only a short error. The reason, usually `STOREFRONT_URL`, is in the API
-  response in the browser's network tab.
+- **If creating fails,** the widget shows a short error with the backend's reason (English), usually `STOREFRONT_URL`.
+- **Another provider's payment is still open:** if the open collection has a payment session of another provider that
+  can still take money (any status except `error` and `canceled`), creating the link answers 409
+  `The open payment already has a payment session of <provider> (status <status>) …` and changes nothing; otherwise the
+  buyer could pay twice. Let that payment finish or fail first. Medusa's admin offers no way to delete such a session.
 - **The customer sees** order number, items, open amount and status. They see no address and no email. Without a token
   or with a wrong one, the backend answers 404.
 - **The token** does not expire. Once the collection is paid or marked as paid, the page shows it as paid. Once the

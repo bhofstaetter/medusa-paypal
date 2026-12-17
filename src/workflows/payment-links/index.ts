@@ -29,7 +29,7 @@ type LinkAccess = { payment_collection_id: string; token: string };
 export { paymentLinkOfCollection, paymentLinkViewOf } from './lib/collections';
 export { orderIdOf, tokenOf } from './lib/requests';
 export { paymentLinkCompletionErrorOf } from './lib/completion-error';
-export { answerPaymentLinkConflict } from './lib/conflict';
+export { ADMIN_BUSY_MESSAGE, answerPaymentLinkConflict } from './lib/conflict';
 export { PAYPAL_CHECK_LIMITS, stuckPaymentLinkOfOrder } from './lib/abandon-target';
 export { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
 export { assertStoreSessionIsAllowed } from './lib/cart-checkout-collection';

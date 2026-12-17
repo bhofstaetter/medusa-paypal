@@ -73,7 +73,7 @@ const OrderPaymentLink = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
         toast.info(t('createdCopyBelow'));
       }
     },
-    onError: () => toast.error(t('createFailed')),
+    onError: (error) => toast.error(t('createFailed'), { description: error.message }),
   });
 
   const open = openPaymentCollectionOf(data?.order.payment_collections);

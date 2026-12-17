@@ -1,3 +1,5 @@
+import type { IPaymentModuleService } from '@medusajs/framework/types';
+import { Modules } from '@medusajs/framework/utils';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
@@ -67,6 +69,46 @@ medusaIntegrationTestRunner({
         expect(collectionsOf(order)).toContainEqual({ id: collectionId, metadata: {} });
         expect(JSON.stringify(order)).not.toContain(token);
       }
+    });
+
+    it('refuses a payment link while a session of another provider could still take the money', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const customer = await loginAsCustomer(api, store);
+      const checkout = fakePayPal();
+      const cartId = await createCart(api, store, customer);
+      await startPayPalSession(api, store, cartId);
+      checkout.state.status = 'APPROVED';
+      checkout.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = checkout.captureWith('COMPLETED');
+      const { data: placed } = await completeCart(api, store, cartId);
+      const orderId: string = placed.order.id;
+      const {
+        result: [collection],
+      } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: 20 } });
+      const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT);
+      // as a storefront that lets buyers pay open amounts with another provider would
+      await payment.createPaymentSession(collection?.id ?? '', {
+        provider_id: 'pp_system_default',
+        currency_code: 'eur',
+        amount: 20,
+        data: {},
+      });
+
+      const refused = await api
+        .post('/admin/payment-links', { order_id: orderId }, { headers: await loginAsAdmin(api, container) })
+        .catch((error: { response: { status: number; data: unknown } }) => error.response);
+
+      expect([refused.status, refused.data]).toEqual([
+        409,
+        {
+          code: 'payment_link_conflict',
+          type: 'conflict',
+          message:
+            'The open payment already has a payment session of pp_system_default (status pending) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.',
+        },
+      ]);
+      const [stored] = await payment.listPaymentCollections({ id: collection?.id ?? '' });
+      expect(stored?.metadata ?? null).toBeNull();
     });
   },
 });

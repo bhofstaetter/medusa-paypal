@@ -329,6 +329,8 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 - `POST /store/payment-collections/:id/payment-sessions` answers 400 for a collection with a payment link, whatever the
   provider, and for PayPal on an order collection without link. Other providers can pay order collections without link
   through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.
+  While such a session can still take money (any status except `error` and `canceled`), `POST /admin/payment-links`
+  answers 409 and creates no link ([Payment links](admin.md#payment-links)).
 - Before every locked order change, the plugin deletes PayPal payment sessions that are not authorized from open
   collections of the order.
 - Store responses with an order lose the payment-link token (`metadata.payment_link_token` of a payment collection),
