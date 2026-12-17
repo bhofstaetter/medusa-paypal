@@ -1,6 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 
+import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
 export const NOW = new Date('2026-01-10T12:00:00Z');
@@ -34,7 +35,8 @@ export const sessionStateOf = (overrides: Partial<SessionState> = {}): SessionSt
   ...overrides,
 });
 
-export const ENV = { PAYPAL_CLIENT_ID: 'id', PAYPAL_CLIENT_SECRET: 'secret', PAYPAL_ENVIRONMENT: 'sandbox' };
+// PayPal credentials come from the provider options in the container, not from the environment
+export const ENV: Record<string, string | undefined> = {};
 
 type Row = Record<string, unknown>;
 type GraphFilters = { created_at?: { $gte: Date }; status?: string };
@@ -114,6 +116,7 @@ export function setup(
     logs.push(`${level} ${message}`);
   };
   const registrations: Record<string, unknown> = {
+    ...configRegistrationOf(providerEntryOf()),
     [ContainerRegistrationKeys.QUERY]: {
       graph: async (query: GraphQuery) => {
         queries.push(query);
@@ -151,7 +154,7 @@ export function setup(
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Fake-Container füllt nur resolve
   const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;
-  return { container, queries, logs, canceled, events, requests, fetchStub };
+  return { container, registrations, queries, logs, canceled, events, requests, fetchStub };
 }
 
 export const outcomesOf = (logs: string[]) =>

@@ -1,8 +1,8 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
 
-import { PayPalApiError, PayPalClient, pathId } from '../../../providers/paypal/client';
-import type { PayPalOrder } from '../../../providers/paypal/client';
+import { PayPalApiError, pathId } from '../../../providers/paypal/client';
+import type { PayPalClient, PayPalOrder } from '../../../providers/paypal/client';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from './abandon';
 import type { AbandonableCollection } from './abandon';
 import { findOpenCollectionOfOrderIfAny } from './collections';
@@ -11,7 +11,6 @@ import { isPaymentLinkCollection } from './token';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 
-const PAYPAL_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
 const NOTHING_CHANGED = 'Nothing was changed.';
 
 const COLLECTION_FIELDS = [
@@ -28,24 +27,14 @@ const COLLECTION_FIELDS = [
   'payments.data',
 ];
 
-// Der Client behält sein Token über Aufrufe hinweg (wie heldPaymentClient in api/middlewares.ts)
-let paypalClient: PayPalClient | undefined;
+export const PAYPAL_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
 
-async function freshPayPalOrderOf(paypalOrderId: string): Promise<PayPalOrder> {
-  const {
-    PAYPAL_CLIENT_ID: clientId,
-    PAYPAL_CLIENT_SECRET: clientSecret,
-    PAYPAL_ENVIRONMENT: environment,
-  } = process.env;
-  if (!clientId || !clientSecret) {
+type PayPal = Pick<PayPalClient, 'request'>;
+
+async function freshPayPalOrderOf(client: PayPal | undefined, paypalOrderId: string): Promise<PayPalOrder> {
+  if (!client) {
     throw paymentLinkRefusal(`PayPal is not set up, the payment cannot be checked. ${NOTHING_CHANGED}`);
   }
-  const client = (paypalClient ??= new PayPalClient(
-    clientId,
-    clientSecret,
-    environment === 'production' ? 'production' : 'sandbox',
-    PAYPAL_CHECK_LIMITS,
-  ));
   try {
     return await client.request<PayPalOrder>(
       'get order',
@@ -72,7 +61,7 @@ export async function pendingAmountOf(query: Query, orderId: string): Promise<nu
   return pending;
 }
 
-export async function abandonTargetOf(query: Query, paymentCollectionId: string) {
+export async function abandonTargetOf(query: Query, paypal: PayPal | undefined, paymentCollectionId: string) {
   const { data } = await query.graph({
     entity: 'order_payment_collection',
     fields: ['order_id', 'order.canceled_at', ...COLLECTION_FIELDS.map((field) => `payment_collection.${field}`)],
@@ -84,7 +73,7 @@ export async function abandonTargetOf(query: Query, paymentCollectionId: string)
     throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Payment link not found');
   }
   const stuck = stuckPaymentOf(collection, link.order?.canceled_at != null);
-  const refusal = lostAuthorizationRefusalOf(await freshPayPalOrderOf(stuck.paypal_order_id), new Date());
+  const refusal = lostAuthorizationRefusalOf(await freshPayPalOrderOf(paypal, stuck.paypal_order_id), new Date());
   if (refusal) {
     throw paymentLinkRefusal(`${refusal} ${NOTHING_CHANGED}`);
   }
@@ -100,7 +89,7 @@ export async function abandonTargetOf(query: Query, paymentCollectionId: string)
   };
 }
 
-export async function stuckPaymentLinkOfOrder(query: Query, orderId: string) {
+export async function stuckPaymentLinkOfOrder(query: Query, paypal: PayPal | undefined, orderId: string) {
   const { data } = await query.graph({
     entity: 'order',
     fields: ['id', 'payment_collections.id', 'payment_collections.status', 'payment_collections.metadata'],
@@ -113,7 +102,11 @@ export async function stuckPaymentLinkOfOrder(query: Query, orderId: string) {
   const stuck = await Promise.all(
     candidates.map(async (candidate: { id: string } | null) => {
       try {
-        const { payment_collection_id, amount, currency_code } = await abandonTargetOf(query, candidate?.id ?? '');
+        const { payment_collection_id, amount, currency_code } = await abandonTargetOf(
+          query,
+          paypal,
+          candidate?.id ?? '',
+        );
         return { payment_collection_id, amount, currency_code };
       } catch (error) {
         if (MedusaError.isMedusaError(error) && error.type === MedusaError.Types.CONFLICT) {

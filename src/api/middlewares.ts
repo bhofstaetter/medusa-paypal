@@ -4,7 +4,6 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflowId, deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
-import { PayPalClient } from '../providers/paypal/client';
 import { assertCollectionIsOfCartCheckout } from '../workflows/payment-links';
 import {
   assertOrderPayPalPaymentIsCaptured,
@@ -13,6 +12,7 @@ import {
   assertWorkflowIsNotLocked,
   deleteUnauthorizedPayPalSessionsOf,
   findOrderIdOf,
+  payPalClientOf,
   paymentSessionDataWithCartDetails,
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
@@ -63,25 +63,14 @@ function requireCapturedPayPalPayment(target: OrderEditTarget) {
   };
 }
 
-// Der Client des Providers liegt im Container des Payment-Moduls; dieser behält sein Token über Requests hinweg
 const HELD_PAYMENT_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
-let heldPaymentClient: PayPalClient | undefined;
-
-function heldPaymentPayPalClient() {
-  const { PAYPAL_CLIENT_ID = '', PAYPAL_CLIENT_SECRET = '', PAYPAL_ENVIRONMENT } = process.env;
-  const environment = PAYPAL_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
-  heldPaymentClient ??= new PayPalClient(
-    PAYPAL_CLIENT_ID,
-    PAYPAL_CLIENT_SECRET,
-    environment,
-    HELD_PAYMENT_CHECK_LIMITS,
-  );
-  return heldPaymentClient;
-}
 
 function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder) {
   return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
-    const deps = { query: req.scope.resolve(ContainerRegistrationKeys.QUERY), paypal: heldPaymentPayPalClient() };
+    const deps = {
+      query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
+      paypal: payPalClientOf(req.scope, HELD_PAYMENT_CHECK_LIMITS),
+    };
     await assertPayPalHoldsNoPaymentOf(deps, holder, req.params['id'] ?? '');
     next();
   };

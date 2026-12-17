@@ -4,17 +4,17 @@ import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows';
 
 import {
   PayPalApiError,
-  PayPalClient,
   errorMessageOf,
   formatAmount,
   pathId,
   recordedRefundKeyOf,
   voidAuthorization,
 } from '../../../providers/paypal/client';
-import type { PayPalAlert } from '../../../providers/paypal/client';
+import type { PayPalAlert, PayPalClient } from '../../../providers/paypal/client';
 import {
   emitPayPalAlert,
   isOrderOfPaymentCanceled,
+  payPalClientOf,
   refundPaymentExclusively,
   refundPaymentOfCanceledOrderWorkflow,
 } from '../../paypal-checkout';
@@ -249,13 +249,12 @@ async function settledFindingsOf(
 }
 
 export async function reconcilePayPalPayments(container: MedusaContainer, env: Env, now = new Date()) {
-  const { PAYPAL_CLIENT_ID: clientId, PAYPAL_CLIENT_SECRET: clientSecret, PAYPAL_ENVIRONMENT: environment } = env;
-  if (!clientId || !clientSecret) {
+  const client = payPalClientOf(container);
+  if (!client) {
     return;
   }
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const autoVoid = flagOf('PAYPAL_RECONCILIATION_AUTO_VOID', env.PAYPAL_RECONCILIATION_AUTO_VOID) !== false;
-  const client = new PayPalClient(clientId, clientSecret, environment === 'production' ? 'production' : 'sandbox');
   const sessions = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
   for (const session of sessions) {
     try {

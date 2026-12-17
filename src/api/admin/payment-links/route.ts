@@ -2,11 +2,13 @@ import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/frame
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
 import {
+  PAYPAL_CHECK_LIMITS,
   createPaymentLinkWorkflow,
   orderIdOf,
   paymentLinkUrl,
   stuckPaymentLinkOfOrder,
 } from '../../../workflows/payment-links';
+import { payPalClientOf } from '../../../workflows/paypal-checkout';
 
 export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const order_id = orderIdOf(req.body);
@@ -19,6 +21,10 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
 
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const order_id = orderIdOf({ order_id: req.query['order_id'] });
-  const stuck_payment = await stuckPaymentLinkOfOrder(req.scope.resolve(ContainerRegistrationKeys.QUERY), order_id);
+  const stuck_payment = await stuckPaymentLinkOfOrder(
+    req.scope.resolve(ContainerRegistrationKeys.QUERY),
+    payPalClientOf(req.scope, PAYPAL_CHECK_LIMITS),
+    order_id,
+  );
   res.json({ stuck_payment });
 }

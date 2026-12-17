@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -337,14 +338,12 @@ describe('reconcilePayPalPayments configuration and input', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each([
-    ['PAYPAL_CLIENT_ID', { PAYPAL_CLIENT_SECRET: 'secret' }],
-    ['PAYPAL_CLIENT_SECRET', { PAYPAL_CLIENT_ID: 'id' }],
-  ])('does nothing without %s', async (_name, env) => {
-    const { container, queries, requests, fetchStub } = setup([sessionRow()], {});
+  it('does nothing without a PayPal provider in medusa-config.ts, whatever the environment says', async () => {
+    const { container, registrations, queries, requests, fetchStub } = setup([sessionRow()], {});
+    Object.assign(registrations, configRegistrationOf());
     vi.stubGlobal('fetch', fetchStub);
 
-    await reconcilePayPalPayments(container, env);
+    await reconcilePayPalPayments(container, { PAYPAL_CLIENT_ID: 'id', PAYPAL_CLIENT_SECRET: 'secret' });
 
     expect([queries, requests]).toEqual([[], []]);
   });
@@ -352,13 +351,15 @@ describe('reconcilePayPalPayments configuration and input', () => {
   it.each([
     ['production', 'https://api-m.paypal.com'],
     ['sandbox', 'https://api-m.sandbox.paypal.com'],
-    ['staging', 'https://api-m.sandbox.paypal.com'],
     [undefined, 'https://api-m.sandbox.paypal.com'],
-  ])('talks to %s PayPal at %s', async (environment, baseUrl) => {
-    const { container, requests, fetchStub } = setup([sessionRow()], { ORDER1: paypalOrder({}) });
+  ])('talks to %s PayPal at %s as the provider options say', async (environment, baseUrl) => {
+    const { container, registrations, requests, fetchStub } = setup([sessionRow()], { ORDER1: paypalOrder({}) });
+    Object.assign(registrations, configRegistrationOf(providerEntryOf({ environment })));
     vi.stubGlobal('fetch', fetchStub);
 
-    await reconcilePayPalPayments(container, { ...ENV, PAYPAL_ENVIRONMENT: environment });
+    await reconcilePayPalPayments(container, {
+      PAYPAL_ENVIRONMENT: 'production' === environment ? 'sandbox' : 'production',
+    });
 
     expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
       `POST ${baseUrl}/v1/oauth2/token`,

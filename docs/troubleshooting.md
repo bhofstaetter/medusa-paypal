@@ -114,9 +114,8 @@ If PayPal shows the deliveries as failed with HTTP 400, the provider is not regi
    }
    ```
 
-5. Does reconciliation run at all? Without `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` in the process it does nothing.
-   An open case writes a line on every run ([log lines](alerts.md#log-lines)). Without open cases there is no sign of
-   life.
+5. Does reconciliation run at all? Without the PayPal provider in `medusa-config.ts` it does nothing. An open case
+   writes a line on every run ([log lines](alerts.md#log-lines)). Without open cases there is no sign of life.
 6. Search the log for `[paypal] Alert event failed` and `[paypal] could not emit alert`: the alert was not emitted, so
    there is neither feed entry (notification behind the bell in the admin) nor mail. A reconciliation alert comes again
    at the next run. For a webhook alert, [resend the webhook](#resend-a-webhook).

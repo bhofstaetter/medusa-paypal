@@ -119,6 +119,21 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
     expect(paypal.request).not.toHaveBeenCalled();
   });
 
+  it('accepts a change without PayPal set up when no PayPal session is paid', async () => {
+    const deps = { query: cartWith(session({ provider_id: 'pp_system_default' })), paypal: undefined };
+
+    await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
+  });
+
+  it('fails instead of guessing when a paid PayPal session exists but PayPal is not set up', async () => {
+    const deps = { query: cartWith(session()), paypal: undefined };
+
+    await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toMatchObject({
+      type: 'unexpected_state',
+      message: 'PayPal is not set up in medusa-config.ts, so the PayPal payment cannot be checked; nothing was changed',
+    });
+  });
+
   it('accepts a cart without payment collection', async () => {
     const deps = { query: queryOf({ cart: [{ payment_collection: null }] }), paypal: payPalWithCapture('PENDING') };
 

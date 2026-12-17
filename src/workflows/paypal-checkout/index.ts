@@ -10,7 +10,7 @@ export type { OrderEditTarget } from './lib/authorized-payment-lock';
 export { assertPayPalHoldsNoPaymentOf } from './lib/held-payment-lock';
 export type { PaymentHolder } from './lib/held-payment-lock';
 export { withCompletionOfCollectionLocked } from './lib/completion-lock';
-export { PAYPAL_PROVIDER_ID } from './lib/provider';
+export { PAYPAL_PROVIDER_ID, payPalClientOf } from './lib/provider';
 export { deleteUnauthorizedPayPalSessionsOf } from './lib/stale-sessions';
 export { refundPaymentExclusively } from './lib/exclusive-refund';
 export { isOrderOfPaymentCanceled, refundPaymentOfCanceledOrderWorkflow } from './lib/canceled-order-refund';

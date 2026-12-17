@@ -83,9 +83,12 @@ conditional payment module, so that the backend starts without PayPal if `PAYPAL
 [`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts). Keep `projectConfig` as it is; for Redis
 see [Redis](#redis).
 
-- Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL.
-- Middlewares, payment links and reconciliation read `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` and `PAYPAL_ENVIRONMENT`
-  from `process.env` themselves.
+- Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another
+  id, every cart change, payment-link check and reconciliation run fails with
+  `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal) …`.
+- Middlewares, payment links and reconciliation take `client_id`, `client_secret` and `environment` from this provider
+  entry (found by `id: 'paypal'` or by `resolve: '@bhofstaetter/medusa-paypal/providers/paypal'`); they do not read the
+  environment.
 - `flagOf` (from `@bhofstaetter/medusa-paypal/env-flag`) turns an empty, `true` or `false` variable into `undefined` or
   a boolean and stops the start on any other value.
   - Required for `auto_capture`: pass `flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true`, as in
@@ -95,13 +98,14 @@ see [Redis](#redis).
 - The shop must not register its own handler for `completeCartWorkflow.hooks.validate`. The plugin uses it. A second
   handler stops the start with `Cannot define multiple hook handlers`.
 
-**Without PayPal** (conditional entry, empty `PAYPAL_CLIENT_ID`) the plugin stays loaded:
+**Without PayPal** (conditional entry, empty `PAYPAL_CLIENT_ID`, so no provider entry) the plugin stays loaded:
 
 - Reconciliation does nothing.
 - The middleware locks still apply.
 - You can create payment links, but buyers cannot pay them.
 - Abandoning a payment-link payment is refused, because PayPal is not set up.
-- Carts with a paid PayPal payment session answer changes with 500.
+- Carts with a paid PayPal payment session answer changes with 500
+  `PayPal is not set up in medusa-config.ts, so the PayPal payment cannot be checked; nothing was changed`.
 - There is no PayPal checkout, no capture and no refund through Medusa.
 
 Without the conditional entry, the backend does not start with an empty client ID.
@@ -128,26 +132,25 @@ Missing or invalid values:
 
 ## Environment variables
 
-| Variable                                   | Read by        | Purpose                                                        |
-| ------------------------------------------ | -------------- | -------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | config, plugin | Access to PayPal                                               |
-| `PAYPAL_WEBHOOK_ID`                        | config         | Option `webhook_id`                                            |
-| `PAYPAL_ENVIRONMENT`                       | config, plugin | `production` for live                                          |
-| `PAYPAL_AUTO_CAPTURE`                      | config         | Option `auto_capture` through `flagOf`                         |
-| `PAYPAL_TRANSACTION_SEARCH`                | plugin         | `true` adds [Transaction Search](alerts.md#transaction-search) |
-| `PAYPAL_RECONCILIATION_AUTO_VOID`          | plugin         | `false` turns off every automatic void of reconciliation       |
-| `STOREFRONT_URL`                           | plugin         | Base of payment links; trailing `/` is removed                 |
-| `SHOP_ALERT_EMAIL`                         | plugin         | Exactly one recipient for alert mails                          |
-| `SHOP_NOTIFICATION_LOCALE`                 | plugin         | Language of alerts and mails ([Languages](#languages))         |
-| `REDIS_URL` (any name)                     | config         | Medusa's Redis modules, from two backend processes on          |
+| Variable                                   | Read by | Purpose                                                        |
+| ------------------------------------------ | ------- | -------------------------------------------------------------- |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | config  | Options `client_id`, `client_secret`                           |
+| `PAYPAL_WEBHOOK_ID`                        | config  | Option `webhook_id`                                            |
+| `PAYPAL_ENVIRONMENT`                       | config  | Option `environment`, `production` for live                    |
+| `PAYPAL_AUTO_CAPTURE`                      | config  | Option `auto_capture` through `flagOf`                         |
+| `PAYPAL_TRANSACTION_SEARCH`                | plugin  | `true` adds [Transaction Search](alerts.md#transaction-search) |
+| `PAYPAL_RECONCILIATION_AUTO_VOID`          | plugin  | `false` turns off every automatic void of reconciliation       |
+| `STOREFRONT_URL`                           | plugin  | Base of payment links; trailing `/` is removed                 |
+| `SHOP_ALERT_EMAIL`                         | plugin  | Exactly one recipient for alert mails                          |
+| `SHOP_NOTIFICATION_LOCALE`                 | plugin  | Language of alerts and mails ([Languages](#languages))         |
+| `REDIS_URL` (any name)                     | config  | Medusa's Redis modules, from two backend processes on          |
 
 Values take effect after a restart. Missing or invalid values:
 
-- `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` missing: reconciliation silently does not run.
+- `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`: see the options `client_id`, `client_secret`.
 - `PAYPAL_WEBHOOK_ID`: see the option `webhook_id`.
 - `PAYPAL_ENVIRONMENT`: **never set it empty** (`PAYPAL_ENVIRONMENT=`). The option becomes `''` and the start stops. For
-  the sandbox, leave the line out. Where the plugin reads the variable itself, every value except `production` means
-  sandbox.
+  the sandbox, leave the line out.
 - `PAYPAL_AUTO_CAPTURE`: empty or missing means `true`. Any value other than `true` or `false` stops the start.
 - `PAYPAL_TRANSACTION_SEARCH`: see [Transaction Search](#transaction-search).
 - `PAYPAL_RECONCILIATION_AUTO_VOID`: empty or missing means `true`, so reconciliation voids as described in
@@ -320,5 +323,6 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 - Store responses with an order lose `payment_collections`, including the response of cart completion
   ([Checkout](storefront.md#checkout)).
 - The widget for open payments offers a PayPal link for the open collection of any order, whatever the provider.
-- Configuration comes from `process.env`. Several shops with different configuration in one process do not work.
+- PayPal access comes from the single provider entry. Several shops with different configuration in one process do not
+  work.
 - The plugin does not filter the order list of a logged-in customer (`GET /store/orders`).

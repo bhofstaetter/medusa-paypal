@@ -46,12 +46,22 @@ async function holdsMoneyAtPayPal(paypal: PayPal, orderId: string): Promise<bool
 
 // Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
 export async function assertPayPalHoldsNoPaymentOf(
-  deps: { query: Query; paypal: PayPal },
+  deps: { query: Query; paypal: PayPal | undefined },
   holder: PaymentHolder,
   id: string,
 ): Promise<void> {
   const orderIds = (await sessionsOfOpenCart(deps.query, holder, id)).flatMap(paidPayPalOrderIdOf);
-  const held = await Promise.all(orderIds.map(async (orderId) => holdsMoneyAtPayPal(deps.paypal, orderId)));
+  const { paypal } = deps;
+  if (orderIds.length === 0) {
+    return;
+  }
+  if (!paypal) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      'PayPal is not set up in medusa-config.ts, so the PayPal payment cannot be checked; nothing was changed',
+    );
+  }
+  const held = await Promise.all(orderIds.map(async (orderId) => holdsMoneyAtPayPal(paypal, orderId)));
   if (held.includes(true)) {
     throw new MedusaError(
       MedusaError.Types.NOT_ALLOWED,

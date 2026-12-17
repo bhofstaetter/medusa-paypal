@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { configRegistrationOf } from '../../paypal-checkout/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -123,11 +124,12 @@ describe('reconcilePayPalPayments', () => {
     expect(requests.filter(({ url }) => url.includes('/v2/checkout/orders/'))).toHaveLength(reads);
   });
 
-  it('does nothing without PAYPAL_CLIENT_ID', async () => {
-    const { container, queries, requests, fetchStub } = setup([sessionRow()], {});
+  it('does nothing without a PayPal provider in medusa-config.ts', async () => {
+    const { container, registrations, queries, requests, fetchStub } = setup([sessionRow()], {});
+    Object.assign(registrations, configRegistrationOf());
     vi.stubGlobal('fetch', fetchStub);
 
-    await reconcilePayPalPayments(container, {});
+    await reconcilePayPalPayments(container, ENV);
 
     expect([queries, requests]).toEqual([[], []]);
   });

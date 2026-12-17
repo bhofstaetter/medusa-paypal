@@ -26,8 +26,8 @@ The language follows `SHOP_NOTIFICATION_LOCALE` ([Languages](setup.md#languages)
 
 ## Reconciliation
 
-The job `reconcile-paypal-payments` compares Medusa with PayPal at every full hour. It runs only if `PAYPAL_CLIENT_ID`
-and `PAYPAL_CLIENT_SECRET` are set. You cannot start it by hand. It writes no "run finished" line, so a quiet log does
+The job `reconcile-paypal-payments` compares Medusa with PayPal at every full hour. It runs only if the PayPal provider
+is registered in `medusa-config.ts`. You cannot start it by hand. It writes no "run finished" line, so a quiet log does
 not prove that it runs.
 
 Each run checks every PayPal payment session in these windows, counted from the session's creation:

@@ -1,5 +1,5 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from '../lib/abandon';
@@ -170,26 +170,11 @@ function queryOfLink(collection: AbandonableCollection) {
   return { graph: () => Promise.resolve({ data: [link] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
-describe('abandonTargetOf without PayPal credentials', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-  });
-
-  it.each([
-    ['client id', { PAYPAL_CLIENT_ID: '', PAYPAL_CLIENT_SECRET: 'secret' }],
-    ['client secret', { PAYPAL_CLIENT_ID: 'id', PAYPAL_CLIENT_SECRET: '' }],
-  ])('refuses with a conflict and asks PayPal nothing when the %s is missing', async (_name, env) => {
-    for (const [key, value] of Object.entries(env)) {
-      vi.stubEnv(key, value);
-    }
-    const fetchStub = vi.fn<typeof fetch>();
-    vi.stubGlobal('fetch', fetchStub);
-
-    await expect(abandonTargetOf(queryOfLink(hangingCollection()), 'paycol_1')).rejects.toMatchObject({
+describe('abandonTargetOf without PayPal set up', () => {
+  it('refuses with a conflict', async () => {
+    await expect(abandonTargetOf(queryOfLink(hangingCollection()), undefined, 'paycol_1')).rejects.toMatchObject({
       type: 'conflict',
       message: 'PayPal is not set up, the payment cannot be checked. Nothing was changed.',
     });
-    expect(fetchStub).not.toHaveBeenCalled();
   });
 });

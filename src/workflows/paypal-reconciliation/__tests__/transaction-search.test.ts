@@ -3,18 +3,14 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
 import { errorBody, mockPayPal } from '../../../providers/paypal/_testing';
+import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import { reconcilePayPalPayments } from '../index';
 
 const NOW = new Date('2026-01-10T12:00:00Z');
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000).toISOString();
 const SESSION = 'payses_01HZ0000000000000000000001';
 const OTHER_SESSION = 'payses_01HZ0000000000000000000002';
-const ENV = {
-  PAYPAL_CLIENT_ID: 'id',
-  PAYPAL_CLIENT_SECRET: 'secret',
-  PAYPAL_ENVIRONMENT: 'sandbox',
-  PAYPAL_TRANSACTION_SEARCH: 'true',
-};
+const ENV = { PAYPAL_TRANSACTION_SEARCH: 'true' };
 const WINDOW =
   'start_date=2025-12-11T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500';
 const searchRoute = (page: number) => `GET /v1/reporting/transactions?${WINDOW}&page=${page}`;
@@ -64,6 +60,7 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
     logs.push(`${level} ${message}`);
   };
   const registrations: Record<string, unknown> = {
+    ...configRegistrationOf(providerEntryOf()),
     [ContainerRegistrationKeys.QUERY]: {
       graph: async ({ filters }: { filters: { id?: string[] } }) => {
         if (filters.id) {
