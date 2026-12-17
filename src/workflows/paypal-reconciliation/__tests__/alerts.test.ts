@@ -95,10 +95,23 @@ describe('paypal.alert events of the reconciliation', () => {
 
     await reconcilePayPalPayments(container, ENV);
 
-    expect(events.map(({ data }) => data)).toMatchObject([
-      { kind: 'authorization-without-order', reference: 'payses_1', ids: { authorization_id: 'AUTH1' } },
-      { kind: 'authorization-uncaptured', reference: 'payses_2', ids: { payment_id: 'pay_1', order_id: 'order_1' } },
-    ]);
+    // Sessions are reconciled in parallel; their events interleave
+    const alerts = events.map(({ data }) => data);
+    expect(alerts).toHaveLength(2);
+    expect(alerts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'authorization-without-order',
+          reference: 'payses_1',
+          ids: expect.objectContaining({ authorization_id: 'AUTH1' }),
+        }),
+        expect.objectContaining({
+          kind: 'authorization-uncaptured',
+          reference: 'payses_2',
+          ids: expect.objectContaining({ payment_id: 'pay_1', order_id: 'order_1' }),
+        }),
+      ]),
+    );
   });
 
   it('emits no voided orphaned authorization when the Medusa payment cannot be canceled', async () => {

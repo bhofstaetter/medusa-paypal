@@ -12,6 +12,7 @@ import {
   paypalOrder,
   refund,
   sessionRow,
+  searchRoute,
   setup,
   withOrder,
 } from '../_testing';
@@ -363,6 +364,7 @@ describe('reconcilePayPalPayments configuration and input', () => {
 
     expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
       `POST ${baseUrl}/v1/oauth2/token`,
+      `GET ${baseUrl}${searchRoute().slice('GET '.length)}`,
       `GET ${baseUrl}/v2/checkout/orders/ORDER1`,
     ]);
   });

@@ -36,6 +36,7 @@ const MAIL_KINDS = [
   'authorization-expiring',
   'authorization-expiring-payment-link',
   'authorization-void-disabled',
+  'transaction-search-not-permitted',
 ];
 const FEED_ONLY_KINDS = [
   'refund-not-recorded',
@@ -396,21 +397,21 @@ describe('instruction for a payment PayPal still checks', () => {
     );
   });
 
-  it('names when the reconciliation reports a completed capture without an order', () => {
+  it('names when the reconciliation reports a completed capture without an order, at any age of the payment', () => {
     expect(descriptionOf('payment-pending-without-order')).toContain(
-      'bei bis 7 Tage alten Zahlungen meldet der Abgleich das als capture-without-order, ältere selbst prüfen.',
+      'sonst meldet der Abgleich das innerhalb weniger Stunden als capture-without-order.',
     );
   });
 
-  it('tells that the reconciliation voids a recent pending authorization completing without an order at its next run', () => {
+  it('tells that the reconciliation voids a pending authorization completing without an order within hours', () => {
     expect(descriptionOf('payment-pending-without-order')).toContain(
-      'Wird eine Autorisierung CREATED und fehlt die Bestellung, storniert der Abgleich sie bei bis 7 Tage alten Zahlungen beim nächsten Lauf (mit PAYPAL_RECONCILIATION_AUTO_VOID=false meldet er stattdessen authorization-void-disabled); den Käufer neu bestellen lassen.',
+      'Wird eine Autorisierung CREATED und fehlt die Bestellung, storniert der Abgleich sie innerhalb weniger Stunden (mit PAYPAL_RECONCILIATION_AUTO_VOID=false meldet er stattdessen authorization-void-disabled); den Käufer neu bestellen lassen.',
     );
   });
 
-  it('tells to resend the authorization webhook for an older payment and to void it only if no order follows', () => {
-    expect(descriptionOf('payment-pending-without-order')).toContain(
-      'Bei älteren den Webhook PAYMENT.AUTHORIZATION.CREATED erneut senden; entsteht keine Bestellung, die Autorisierung in PayPal stornieren.',
+  it('tells how to enable Transaction Search when PayPal refuses it', () => {
+    expect(descriptionOf('transaction-search-not-permitted')).toContain(
+      'im PayPal Developer Dashboard die REST-App öffnen, deren Client-ID der Shop verwendet, bei ihren Funktionen "Transaction Search" aktivieren und speichern.',
     );
   });
 

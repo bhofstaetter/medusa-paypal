@@ -1,10 +1,14 @@
+import { recordedRefundIdOf } from '../../../providers/paypal/client';
 import { HEAL_AFTER_MS } from './classify';
-import { UNPAID_LOOKBACK_MS } from './sessions';
-import type { KnownSession, TransactionFinding, TransactionInfo } from './types';
+import type { SessionState, TransactionFinding, TransactionInfo } from './types';
 
 const SESSION_ID = /^payses_[0-9A-Za-z]+$/;
 const AUTHORIZATION_EVENT_CODES = new Set(['T1300', 'T1301']);
 const CAPTURE_EVENT_CODE = 'T0006';
+const VOID_EVENT_CODES = new Set(['T1302', 'T9900']);
+const REFUND_EVENT_CODE = 'T1107';
+// Currency conversions accompany a payment or refund of the same session and change nothing
+const CONVERSION_EVENT_CODE = /^T02/;
 const CAPTURE_KINDS: ReadonlyMap<
   string,
   Exclude<TransactionFinding['kind'], 'authorization-without-session'>
@@ -19,29 +23,66 @@ export const sessionIdOf = ({ custom_field }: TransactionInfo) =>
 const isOlderThan = (since: string | Date | undefined, ageMs: number, now: Date) =>
   since !== undefined && now.getTime() - new Date(since).getTime() > ageMs;
 
+// Transaction Search lists every state of a transaction at the time it changed; only the newest one is current
+export function latestVersionsOf(transactions: TransactionInfo[]): TransactionInfo[] {
+  const latest = new Map<string, TransactionInfo>();
+  for (const transaction of transactions) {
+    const known = latest.get(transaction.transaction_id);
+    if (!known || (known.transaction_updated_date ?? '') <= (transaction.transaction_updated_date ?? '')) {
+      latest.set(transaction.transaction_id, transaction);
+    }
+  }
+  return [...latest.values()];
+}
+
+// True when Medusa already shows what the transaction says, so that reading the PayPal order can find nothing new
+export function isExplainedBy(transaction: TransactionInfo, session: SessionState): boolean {
+  const { payment } = session;
+  const code = transaction.transaction_event_code ?? '';
+  const status = transaction.transaction_status;
+  const open = session.order_id !== null && !session.order_canceled && payment !== null && payment.canceled_at === null;
+  if (CONVERSION_EVENT_CODE.test(code)) {
+    return true;
+  }
+  if ((code === CAPTURE_EVENT_CODE || AUTHORIZATION_EVENT_CODES.has(code)) && status === 'S') {
+    return (
+      open &&
+      payment.captured_at !== null &&
+      payment.capture_rows.every(({ id }) => session.order_capture_ids.includes(id))
+    );
+  }
+  if (AUTHORIZATION_EVENT_CODES.has(code) && status === 'P') {
+    return open && payment.captured_at === null;
+  }
+  if (VOID_EVENT_CODES.has(code)) {
+    return payment === null || payment.canceled_at !== null;
+  }
+  if (code === REFUND_EVENT_CODE && status === 'S') {
+    return payment?.refund_keys.some((key) => recordedRefundIdOf(key) === transaction.transaction_id) ?? false;
+  }
+  return false;
+}
+
+// Transactions of sessions this database does not know (deleted, or of another shop on the same PayPal account)
 export function classifyTransactions(
   transactions: TransactionInfo[],
-  sessions: ReadonlyMap<string, KnownSession>,
+  knownSessionIds: ReadonlySet<string>,
   now: Date,
 ): TransactionFinding[] {
   return transactions.flatMap((transaction): TransactionFinding[] => {
     const customField = sessionIdOf(transaction);
-    if (customField === undefined) {
+    if (customField === undefined || knownSessionIds.has(customField)) {
       return [];
     }
-    const session = sessions.get(customField);
     const code = transaction.transaction_event_code ?? '';
-    const orphanedAuthorization =
-      AUTHORIZATION_EVENT_CODES.has(code) &&
-      session === undefined &&
-      isOlderThan(transaction.transaction_initiation_date, HEAL_AFTER_MS, now);
-    const unseenByLocalReconciliation =
-      session === undefined || (session.order_id === null && isOlderThan(session.created_at, UNPAID_LOOKBACK_MS, now));
-    const captureKind = CAPTURE_KINDS.get(transaction.transaction_status ?? '');
-    const orphanedCapture = code === CAPTURE_EVENT_CODE && captureKind !== undefined && unseenByLocalReconciliation;
-    if (orphanedAuthorization) {
-      return [{ kind: 'authorization-without-session', customField, transaction }];
+    if (AUTHORIZATION_EVENT_CODES.has(code)) {
+      return isOlderThan(transaction.transaction_initiation_date, HEAL_AFTER_MS, now)
+        ? [{ kind: 'authorization-without-session', customField, transaction }]
+        : [];
     }
-    return orphanedCapture ? [{ kind: captureKind, customField, transaction }] : [];
+    const captureKind = CAPTURE_KINDS.get(transaction.transaction_status ?? '');
+    return code === CAPTURE_EVENT_CODE && captureKind !== undefined
+      ? [{ kind: captureKind, customField, transaction }]
+      : [];
   });
 }

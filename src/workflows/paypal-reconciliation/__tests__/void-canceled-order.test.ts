@@ -35,7 +35,9 @@ async function reconcile(
 ) {
   const world = setup([row], { ORDER1: order }, cancelPayment);
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    beforeVoid?.();
+    if (url.includes('/v2/checkout/orders/')) {
+      beforeVoid?.();
+    }
     return world.fetchStub(url, init);
   });
   await reconcilePayPalPayments(world.container, ENV, NOW);

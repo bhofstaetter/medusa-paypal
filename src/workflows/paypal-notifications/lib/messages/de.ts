@@ -33,7 +33,7 @@ export const deMessages = {
     ],
     'payment-pending-without-order': [
       'PayPal prüft die Zahlung noch (PENDING), eine Bestellung gibt es dazu noch nicht.',
-      'Was tun: nicht erstatten; den Grund im PayPal-Konto ansehen und die Zahlung dort gegebenenfalls annehmen. Wird ein Einzug abgeschlossen und fehlt die Bestellung, den Webhook PAYMENT.CAPTURE.COMPLETED erneut senden; bei bis 7 Tage alten Zahlungen meldet der Abgleich das als capture-without-order, ältere selbst prüfen. Wird eine Autorisierung CREATED und fehlt die Bestellung, storniert der Abgleich sie bei bis 7 Tage alten Zahlungen beim nächsten Lauf (mit PAYPAL_RECONCILIATION_AUTO_VOID=false meldet er stattdessen authorization-void-disabled); den Käufer neu bestellen lassen. Bei älteren den Webhook PAYMENT.AUTHORIZATION.CREATED erneut senden; entsteht keine Bestellung, die Autorisierung in PayPal stornieren.',
+      'Was tun: nicht erstatten; den Grund im PayPal-Konto ansehen und die Zahlung dort gegebenenfalls annehmen. Wird ein Einzug abgeschlossen und fehlt die Bestellung, den Webhook PAYMENT.CAPTURE.COMPLETED erneut senden; sonst meldet der Abgleich das innerhalb weniger Stunden als capture-without-order. Wird eine Autorisierung CREATED und fehlt die Bestellung, storniert der Abgleich sie innerhalb weniger Stunden (mit PAYPAL_RECONCILIATION_AUTO_VOID=false meldet er stattdessen authorization-void-disabled); den Käufer neu bestellen lassen.',
     ],
     'payment-not-recorded': [
       'PayPal hält Geld zu einer Bestellung, Medusa hat die Zahlung nicht verbucht.',
@@ -94,6 +94,10 @@ export const deMessages = {
     'authorization-uncaptured-payment-link': [
       'Die Autorisierung einer Nachforderung per Zahlungslink ist noch nicht eingezogen; die 3-Tage-Frist von PayPal läuft bald ab.',
       'Was tun: den Einzug im Admin auslösen; die Bestellung nicht stornieren, das erstattet auch die bezahlte Hauptzahlung. Scheitert der Einzug, weil die Autorisierung abgelaufen ist, im Admin an der Bestellung beim Zahlungslink „Link-Zahlung aufgeben“ wählen und danach einen neuen Zahlungslink erstellen.',
+    ],
+    'transaction-search-not-permitted': [
+      'PayPal verweigert der REST-App des Shops die Transaktionssuche (Transaction Search). Der Abgleich braucht sie: ohne sie prüft er Zahlungen, die älter als 6 Stunden sind, nur einmal pro Woche; Erstattungen, Stornos und Einzüge direkt in PayPal und andere Änderungen bei PayPal fallen dann spät auf.',
+      'Was tun: im PayPal Developer Dashboard die REST-App öffnen, deren Client-ID der Shop verwendet, bei ihren Funktionen "Transaction Search" aktivieren und speichern. PayPal kann einige Stunden brauchen, bis es wirkt. Dieser Alarm kommt jeden Tag wieder, bis der Abgleich die Transaktionssuche nutzen kann.',
     ],
     'authorization-void-disabled': [
       'Eine PayPal-Autorisierung besteht, zu ihr gibt es keine Bestellung (bzw. keine Zahlungssitzung in Medusa). Der automatische Storno ist mit PAYPAL_RECONCILIATION_AUTO_VOID=false abgeschaltet, der Abgleich hat nichts storniert; das Geld des Käufers bleibt reserviert.',

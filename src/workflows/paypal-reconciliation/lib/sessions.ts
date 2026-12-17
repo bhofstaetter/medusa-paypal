@@ -3,13 +3,19 @@ import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { formatAmount } from '../../../providers/paypal/client';
 import { isPaymentLinkCollection } from '../../payment-links';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
-import type { KnownSession, SessionState } from './types';
+import type { SessionState } from './types';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 export const LOOKBACK_MS = 30 * DAY_MS;
 // Without an order and payment, money arises only as a capture without an order; PENDING (e.g. eCheck) takes several days
 export const UNPAID_LOOKBACK_MS = 7 * DAY_MS;
 const PAID_LOOKBACK_MS = 180 * DAY_MS;
+// Transaction Search lists a transaction up to 3 hours late; until then plus the 1-hour wait, the session is read every run
+export const RECENT_MS = 6 * HOUR_MS;
+export const CANCELED_ORDER_MS = DAY_MS;
+// The safety sweep reads each session of the old windows once a week: those created in the current hour of the week
+const SWEEP_HOURS = 7 * 24;
 
 const asDate = (value: unknown) => (typeof value === 'string' || value instanceof Date ? new Date(value) : null);
 
@@ -50,10 +56,16 @@ function refundKeysOf(refunds: unknown): string[] {
     : [];
 }
 
-async function findPayPalSessions(
-  query: Pick<RemoteQueryFunction, 'graph'>,
-  filters: { created_at?: { $gte: Date }; status?: 'authorized'; id?: string },
-) {
+type Range = { $gte?: Date; $lt?: Date };
+type SessionFilters = {
+  created_at?: Range;
+  status?: 'authorized';
+  id?: string | string[];
+  $or?: { created_at: Range }[];
+  payment?: { captured_at: null; canceled_at: null };
+};
+
+async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, filters: SessionFilters) {
   const { data } = await query.graph({
     entity: 'payment_session',
     fields: [
@@ -114,31 +126,56 @@ export async function findPayPalSession(query: Pick<RemoteQueryFunction, 'graph'
 
 const since = (now: Date, ageMs: number) => ({ $gte: new Date(now.getTime() - ageMs) });
 
-export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
-  const recent = await findPayPalSessions(query, { created_at: since(now, LOOKBACK_MS) });
-  // After authorizing, every session with a payment is authorized (payment-module.js authorizePaymentSession_)
-  const paid = await findPayPalSessions(query, { status: 'authorized', created_at: since(now, PAID_LOOKBACK_MS) });
-  const sessions = new Map([...recent, ...paid].map((session) => [session.id, session]));
-  return [...sessions.values()].filter(({ created_at, payment, order_id }) => {
-    const age = now.getTime() - created_at.getTime();
-    const lookback = payment === null && order_id === null ? UNPAID_LOOKBACK_MS : LOOKBACK_MS;
-    // A late capture on an abandoned payment must still be found
-    const canceledRecently =
-      payment?.canceled_at != null && now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS;
-    return age <= lookback || payment?.captured_at != null || canceledRecently;
-  });
+export function findPayPalSessionsByIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: string[]) {
+  return ids.length === 0 ? Promise.resolve([]) : findPayPalSessions(query, { id: ids });
 }
 
-export async function findKnownSessions(query: Pick<RemoteQueryFunction, 'graph'>, ids: string[]) {
+function isInOldWindows({ created_at, payment, order_id }: SessionState, now: Date) {
+  const age = now.getTime() - created_at.getTime();
+  const lookback = payment === null && order_id === null ? UNPAID_LOOKBACK_MS : LOOKBACK_MS;
+  // A late capture on an abandoned payment must still be found
+  const canceledRecently = payment?.canceled_at != null && now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS;
+  return age <= PAID_LOOKBACK_MS && (age <= lookback || payment?.captured_at != null || canceledRecently);
+}
+
+function sweepRangesOf(now: Date) {
+  const hour = Math.floor(now.getTime() / HOUR_MS);
+  const oldest = Math.floor((now.getTime() - PAID_LOOKBACK_MS) / HOUR_MS);
+  const ranges: { created_at: Range }[] = [];
+  for (let start = hour; start >= oldest; start -= SWEEP_HOURS) {
+    ranges.push({ created_at: { $gte: new Date(start * HOUR_MS), $lt: new Date((start + 1) * HOUR_MS) } });
+  }
+  return ranges;
+}
+
+async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const { data } = await query.graph({
-    entity: 'payment_session',
-    fields: ['id', 'created_at', 'payment_collection.order.id'],
-    filters: { id: ids },
+    entity: 'order',
+    fields: ['payment_collections.payment_sessions.id'],
+    filters: { canceled_at: since(now, CANCELED_ORDER_MS) },
   });
-  return new Map(
-    data.map((row): [string, KnownSession] => [
-      row.id,
-      { created_at: new Date(row.created_at), order_id: row.payment_collection.order?.id ?? null },
-    ]),
+  const orders: { payment_collections?: ({ payment_sessions?: ({ id: string } | null)[] } | null)[] | null }[] = data;
+  const ids = orders.flatMap(({ payment_collections }) =>
+    (payment_collections ?? []).flatMap((collection) =>
+      (collection?.payment_sessions ?? []).flatMap((session) => (session ? [session.id] : [])),
+    ),
   );
+  return findPayPalSessionsByIds(query, ids);
+}
+
+// Everything else reaches reconciliation through Transaction Search, as a change at PayPal
+export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
+  const recent = await findPayPalSessions(query, { created_at: since(now, RECENT_MS) });
+  // After authorizing, every session with a payment is authorized (payment-module.js authorizePaymentSession_)
+  const openAuthorizations = await findPayPalSessions(query, {
+    status: 'authorized',
+    created_at: since(now, LOOKBACK_MS),
+    payment: { captured_at: null, canceled_at: null },
+  });
+  const canceledOrders = await findSessionsOfCanceledOrders(query, now);
+  const sweep = (await findPayPalSessions(query, { $or: sweepRangesOf(now) })).filter((session) =>
+    isInOldWindows(session, now),
+  );
+  const sessions = [...recent, ...openAuthorizations, ...canceledOrders, ...sweep];
+  return [...new Map(sessions.map((session) => [session.id, session])).values()];
 }

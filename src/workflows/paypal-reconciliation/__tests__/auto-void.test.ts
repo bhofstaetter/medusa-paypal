@@ -9,6 +9,7 @@ import {
   canceledOrderSince,
   paymentRow,
   paypalOrder,
+  searchRoute,
   sessionRow,
   setup,
 } from '../_testing';
@@ -98,8 +99,7 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID with Transaction Search', () => {
     [undefined, 1, 'authorization-without-session'],
   ])('with "%s" sends %i void requests for a session-less authorization', async (value, voids, kind) => {
     const calls = mockPayPal({
-      [`GET /v1/reporting/transactions?start_date=2025-12-11T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=1`]:
-        { body: { transaction_details: [TX], total_pages: 1 } },
+      [searchRoute()]: { body: { transaction_details: [TX], total_pages: 1 } },
       'GET /v2/payments/authorizations/TX1': { body: { id: 'TX1', status: 'CREATED' } },
       'POST /v2/payments/authorizations/TX1/void': { status: 204 },
     });

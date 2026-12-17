@@ -63,12 +63,11 @@ export type TransactionInfo = {
   paypal_reference_id?: string;
   transaction_event_code?: string;
   transaction_initiation_date?: string;
+  transaction_updated_date?: string;
   transaction_amount?: PayPalMoney;
   transaction_status?: string;
   custom_field?: string;
 };
-
-export type KnownSession = { created_at: Date; order_id: string | null };
 
 export type TransactionFinding =
   | { kind: 'authorization-without-session'; customField: string; transaction: TransactionInfo }

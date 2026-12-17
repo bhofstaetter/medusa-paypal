@@ -1,5 +1,5 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
 import type { PayPalOrderState, SessionState } from './lib/types';
@@ -35,16 +35,82 @@ export const sessionStateOf = (overrides: Partial<SessionState> = {}): SessionSt
   ...overrides,
 });
 
+// Transaction Search window of a run at NOW: the last 24 hours
+export const searchRoute = (page = 1) =>
+  `GET /v1/reporting/transactions?start_date=2026-01-09T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
+
 // PayPal credentials come from the provider options in the container, not from the environment
 export const ENV: Record<string, string | undefined> = {};
 
 type Row = Record<string, unknown>;
-type GraphFilters = { created_at?: { $gte: Date }; status?: string };
+type Range = { $gte?: Date; $lt?: Date };
+type GraphFilters = {
+  created_at?: Range;
+  canceled_at?: Range;
+  status?: string;
+  id?: string | string[];
+  $or?: GraphFilters[];
+  payment?: { captured_at: null; canceled_at: null };
+};
 type GraphQuery = { entity: string; filters: GraphFilters; withDeleted?: boolean };
 
-const matches = ({ created_at, status }: GraphFilters, row: Row) =>
-  (created_at === undefined || new Date(String(row.created_at)) >= created_at.$gte) &&
-  (status === undefined || row.status === status);
+const dateOf = (value: unknown) => (value instanceof Date ? value : new Date(String(value)));
+const inRange = (value: unknown, { $gte, $lt }: Range) =>
+  value != null && ($gte === undefined || dateOf(value) >= $gte) && ($lt === undefined || dateOf(value) < $lt);
+
+type Payment = { captured_at?: unknown; canceled_at?: unknown } | null;
+
+// Mirrors the filters of the reconciliation queries the way Postgres applies them
+export function matcherOf(filters: GraphFilters): (row: Row) => boolean {
+  const ids = filters.id === undefined ? undefined : new Set([filters.id].flat());
+  const alternatives = filters.$or?.map(matcherOf);
+  return (row) => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- rows are built by sessionRow and paymentRow
+    const payment = row.payment as Payment;
+    return (
+      (filters.created_at === undefined || inRange(row.created_at, filters.created_at)) &&
+      (filters.status === undefined || row.status === filters.status) &&
+      (ids === undefined || ids.has(String(row.id))) &&
+      (alternatives === undefined || alternatives.some((matches) => matches(row))) &&
+      (filters.payment === undefined || (payment != null && payment.captured_at == null && payment.canceled_at == null))
+    );
+  };
+}
+
+type OrderOfRow = { id: string; canceled_at?: unknown };
+
+export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
+  return async (query: GraphQuery) => {
+    queries.push(query);
+    if (query.entity === 'order') {
+      const canceledSince = query.filters.canceled_at ?? {};
+      const orders = rows.flatMap((row) => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- rows are built by sessionRow
+        const order = (row.payment_collection as { order?: OrderOfRow | null }).order;
+        return order && inRange(order.canceled_at, canceledSince)
+          ? [{ id: order.id, payment_collections: [{ payment_sessions: [{ id: row.id }] }] }]
+          : [];
+      });
+      return { data: orders };
+    }
+    return { data: rows.filter(matcherOf(query.filters)) };
+  };
+}
+
+export function lockingOf() {
+  const held = new Set<string>();
+  return {
+    execute: async (_keys: string, job: () => Promise<unknown>) => job(),
+    acquire: async (key: string) => {
+      if (held.has(key)) {
+        throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
+      }
+      held.add(key);
+    },
+    release: async (key: string) => held.delete(key),
+    held,
+  };
+}
 
 export function sessionRow(overrides: Row = {}): Row {
   return {
@@ -117,12 +183,7 @@ export function setup(
   };
   const registrations: Record<string, unknown> = {
     ...configRegistrationOf(providerEntryOf()),
-    [ContainerRegistrationKeys.QUERY]: {
-      graph: async (query: GraphQuery) => {
-        queries.push(query);
-        return { data: rows.filter((row) => matches(query.filters, row)) };
-      },
-    },
+    [ContainerRegistrationKeys.QUERY]: { graph: graphOf(rows, queries) },
     [ContainerRegistrationKeys.LOGGER]: { info: log('info'), warn: log('warn'), error: log('error') },
     [Modules.EVENT_BUS]: {
       emit: async (event: { name: string; data: unknown }) => {
@@ -138,7 +199,7 @@ export function setup(
         await cancelPayment(id);
       },
     },
-    [Modules.LOCKING]: { execute: async (_keys: string, job: () => Promise<unknown>) => job() },
+    [Modules.LOCKING]: lockingOf(),
   };
   const fetchStub = async (url: string, init: RequestInit) => {
     const headers = new Headers(init.headers);

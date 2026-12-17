@@ -33,7 +33,7 @@ export const enMessages = {
     ],
     'payment-pending-without-order': [
       'PayPal is still reviewing the payment (PENDING), and there is no order for it yet.',
-      'What to do: do not refund; look up the reason in the PayPal account and accept the payment there if needed. If a capture completes and the order is missing, resend the webhook PAYMENT.CAPTURE.COMPLETED; for payments up to 7 days old the reconciliation reports this as capture-without-order, check older ones yourself. If an authorization is CREATED and the order is missing, the reconciliation voids it at its next run for payments up to 7 days old (with PAYPAL_RECONCILIATION_AUTO_VOID=false it reports authorization-void-disabled instead); let the buyer order again. For older ones, resend the webhook PAYMENT.AUTHORIZATION.CREATED; if no order is created, void the authorization in PayPal.',
+      'What to do: do not refund; look up the reason in the PayPal account and accept the payment there if needed. If a capture completes and the order is missing, resend the webhook PAYMENT.CAPTURE.COMPLETED; otherwise the reconciliation reports it as capture-without-order within a few hours. If an authorization is CREATED and the order is missing, the reconciliation voids it within a few hours (with PAYPAL_RECONCILIATION_AUTO_VOID=false it reports authorization-void-disabled instead); let the buyer order again.',
     ],
     'payment-not-recorded': [
       'PayPal holds money for an order, but Medusa has not recorded the payment.',
@@ -94,6 +94,10 @@ export const enMessages = {
     'authorization-uncaptured-payment-link': [
       "The authorization of an additional payment through a payment link is not captured yet; PayPal's 3-day honor period ends soon.",
       'What to do: start the capture in the admin; do not cancel the order, as that also refunds the paid main payment. If the capture fails because the authorization has expired, in the admin, on the order, choose "Abandon link payment" at the payment link and then create a new payment link.',
+    ],
+    'transaction-search-not-permitted': [
+      'PayPal refuses Transaction Search to the REST app of the shop. The reconciliation needs it: without it, it checks payments older than 6 hours only once a week, so refunds, voids and captures made directly in PayPal and other changes at PayPal are found late.',
+      'What to do: in the PayPal developer dashboard, open the REST app whose client ID the shop uses, enable "Transaction Search" under its features and save. PayPal can take a few hours to apply it. This alert comes again every day until the reconciliation can use Transaction Search.',
     ],
     'authorization-void-disabled': [
       "A PayPal authorization exists without an order (or without a payment session in Medusa). The automatic void is switched off with PAYPAL_RECONCILIATION_AUTO_VOID=false, so the reconciliation voided nothing; the buyer's money stays on hold.",

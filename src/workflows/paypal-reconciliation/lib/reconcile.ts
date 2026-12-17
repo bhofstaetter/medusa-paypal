@@ -1,4 +1,6 @@
-import type { IPaymentModuleService, Logger, MedusaContainer } from '@medusajs/framework/types';
+import { randomUUID } from 'node:crypto';
+
+import type { ILockingModule, IPaymentModuleService, Logger, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows';
 
@@ -21,7 +23,7 @@ import {
 import { flagOf } from '../env-flag';
 import { REFUND_TOLERANCE, classify, canceledOrderVoidVerdictOf, paypalFactsOf, refundsToRecordOf } from './classify';
 import { findPayPalSession, findPayPalSessionsToReconcile } from './sessions';
-import { reconcileTransactionSearch } from './transaction-search';
+import { changedSessionsOf } from './transaction-search';
 import type { FindingKind, PayPalOrderState, SessionState } from './types';
 
 type Env = Record<string, string | undefined>;
@@ -248,6 +250,50 @@ async function settledFindingsOf(
   };
 }
 
+async function reconcileSession(
+  container: MedusaContainer,
+  client: PayPalClient,
+  session: SessionState,
+  now: Date,
+  autoVoid: boolean,
+) {
+  try {
+    if (session.paypal_order_id === null) {
+      return;
+    }
+    const order = await readPayPalOrder(client, session.paypal_order_id);
+    const settled = await settledFindingsOf(container, client, session, session.paypal_order_id, order, now);
+    for (const kind of settled.findings) {
+      // oxlint-disable-next-line no-await-in-loop -- the actions of one session build on each other
+      await actOnFinding(kind, container, client, settled.session, settled.order, now, autoVoid);
+    }
+  } catch (error) {
+    const orderNotFound = error instanceof PayPalApiError && error.httpStatus === 404;
+    const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
+    logger[orderNotFound ? 'warn' : 'error'](
+      `[paypal] reconciliation failed for session ${session.id}: ${errorMessageOf(error)}`,
+    );
+  }
+}
+
+// Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
+export const PARALLEL_SESSIONS = 8;
+
+async function forEachBounded<T>(items: T[], work: (item: T) => Promise<void>) {
+  // One iterator for all workers: each takes the next item when it is done
+  const queue = items.values();
+  const worker = async () => {
+    for (const item of queue) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential within a worker
+      await work(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_SESSIONS, items.length) }, worker));
+}
+
+const RUN_LOCK = 'paypal-reconciliation';
+const RUN_LOCK_EXPIRE_SECONDS = 60 * 60;
+
 export async function reconcilePayPalPayments(container: MedusaContainer, env: Env, now = new Date()) {
   const client = payPalClientOf(container);
   if (!client) {
@@ -255,28 +301,22 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
   }
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const autoVoid = flagOf('PAYPAL_RECONCILIATION_AUTO_VOID', env.PAYPAL_RECONCILIATION_AUTO_VOID) !== false;
-  const sessions = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
-  for (const session of sessions) {
-    try {
-      if (session.paypal_order_id === null) {
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
-      const order = await readPayPalOrder(client, session.paypal_order_id);
-      // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
-      const settled = await settledFindingsOf(container, client, session, session.paypal_order_id, order, now);
-      for (const kind of settled.findings) {
-        // oxlint-disable-next-line no-await-in-loop -- sequential, to spare PayPal rate limits and keep logs ordered
-        await actOnFinding(kind, container, client, settled.session, settled.order, now, autoVoid);
-      }
-    } catch (error) {
-      const orderNotFound = error instanceof PayPalApiError && error.httpStatus === 404;
-      logger[orderNotFound ? 'warn' : 'error'](
-        `[paypal] reconciliation failed for session ${session.id}: ${errorMessageOf(error)}`,
-      );
-    }
+  // Transaction Search is required; false only keeps reconciliation away from transactions of unknown sessions
+  const unknownSessions = flagOf('PAYPAL_TRANSACTION_SEARCH', env.PAYPAL_TRANSACTION_SEARCH) !== false;
+  const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+  const ownerId = randomUUID();
+  try {
+    await locking.acquire(RUN_LOCK, { ownerId, expire: RUN_LOCK_EXPIRE_SECONDS });
+  } catch (error) {
+    logger.warn(`[paypal] reconciliation skipped: the previous run is still going (${errorMessageOf(error)})`);
+    return;
   }
-  if (flagOf('PAYPAL_TRANSACTION_SEARCH', env.PAYPAL_TRANSACTION_SEARCH)) {
-    await reconcileTransactionSearch(container, client, now, autoVoid);
+  try {
+    const changed = await changedSessionsOf(container, client, now, { autoVoid, unknownSessions });
+    const selected = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
+    const sessions = [...new Map([...selected, ...changed].map((session) => [session.id, session])).values()];
+    await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
+  } finally {
+    await locking.release(RUN_LOCK, { ownerId }).catch(() => undefined);
   }
 }
