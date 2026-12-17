@@ -3,12 +3,13 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, vi } from 'vitest';
 
 import { specViolations } from './__tests__/paypal-spec';
+import { recordedBody } from './__tests__/recorded';
 import PayPalProviderService from './service';
 
 export { specViolations } from './__tests__/paypal-spec';
 
 export type Call = { method: string; path: string; headers: Record<string, string>; body: string | undefined };
-type Reply = { status?: number; body?: unknown };
+type Reply = { status?: number; headers?: Record<string, string>; body?: unknown };
 type Route = Reply | ((call: Call) => Reply);
 
 const BASE_URL = 'https://api-m.sandbox.paypal.com';
@@ -34,7 +35,7 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
       body: typeof init.body === 'string' ? init.body : undefined,
     };
     if (path === '/v1/oauth2/token') {
-      return new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }));
+      return new Response(JSON.stringify(recordedBody('order-created', 'token')));
     }
     calls.push(call);
     const route = routes[`${call.method} ${path}`];
@@ -42,6 +43,7 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
     violations.push(...specViolations({ ...call, status: reply.status ?? 200, reply: reply.body }));
     return new Response(reply.body === undefined ? undefined : JSON.stringify(reply.body), {
       status: reply.status ?? 200,
+      headers: reply.headers,
     });
   });
   return calls;

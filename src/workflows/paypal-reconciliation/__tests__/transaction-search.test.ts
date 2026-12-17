@@ -2,7 +2,13 @@ import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
-import { errorBody, mockPayPal as mockRoutes } from '../../../providers/paypal/_testing';
+import { recordedReply, recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
+import {
+  TRANSACTION_SEARCH_NOT_PERMITTED,
+  errorBody,
+  transactionOf,
+} from '../../../providers/paypal/__tests__/unrecordable';
+import { mockPayPal as mockRoutes } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import { EMPTY_SEARCH, emptyHistory, graphOf, historyRoute, lockingOf, searchRoute } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
@@ -12,30 +18,22 @@ const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1
 const SESSION = 'payses_01HZ0000000000000000000001';
 const OTHER_SESSION = 'payses_01HZ0000000000000000000002';
 const ENV = {};
-const notAuthorized = {
-  name: 'NOT_AUTHORIZED',
-  message: 'Authorization failed due to insufficient permissions.',
-  debug_id: 'debug1',
-};
-const invalidRequest = {
-  name: 'INVALID_REQUEST',
-  message: 'Request is not well-formed, syntactically incorrect, or violates schema.',
-  debug_id: 'debug1',
-};
+const invalidRequest = recordedReply('transaction-search', 'search end before start');
 
-const transaction = (info: Record<string, unknown> = {}) => ({
+// Rows without paypal_reference_id unless a test gives one: the plugin falls back to it when a row has no session id
+const transaction = (code = 'T1300', status = 'S', info: Record<string, unknown> = {}) => ({
   transaction_info: {
+    ...transactionOf(code, status),
     transaction_id: 'TX1',
-    transaction_event_code: 'T1300',
+    paypal_reference_id: undefined,
     transaction_initiation_date: hoursAgo(3),
     transaction_amount: { currency_code: 'EUR', value: '10.50' },
-    transaction_status: 'S',
     custom_field: SESSION,
     ...info,
   },
 });
-const page = (transactions: object[], number = 1, totalPages = 1) => ({
-  body: { transaction_details: transactions, page: number, total_pages: totalPages, total_items: transactions.length },
+const page = (transactions: { transaction_info: object }[], number = 1, totalPages = 1) => ({
+  body: recordedSearchPage(transactions, number, totalPages),
 });
 const paypalOrderRoute = (payments: object) => ({
   'GET /v2/checkout/orders/ORDER1': {
@@ -105,8 +103,8 @@ const paths = (calls: { method: string; path: string }[]) => calls.map(({ method
 describe('PayPal Transaction Search reconciliation', () => {
   it('reads every page of the last 7 days, then the history slice of this hour', async () => {
     const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction({ custom_field: 'INVOICE-1' })], 1, 2),
-      [searchRoute(2)]: page([transaction({ transaction_id: 'TX2' })], 2, 2),
+      [searchRoute(1)]: page([transaction('T1300', 'S', { custom_field: 'INVOICE-1' })], 1, 2),
+      [searchRoute(2)]: page([transaction('T1300', 'S', { transaction_id: 'TX2' })], 2, 2),
       ...authorizationStatus('TX2', 'CREATED'),
     });
 
@@ -124,7 +122,7 @@ describe('PayPal Transaction Search reconciliation', () => {
     'reports a %s authorization without a Medusa session and never voids it: it may belong to another shop or app',
     async (code) => {
       const calls = mockPayPal({
-        [searchRoute(1)]: page([transaction({ transaction_event_code: code })]),
+        [searchRoute(1)]: page([transaction(code)]),
         ...authorizationStatus('TX1', 'CREATED'),
       });
 
@@ -154,7 +152,7 @@ describe('PayPal Transaction Search reconciliation', () => {
   it('reports an authorization found in the history slice too', async () => {
     mockPayPal({
       [searchRoute(1)]: EMPTY_SEARCH,
-      [historyRoute(1)]: page([transaction({ transaction_initiation_date: hoursAgo(60 * 24) })]),
+      [historyRoute(1)]: page([transaction('T1300', 'S', { transaction_initiation_date: hoursAgo(60 * 24) })]),
       ...authorizationStatus('TX1', 'CREATED'),
     });
 
@@ -164,9 +162,9 @@ describe('PayPal Transaction Search reconciliation', () => {
   it('ignores transactions whose custom_field is no Medusa session id', async () => {
     const calls = mockPayPal({
       [searchRoute(1)]: page([
-        transaction({ custom_field: 'INVOICE-1' }),
-        transaction({ custom_field: undefined }),
-        transaction({ transaction_event_code: 'T0006', custom_field: 'ORDER-7' }),
+        transaction('T1300', 'S', { custom_field: 'INVOICE-1' }),
+        transaction('T1300', 'S', { custom_field: undefined }),
+        transaction('T0006', 'S', { custom_field: 'ORDER-7' }),
       ]),
     });
 
@@ -180,7 +178,7 @@ describe('PayPal Transaction Search reconciliation', () => {
 
   it('leaves an authorization younger than one hour alone', async () => {
     const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_initiation_date: hoursAgo(0.5) })]),
+      [searchRoute(1)]: page([transaction('T1300', 'S', { transaction_initiation_date: hoursAgo(0.5) })]),
     });
 
     await run([]);
@@ -207,12 +205,7 @@ describe('PayPal Transaction Search reconciliation', () => {
   it.each(['S', 'P'])('reports a capture with status %s without a Medusa session', async (status) => {
     mockPayPal({
       [searchRoute(1)]: page([
-        transaction({
-          transaction_event_code: 'T0006',
-          transaction_status: status,
-          paypal_reference_id: 'ORDER9',
-          paypal_reference_id_type: 'ODR',
-        }),
+        transaction('T0006', status, { paypal_reference_id: 'ORDER9', paypal_reference_id_type: 'ODR' }),
       ]),
     });
 
@@ -230,7 +223,7 @@ describe('PayPal Transaction Search reconciliation', () => {
 
   it('reads the PayPal order of a capture of an existing session without an order and alerts it there', async () => {
     const calls = mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_event_code: 'T0006' })]),
+      [searchRoute(1)]: page([transaction('T0006')]),
       ...paypalOrderRoute({ captures: [{ id: 'CAP1', status: 'COMPLETED', create_time: hoursAgo(3) }] }),
     });
 
@@ -245,9 +238,9 @@ describe('PayPal Transaction Search reconciliation', () => {
   it('ignores a denied capture and unrelated event codes', async () => {
     mockPayPal({
       [searchRoute(1)]: page([
-        transaction({ transaction_event_code: 'T0006', transaction_status: 'D' }),
-        transaction({ transaction_event_code: 'T1107', custom_field: OTHER_SESSION }),
-        transaction({ transaction_event_code: 'T1302', custom_field: OTHER_SESSION }),
+        transaction('T0006', 'D'),
+        transaction('T1107', 'S', { custom_field: OTHER_SESSION }),
+        transaction('T1302', 'V', { custom_field: OTHER_SESSION }),
       ]),
     });
 
@@ -255,37 +248,40 @@ describe('PayPal Transaction Search reconciliation', () => {
   });
 
   it('alerts loudly, once a day, when the PayPal app may not search transactions, and still reads recent sessions', async () => {
-    const calls = mockPayPal({ [searchRoute(1)]: { status: 403, body: notAuthorized }, ...paypalOrderRoute({}) });
+    const calls = mockPayPal({
+      [searchRoute(1)]: { status: 403, body: TRANSACTION_SEARCH_NOT_PERMITTED },
+      ...paypalOrderRoute({}),
+    });
 
     const logs = await run([sessionRow(SESSION, 'order_1', 2)]);
 
     expect({ calls: paths(calls), logs, events }).toEqual({
       calls: [searchRoute(1), 'GET /v2/checkout/orders/ORDER1'],
       logs: [
-        'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (PayPal transaction search failed: 403 NOT_AUTHORIZED (debug id debug1))',
+        'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (PayPal transaction search failed: 403 PERMISSION_DENIED (debug id debug1))',
       ],
       events: [{ kind: 'transaction-search-not-permitted', reference: '2026-01-10', ids: {} }],
     });
   });
 
   it('logs other search failures as errors and still reads the history slice', async () => {
-    const calls = mockPayPal({ [searchRoute(1)]: { status: 400, body: invalidRequest } });
+    const calls = mockPayPal({ [searchRoute(1)]: invalidRequest });
 
     const logs = await run([]);
 
     expect({ calls: paths(calls), logs }).toEqual({
       calls: [searchRoute(1), historyRoute(1)],
       logs: [
-        'error [paypal] transaction-search failed for page 1: PayPal transaction search failed: 400 INVALID_REQUEST (debug id debug1)',
+        'error [paypal] transaction-search failed for page 1: PayPal transaction search failed: 400 start_date is later than end_date, start_date is later than end_date (debug id debug3)',
       ],
     });
   });
 
   it('reads the pages after a failed one; the next runs read the failed one again', async () => {
     mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_id: 'TX1' })], 1, 3),
-      [searchRoute(2)]: { status: 400, body: invalidRequest },
-      [searchRoute(3)]: page([transaction({ transaction_id: 'TX3', custom_field: OTHER_SESSION })], 3, 3),
+      [searchRoute(1)]: page([transaction('T1300', 'S', { transaction_id: 'TX1' })], 1, 3),
+      [searchRoute(2)]: invalidRequest,
+      [searchRoute(3)]: page([transaction('T1300', 'S', { transaction_id: 'TX3', custom_field: OTHER_SESSION })], 3, 3),
       ...authorizationStatus('TX1', 'CREATED'),
       ...authorizationStatus('TX3', 'CREATED'),
     });
@@ -293,7 +289,7 @@ describe('PayPal Transaction Search reconciliation', () => {
     const logs = await run([]);
 
     expect(logs).toEqual([
-      'error [paypal] transaction-search failed for page 2: PayPal transaction search failed: 400 INVALID_REQUEST (debug id debug1)',
+      'error [paypal] transaction-search failed for page 2: PayPal transaction search failed: 400 start_date is later than end_date, start_date is later than end_date (debug id debug3)',
       expect.stringContaining(`authorization-without-session {"custom_field":"${SESSION}","transaction_id":"TX1"`),
       expect.stringContaining(
         `authorization-without-session {"custom_field":"${OTHER_SESSION}","transaction_id":"TX3"`,
@@ -303,7 +299,10 @@ describe('PayPal Transaction Search reconciliation', () => {
 
   it('continues with the next authorization when one cannot be read', async () => {
     mockPayPal({
-      [searchRoute(1)]: page([transaction(), transaction({ transaction_id: 'TX2', custom_field: OTHER_SESSION })]),
+      [searchRoute(1)]: page([
+        transaction(),
+        transaction('T1300', 'S', { transaction_id: 'TX2', custom_field: OTHER_SESSION }),
+      ]),
       'GET /v2/payments/authorizations/TX1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
       ...authorizationStatus('TX2', 'CREATED'),
     });
@@ -344,7 +343,7 @@ describe('PayPal Transaction Search reconciliation details', () => {
   });
 
   it('looks up no sessions when no transaction carries a session id', async () => {
-    mockPayPal({ [searchRoute(1)]: page([transaction({ custom_field: 'INVOICE-1' })]) });
+    mockPayPal({ [searchRoute(1)]: page([transaction('T1300', 'S', { custom_field: 'INVOICE-1' })]) });
 
     await run([]);
 
@@ -353,7 +352,10 @@ describe('PayPal Transaction Search reconciliation details', () => {
 
   it('looks up every session id once', async () => {
     mockPayPal({
-      [searchRoute(1)]: page([transaction({ transaction_id: 'TX1' }), transaction({ transaction_id: 'TX2' })]),
+      [searchRoute(1)]: page([
+        transaction('T1300', 'S', { transaction_id: 'TX1' }),
+        transaction('T1300', 'S', { transaction_id: 'TX2' }),
+      ]),
     });
 
     await run([sessionRow(SESSION)]);

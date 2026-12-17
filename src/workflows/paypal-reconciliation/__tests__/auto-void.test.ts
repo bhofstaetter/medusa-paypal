@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
+import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
 import { mockPayPal } from '../../../providers/paypal/_testing';
 import {
   ENV,
@@ -87,8 +89,8 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID', () => {
 describe('PAYPAL_RECONCILIATION_AUTO_VOID with Transaction Search', () => {
   const TX = {
     transaction_info: {
+      ...transactionOf('T1300', 'S'),
       transaction_id: 'TX1',
-      transaction_event_code: 'T1300',
       transaction_initiation_date: HOURS_AGO(3).toISOString(),
       transaction_amount: { currency_code: 'EUR', value: '10.50' },
       custom_field: 'payses_01HZ0000000000000000000001',
@@ -100,7 +102,7 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID with Transaction Search', () => {
     'with "%s" never voids a session-less authorization, only reports it',
     async (value) => {
       const calls = mockPayPal({
-        [searchRoute()]: { body: { transaction_details: [TX], total_pages: 1 } },
+        [searchRoute()]: { body: recordedSearchPage([TX]) },
         ...emptyHistory,
         'GET /v2/payments/authorizations/TX1': { body: { id: 'TX1', status: 'CREATED' } },
       });

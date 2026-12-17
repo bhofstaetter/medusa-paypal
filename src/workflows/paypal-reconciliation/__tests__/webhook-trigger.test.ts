@@ -7,6 +7,7 @@ import {
   ENV,
   HOURS_AGO,
   NOW,
+  EMPTY_SEARCH,
   emptyHistory,
   lockingOf,
   outcomesOf,
@@ -121,10 +122,9 @@ const searchAt = (start: string, end: string) =>
 describe('check of the webhook subscription', () => {
   const MIDNIGHT = new Date('2026-01-10T00:00:00Z');
   const WEBHOOK = 'GET /v1/notifications/webhooks/wh';
-  const EMPTY = { body: { page: 1, total_items: 0, total_pages: 0 } };
   const searches = {
-    [searchAt('2026-01-03T00:00:00Z', '2026-01-10T00:00:00Z')]: EMPTY,
-    [searchAt('2025-12-26T12:00:00Z', '2026-01-03T00:00:00Z')]: EMPTY,
+    [searchAt('2026-01-03T00:00:00Z', '2026-01-10T00:00:00Z')]: EMPTY_SEARCH,
+    [searchAt('2025-12-26T12:00:00Z', '2026-01-03T00:00:00Z')]: EMPTY_SEARCH,
   };
   const webhookWith = (names: string[]) => ({
     [WEBHOOK]: { body: { id: 'wh', url: 'https://shop.example/hooks', event_types: names.map((name) => ({ name })) } },
@@ -193,7 +193,7 @@ describe('check of the webhook subscription', () => {
 
   it('checks only in the run of midnight UTC', async () => {
     const world = setup([], {});
-    const calls = mockPayPal({ [searchRoute()]: EMPTY, ...emptyHistory });
+    const calls = mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
 
     await reconcilePayPalPayments(world.container, ENV, NOW);
 

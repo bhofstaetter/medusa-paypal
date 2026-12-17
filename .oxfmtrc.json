@@ -8,5 +8,11 @@
   // __tests__/spec: unmodified snapshot of the official PayPal OpenAPI specs (SOURCE.json records commit and hashes)
   // __tests__/recordings: written by pnpm fixtures:record, so a re-record diffs only what PayPal changed
   // .stryker-tmp, reports/mutation: outputs of the mutation tests (Stryker)
-  "ignorePatterns": ["**/.stryker-tmp/**", "**/reports/mutation/**", "**/routeTree.gen.ts", "**/__tests__/spec/**", "**/__tests__/recordings/**"]
+  "ignorePatterns": [
+    "**/.stryker-tmp/**",
+    "**/reports/mutation/**",
+    "**/routeTree.gen.ts",
+    "**/__tests__/spec/**",
+    "**/__tests__/recordings/**"
+  ]
 }

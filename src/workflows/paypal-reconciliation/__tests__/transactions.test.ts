@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { transactionOf as recordedTransactionOf } from '../../../providers/paypal/__tests__/unrecordable';
 import { paymentStateOf, sessionStateOf } from '../_testing';
 import { HEAL_AFTER_MS } from '../lib/classify';
 import { classifyTransactions, isExplainedBy, latestVersionsOf, sessionIdOf } from '../lib/transactions';
@@ -9,28 +10,29 @@ const NOW = new Date('2026-01-10T12:00:00Z');
 const agoMs = (ms: number) => new Date(NOW.getTime() - ms);
 const SESSION = 'payses_01HZ1';
 
-const transactionOf = (overrides: Partial<TransactionInfo> = {}): TransactionInfo => ({
+// A recorded Transaction Search row of that event code and status, placed on this test's session and time
+const transactionOf = (code = 'T1300', status = 'S', overrides: Partial<TransactionInfo> = {}): TransactionInfo => ({
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- recorded rows carry the fields of TransactionInfo
+  ...(recordedTransactionOf(code, status) as TransactionInfo),
   transaction_id: 'TX1',
-  transaction_event_code: 'T1300',
   transaction_initiation_date: agoMs(HEAL_AFTER_MS + 1).toISOString(),
-  transaction_status: 'S',
   custom_field: SESSION,
   ...overrides,
 });
-const captureTransactionOf = (overrides: Partial<TransactionInfo> = {}) =>
-  transactionOf({ transaction_event_code: 'T0006', ...overrides });
+const captureTransactionOf = (status = 'S', overrides: Partial<TransactionInfo> = {}) =>
+  transactionOf('T0006', status, overrides);
 const NONE = new Set<string>();
 const KNOWN = new Set([SESSION]);
 
 describe('sessionIdOf', () => {
   it.each([SESSION, 'payses_abc'])('accepts %s', (customField) => {
-    expect(sessionIdOf(transactionOf({ custom_field: customField }))).toBe(customField);
+    expect(sessionIdOf(transactionOf('T1300', 'S', { custom_field: customField }))).toBe(customField);
   });
 
   it.each([undefined, '', 'payses_', 'xpayses_1', 'payses_1-x', 'payses_1 ', 'ORDER-7'])(
     'rejects %s',
     (customField) => {
-      expect(sessionIdOf(transactionOf({ custom_field: customField }))).toBeUndefined();
+      expect(sessionIdOf(transactionOf('T1300', 'S', { custom_field: customField }))).toBeUndefined();
     },
   );
 });
@@ -39,7 +41,7 @@ describe('classifyTransactions authorizations', () => {
   it.each(['T1300', 'T1301'])(
     'names an unknown session for a %s authorization older than the healing period',
     (code) => {
-      const transaction = transactionOf({ transaction_event_code: code });
+      const transaction = transactionOf(code);
 
       expect(classifyTransactions([transaction], NONE, NOW)).toEqual([
         { kind: 'authorization-without-session', customField: SESSION, transaction },
@@ -48,13 +50,17 @@ describe('classifyTransactions authorizations', () => {
   );
 
   it('waits while the authorization is exactly as old as the healing period', () => {
-    const transaction = transactionOf({ transaction_initiation_date: agoMs(HEAL_AFTER_MS).toISOString() });
+    const transaction = transactionOf('T1300', 'S', {
+      transaction_initiation_date: agoMs(HEAL_AFTER_MS).toISOString(),
+    });
 
     expect(classifyTransactions([transaction], NONE, NOW)).toEqual([]);
   });
 
   it('ignores an authorization without initiation date', () => {
-    expect(classifyTransactions([transactionOf({ transaction_initiation_date: undefined })], NONE, NOW)).toEqual([]);
+    expect(
+      classifyTransactions([transactionOf('T1300', 'S', { transaction_initiation_date: undefined })], NONE, NOW),
+    ).toEqual([]);
   });
 
   it('ignores an authorization of a known session', () => {
@@ -62,21 +68,28 @@ describe('classifyTransactions authorizations', () => {
   });
 
   it('ignores a transaction without event code', () => {
-    expect(classifyTransactions([transactionOf({ transaction_event_code: undefined })], NONE, NOW)).toEqual([]);
+    expect(
+      classifyTransactions([transactionOf('T1300', 'S', { transaction_event_code: undefined })], NONE, NOW),
+    ).toEqual([]);
   });
 });
 
 describe('classifyTransactions captures', () => {
   it.each(['S', 'P'])('names an unknown session for a capture with status %s as capture-without-session', (status) => {
-    const transaction = captureTransactionOf({ transaction_status: status });
+    const transaction = captureTransactionOf(status);
 
     expect(classifyTransactions([transaction], NONE, NOW)).toEqual([
       { kind: 'capture-without-session', customField: SESSION, transaction },
     ]);
   });
 
-  it.each(['D', undefined])('ignores a capture with status %s', (status) => {
-    expect(classifyTransactions([captureTransactionOf({ transaction_status: status })], NONE, NOW)).toEqual([]);
+  it('ignores a denied capture', () => {
+    expect(classifyTransactions([captureTransactionOf('D')], NONE, NOW)).toEqual([]);
+  });
+
+  it('ignores a capture without status', () => {
+    // PayPal always sends a status; the plugin must still not name such a row
+    expect(classifyTransactions([captureTransactionOf('S', { transaction_status: undefined })], NONE, NOW)).toEqual([]);
   });
 
   it('leaves a capture of a known session to the check of its PayPal order', () => {
@@ -85,20 +98,16 @@ describe('classifyTransactions captures', () => {
 
   it('names a capture of an unknown session regardless of its age', () => {
     expect(
-      classifyTransactions([captureTransactionOf({ transaction_initiation_date: undefined })], NONE, NOW),
+      classifyTransactions([captureTransactionOf('S', { transaction_initiation_date: undefined })], NONE, NOW),
     ).toHaveLength(1);
   });
 });
 
 describe('latestVersionsOf', () => {
   it('keeps only the newest state of each transaction', () => {
-    const authorized = transactionOf({ transaction_status: 'P', transaction_updated_date: '2026-01-09T13:00:00Z' });
-    const voided = transactionOf({
-      transaction_event_code: 'T1302',
-      transaction_status: 'V',
-      transaction_updated_date: '2026-01-09T14:00:00Z',
-    });
-    const other = transactionOf({ transaction_id: 'TX2' });
+    const authorized = transactionOf('T1300', 'P', { transaction_updated_date: '2026-01-09T13:00:00Z' });
+    const voided = transactionOf('T1302', 'V', { transaction_updated_date: '2026-01-09T14:00:00Z' });
+    const other = transactionOf('T1300', 'S', { transaction_id: 'TX2' });
 
     expect([latestVersionsOf([voided, authorized, other]), latestVersionsOf([authorized, voided])]).toEqual([
       [voided, other],
@@ -107,8 +116,9 @@ describe('latestVersionsOf', () => {
   });
 
   it('takes the later listed state when both carry the same time', () => {
-    const first = transactionOf({ transaction_status: 'P' });
-    const second = transactionOf({ transaction_status: 'S' });
+    const sameTime = { transaction_updated_date: '2026-01-09T13:00:00Z' };
+    const first = transactionOf('T1300', 'P', sameTime);
+    const second = transactionOf('T1300', 'S', sameTime);
 
     expect(latestVersionsOf([first, second])).toEqual([second]);
   });
@@ -124,50 +134,43 @@ describe('isExplainedBy', () => {
   const canceledOrder = sessionStateOf({ order_canceled: true, payment: paymentStateOf(capturedRows) });
   const notOnOrder = sessionStateOf({ payment: paymentStateOf(capturedRows) });
 
-  it.each<[string, Partial<TransactionInfo>, SessionState, boolean]>([
-    ['a capture of a captured payment of an open order', { transaction_event_code: 'T0006' }, captured, true],
-    ['a captured authorization of a captured payment', { transaction_event_code: 'T1300' }, captured, true],
-    ['a capture of an authorized payment', { transaction_event_code: 'T0006' }, authorized, false],
-    ['a capture of a canceled payment', { transaction_event_code: 'T0006' }, canceled, false],
-    ['a capture without an order', { transaction_event_code: 'T0006' }, withoutOrder, false],
-    ['a capture of a canceled order', { transaction_event_code: 'T0006' }, canceledOrder, false],
-    ['a capture not on the order', { transaction_event_code: 'T0006' }, notOnOrder, false],
-    ['a pending capture', { transaction_event_code: 'T0006', transaction_status: 'P' }, captured, false],
-    ['a reversed capture', { transaction_event_code: 'T0006', transaction_status: 'V' }, captured, false],
-    ['an open authorization of an authorized payment', { transaction_status: 'P' }, authorized, true],
-    [
-      'an open T1301 authorization of an authorized payment',
-      { transaction_event_code: 'T1301', transaction_status: 'P' },
-      authorized,
-      true,
-    ],
-    ['an open authorization of a captured payment', { transaction_status: 'P' }, captured, false],
-    ['an open authorization without an order', { transaction_status: 'P' }, withoutOrder, false],
-    ['an open authorization of a canceled payment', { transaction_status: 'P' }, canceled, false],
-    ['a void of a canceled payment', { transaction_event_code: 'T1302', transaction_status: 'V' }, canceled, true],
-    ['a void event of a canceled payment', { transaction_event_code: 'T9900' }, canceled, true],
-    ['a void without a payment', { transaction_event_code: 'T1302', transaction_status: 'V' }, withoutOrder, true],
-    [
-      'a void of an authorized payment',
-      { transaction_event_code: 'T1302', transaction_status: 'V' },
-      authorized,
-      false,
-    ],
-    ['a void event of a captured payment', { transaction_event_code: 'T9900' }, captured, false],
-    ['a refund recorded in Medusa', { transaction_event_code: 'T1107' }, recorded, true],
+  it.each<[string, [string, string], SessionState, boolean]>([
+    ['a capture of a captured payment of an open order', ['T0006', 'S'], captured, true],
+    ['a captured authorization of a captured payment', ['T1300', 'S'], captured, true],
+    ['a capture of an authorized payment', ['T0006', 'S'], authorized, false],
+    ['a capture of a canceled payment', ['T0006', 'S'], canceled, false],
+    ['a capture without an order', ['T0006', 'S'], withoutOrder, false],
+    ['a capture of a canceled order', ['T0006', 'S'], canceledOrder, false],
+    ['a capture not on the order', ['T0006', 'S'], notOnOrder, false],
+    ['a pending capture', ['T0006', 'P'], captured, false],
+    ['a reversed capture', ['T0006', 'V'], captured, false],
+    ['an open authorization of an authorized payment', ['T1300', 'P'], authorized, true],
+    ['an open T1301 authorization of an authorized payment', ['T1301', 'P'], authorized, true],
+    ['an open authorization of a captured payment', ['T1300', 'P'], captured, false],
+    ['an open authorization without an order', ['T1300', 'P'], withoutOrder, false],
+    ['an open authorization of a canceled payment', ['T1300', 'P'], canceled, false],
+    ['a void of a canceled payment', ['T1302', 'V'], canceled, true],
+    ['a void event of a canceled payment', ['T9900', 'S'], canceled, true],
+    ['a void without a payment', ['T1302', 'V'], withoutOrder, true],
+    ['a void of an authorized payment', ['T1302', 'V'], authorized, false],
+    ['a void event of a captured payment', ['T9900', 'S'], captured, false],
+    ['a refund recorded in Medusa', ['T1107', 'S'], recorded, true],
     [
       'a refund Medusa made',
-      { transaction_event_code: 'T1107' },
+      ['T1107', 'S'],
       sessionStateOf({ payment: paymentStateOf({ refund_ids: ['TX1'] }) }),
       true,
     ],
-    ['a refund not recorded in Medusa', { transaction_event_code: 'T1107' }, captured, false],
-    ['a refund without a payment', { transaction_event_code: 'T1107' }, withoutOrder, false],
-    ['a pending refund', { transaction_event_code: 'T1107', transaction_status: 'P' }, recorded, false],
-    ['a currency conversion', { transaction_event_code: 'T0200' }, withoutOrder, true],
-    ['a reversal', { transaction_event_code: 'T1106' }, captured, false],
-    ['a transaction without event code', { transaction_event_code: undefined }, captured, false],
-  ])('%s', (_name, overrides, session, explained) => {
-    expect(isExplainedBy(transactionOf(overrides), session)).toBe(explained);
+    ['a refund not recorded in Medusa', ['T1107', 'S'], captured, false],
+    ['a refund without a payment', ['T1107', 'S'], withoutOrder, false],
+    ['a pending refund', ['T1107', 'P'], recorded, false],
+    ['a currency conversion', ['T0200', 'S'], withoutOrder, true],
+    ['a reversal', ['T1106', 'S'], captured, false],
+  ])('%s', (_name, [code, status], session, explained) => {
+    expect(isExplainedBy(transactionOf(code, status), session)).toBe(explained);
+  });
+
+  it('does not explain a transaction without event code', () => {
+    expect(isExplainedBy(transactionOf('T1300', 'S', { transaction_event_code: undefined }), captured)).toBe(false);
   });
 });

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
+import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
 import { specViolations } from '../../../providers/paypal/_testing';
 import { NOW, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
@@ -57,10 +59,12 @@ function shop() {
   return rows;
 }
 
-const info = (overrides: Record<string, unknown>) => ({
+// Recorded once: a row is copied per listed transaction, there are hundreds of thousands
+const CAPTURE = transactionOf('T0006', 'S');
+const REFUND = transactionOf('T1107', 'S');
+const info = (recorded: Record<string, unknown>, overrides: Record<string, unknown>) => ({
   transaction_info: {
-    transaction_event_code: 'T0006',
-    transaction_status: 'S',
+    ...recorded,
     transaction_amount: { currency_code: 'EUR', value: '10.00' },
     ...overrides,
   },
@@ -79,7 +83,7 @@ function transactionsOf(start: Date, end: Date) {
   const captures = Array.from({ length: Math.max(0, last - first + 1) }, (_, offset) => {
     const index = first + offset;
     const time = new Date(NOW.getTime() - (index + 0.5) * SPACING_MS).toISOString();
-    return info({
+    return info(CAPTURE, {
       transaction_id: `CAPTURE${index}`,
       custom_field: `payses_p${index}`,
       transaction_initiation_date: time,
@@ -90,9 +94,8 @@ function transactionsOf(start: Date, end: Date) {
   return [
     ...captures,
     ...refunds.map(([session, refund]) =>
-      info({
+      info(REFUND, {
         transaction_id: refund,
-        transaction_event_code: 'T1107',
         custom_field: session,
         transaction_initiation_date: REFUND_TIME,
         transaction_updated_date: REFUND_TIME,
@@ -143,10 +146,7 @@ describe('reconciliation of a shop with 50,000 PayPal orders a month', () => {
         ? transactionsOf(new Date(params.get('start_date') ?? ''), new Date(params.get('end_date') ?? ''))
         : [];
       const reply = pathname.startsWith('/v1/reporting/transactions')
-        ? {
-            transaction_details: listed.slice((page - 1) * 500, page * 500),
-            total_pages: Math.ceil(listed.length / 500),
-          }
+        ? recordedSearchPage(listed.slice((page - 1) * 500, page * 500), page, Math.ceil(listed.length / 500))
         : paypalOrderOf(pathname.split('/').at(-1) ?? '');
       const operation = pathname.startsWith('/v1/reporting') ? 'transaction search' : 'get order';
       counts[operation] = (counts[operation] ?? 0) + 1;

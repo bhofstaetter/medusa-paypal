@@ -145,6 +145,34 @@ DB_PASSWORD=postgres pnpm run test:integration
 With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine and locking, as several backend
 processes would; the suite passes either way.
 
+#### Recorded PayPal answers
+
+Tests never build PayPal answers by hand. They read answers recorded from the PayPal sandbox in
+`src/providers/paypal/__tests__/recordings/*.json` through `recorded.ts` (by recording and step, or by state such as
+`recordedCapture('PARTIALLY_REFUNDED')`). States the sandbox cannot produce for an order of ours (a `PENDING` capture, a
+chargeback row, a valid webhook signature) live in `unrecordable.ts`, each with the reason, built on a recorded object.
+A test checks every recording for secrets, emails and account ids, and against PayPal's spec snapshot.
+
+To record again, set the sandbox credentials of a REST app and of a sandbox buyer account, then run all scenarios or
+one:
+
+```bash
+export PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=... PAYPAL_WEBHOOK_ID=... # webhook of that app
+export PAYPAL_BUYER_EMAIL=... PAYPAL_BUYER_PASSWORD=... # sandbox personal account, approves the orders
+pnpm exec playwright install chromium # once
+pnpm fixtures:record                  # all scenarios
+pnpm fixtures:record capture-order    # scenario files whose name contains "capture-order"
+```
+
+Each scenario (`src/providers/paypal/__tests__/recorder/*.record.ts`) runs the plugin's own client and provider against
+the sandbox, approves orders as the buyer in a headless browser and rewrites its recording. Ids, people, accounts and
+times are replaced by fixed placeholders, so `git diff` of the recordings afterwards shows only what PayPal changed; a
+test that fails then found a change of PayPal's API. The buyer's login is kept in
+`~/.cache/medusa-paypal-recorder/buyer-state.json` (`PAYPAL_BUYER_STATE`); PayPal locks the buyer for about an hour
+after a few failed logins, so the recorder submits the password at most once per run. Webhook events come from the app's
+event list (`GET /v1/notifications/webhooks-events`), events the sandbox cannot cause from PayPal's simulator. Creating
+orders sends webhooks to the URL of `PAYPAL_WEBHOOK_ID`; use a webhook no running shop depends on.
+
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
 release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
 `refactor:` release nothing. Every push or merge to `main` runs the release workflow, which publishes the next version

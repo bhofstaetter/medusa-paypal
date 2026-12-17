@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
+import { transactionOf as recordedTransactionOf } from '../../../providers/paypal/__tests__/unrecordable';
 import {
   ENV,
   HOURS_AGO,
@@ -22,19 +24,13 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 function withTransactions(fetchStub: Fetch, transactions: object[]): Fetch {
   return async (url, init) =>
     url.includes('/v1/reporting/transactions')
-      ? new Response(
-          JSON.stringify({
-            transaction_details: transactions.map((transaction_info) => ({ transaction_info })),
-            total_pages: 1,
-          }),
-        )
+      ? new Response(JSON.stringify(recordedSearchPage(transactions.map((transaction_info) => ({ transaction_info })))))
       : fetchStub(url, init);
 }
 
-const transactionOf = (overrides: object) => ({
+const transactionOf = (code: string, status: string, overrides: object = {}) => ({
+  ...recordedTransactionOf(code, status),
   transaction_id: 'TX1',
-  transaction_event_code: 'T0006',
-  transaction_status: 'S',
   transaction_initiation_date: HOURS_AGO(3).toISOString(),
   transaction_amount: { currency_code: 'EUR', value: '10.50' },
   custom_field: 'payses_unknown',
@@ -275,9 +271,14 @@ describe('paypal.alert events of the reconciliation', () => {
   it('emits Transaction Search captures of unknown sessions by session id, authorizations by transaction id', async () => {
     const { container, events, fetchStub } = setup([], {});
     const transactions = [
-      transactionOf({ paypal_reference_id: 'ORDER9' }),
-      transactionOf({ transaction_id: 'TXP', transaction_status: 'P', custom_field: 'payses_pending' }),
-      transactionOf({ transaction_id: 'TXAUTH', transaction_event_code: 'T1300', custom_field: 'payses_other' }),
+      transactionOf('T0006', 'S', { paypal_reference_id: 'ORDER9' }),
+      // A row without reference, as ids shows it
+      transactionOf('T0006', 'P', {
+        transaction_id: 'TXP',
+        custom_field: 'payses_pending',
+        paypal_reference_id: undefined,
+      }),
+      transactionOf('T1300', 'S', { transaction_id: 'TXAUTH', custom_field: 'payses_other' }),
     ];
     const stub: Fetch = async (url, init) =>
       url.endsWith('/v2/payments/authorizations/TXAUTH')

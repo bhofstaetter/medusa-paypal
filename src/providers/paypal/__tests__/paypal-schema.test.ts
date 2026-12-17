@@ -10,6 +10,8 @@ import {
   payPalRefund,
 } from '../_testing';
 import { snapshotMismatches, specViolations } from './paypal-spec';
+import { recordedSearchPage } from './recorded';
+import { transactionOf } from './unrecordable';
 
 const exchange = { method: 'POST', path: '/v2/checkout/orders', status: 200, reply: undefined };
 const orderRequest = (overrides: object = {}) =>
@@ -51,7 +53,7 @@ const search = (query: string) =>
     path: `/v1/reporting/transactions?${query}`,
     status: 200,
     body: undefined,
-    reply: { transaction_details: [{ transaction_info: { transaction_id: 'TX1' } }], page: 1, total_pages: 1 },
+    reply: recordedSearchPage([{ transaction_info: transactionOf('T0006', 'S') }]),
   });
 
 describe('specViolations', () => {

@@ -1,6 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 
+import { recordedBody } from '../../providers/paypal/__tests__/recorded';
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
@@ -43,7 +44,7 @@ export const searchRoute = (page = 1) =>
   `GET /v1/reporting/transactions?start_date=2026-01-03T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
 export const historyRoute = (page = 1) =>
   `GET /v1/reporting/transactions?start_date=2025-09-28T00%3A00%3A00Z&end_date=2025-10-05T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
-export const EMPTY_SEARCH = { body: { page: 1, total_items: 0, total_pages: 0 } };
+export const EMPTY_SEARCH = { body: recordedBody('transaction-search', 'search empty') };
 export const emptyHistory = { [historyRoute()]: EMPTY_SEARCH };
 
 // PayPal credentials come from the provider options in the container, not from the environment

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { recordedBody, recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
+import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
 import { mockPayPal } from '../../../providers/paypal/_testing';
 import {
   ENV,
@@ -27,14 +29,13 @@ const SESSION = 'payses_1';
 const OLD = HOURS_AGO(100 * 24 + 5).toISOString();
 const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
 
-const transaction = (info: Record<string, unknown>) => ({
+const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown> = {}) => ({
   transaction_info: {
+    ...transactionOf(code, status),
     transaction_id: 'TX1',
-    transaction_event_code: 'T0006',
     transaction_initiation_date: HOURS_AGO(3).toISOString(),
     transaction_updated_date: HOURS_AGO(3).toISOString(),
     transaction_amount: { currency_code: 'EUR', value: '10.00' },
-    transaction_status: 'S',
     custom_field: SESSION,
     ...info,
   },
@@ -53,10 +54,14 @@ const capturedPayment = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: OLD, captured_at: OLD, ...overrides });
 const authorizedPayment = paymentRow({ created_at: OLD });
 
-async function reconcile(row: Record<string, unknown>, transactions: object[], routes: Record<string, object>) {
+async function reconcile(
+  row: Record<string, unknown>,
+  transactions: { transaction_info: object }[],
+  routes: Record<string, object>,
+) {
   const world = setup([sessionRow({ created_at: OLD, status: 'authorized', ...row })], {});
   const calls = mockPayPal({
-    [searchRoute()]: { body: { transaction_details: transactions, total_pages: 1 } },
+    [searchRoute()]: { body: recordedSearchPage(transactions) },
     ...emptyHistory,
     ...routes,
   });
@@ -79,53 +84,53 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     vi.unstubAllGlobals();
   });
 
-  it.each<[string, Record<string, unknown>, Record<string, unknown>, object, string[]]>([
+  it.each<[string, Record<string, unknown>, Parameters<typeof transaction>, object, string[]]>([
     [
       'a capture declined at PayPal: capture-missing-at-paypal',
       { payment: capturedPayment(), ...withOrder },
-      { transaction_status: 'D' },
+      ['T0006', 'D'],
       { captures: [captureOf('DECLINED')] },
       ['capture-missing-at-paypal'],
     ],
     [
       'a capture in PayPal of a payment Medusa shows authorized: capture-not-recorded',
       { payment: authorizedPayment, ...withOrder },
-      {},
+      [],
       { captures: [captureOf('COMPLETED')] },
       ['capture-not-recorded'],
     ],
     [
       'a capture of a canceled payment: capture-after-cancel',
       { payment: paymentRow({ created_at: OLD, canceled_at: OLD }), ...withOrder },
-      {},
+      [],
       { captures: [captureOf('COMPLETED')] },
       ['capture-after-cancel'],
     ],
     [
       'a void at PayPal of a payment Medusa shows authorized: authorization-lost-at-paypal',
       { payment: authorizedPayment, ...withOrder },
-      { transaction_event_code: 'T1302', transaction_status: 'V' },
+      ['T1302', 'V'],
       { authorizations: [{ id: 'AUTH1', status: 'VOIDED', create_time: OLD }] },
       ['authorization-lost-at-paypal'],
     ],
     [
       'a capture of a session without order: capture-without-order',
       { payment: null },
-      {},
+      [],
       { captures: [captureOf('COMPLETED')] },
       ['capture-without-order'],
     ],
     [
       'a pending capture of a session without order: payment-pending-without-order',
       { payment: null },
-      { transaction_status: 'P' },
+      ['T0006', 'P'],
       { captures: [captureOf('PENDING')] },
       ['payment-pending-without-order'],
     ],
     [
       'a capture of an order without payment: payment-not-recorded',
       { payment: null, ...withOrder },
-      {},
+      [],
       { captures: [captureOf('COMPLETED')] },
       ['payment-not-recorded'],
     ],
@@ -135,14 +140,14 @@ describe('changes Transaction Search shows for sessions no other window reads', 
         payment: capturedPayment({ captures: [{ id: 'capt_1', created_at: HOURS_AGO(3).toISOString() }] }),
         ...withOrder,
       },
-      {},
+      [],
       { captures: [captureOf('COMPLETED')] },
       ['capture-without-order-transaction'],
     ],
     [
       'a refund made in PayPal: recorded in Medusa',
       { payment: capturedPayment(), ...withOrder },
-      { transaction_id: 'REF1', transaction_event_code: 'T1107' },
+      ['T1107', 'S', { transaction_id: 'REF1' }],
       {
         captures: [captureOf('PARTIALLY_REFUNDED')],
         refunds: [{ id: 'REF1', status: 'COMPLETED', amount: money('2.00') }],
@@ -150,20 +155,16 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       ['info'],
     ],
   ])('reads the PayPal order for %s', async (_name, row, info, payments, outcomes) => {
-    const result = await reconcile(row, [transaction(info)], { [ORDER_PATH]: paypalOrder(payments) });
+    const result = await reconcile(row, [transaction(...info)], { [ORDER_PATH]: paypalOrder(payments) });
 
     expect({ outcomes: result.outcomes, read: result.paths.includes(ORDER_PATH) }).toEqual({ outcomes, read: true });
   });
 
   it('voids an authorization of a session without order: authorization-without-order', async () => {
-    const result = await reconcile(
-      { payment: null },
-      [transaction({ transaction_event_code: 'T1300', transaction_status: 'P' })],
-      {
-        [ORDER_PATH]: paypalOrder({ authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: OLD }] }),
-        'POST /v2/payments/authorizations/AUTH1/void': { status: 204 },
-      },
-    );
+    const result = await reconcile({ payment: null }, [transaction('T1300', 'P')], {
+      [ORDER_PATH]: paypalOrder({ authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: OLD }] }),
+      'POST /v2/payments/authorizations/AUTH1/void': { status: 204 },
+    });
 
     expect(result.logs).toEqual([
       'info [paypal] reconciliation voided authorization AUTH1 of session payses_1: no Medusa order exists',
@@ -171,10 +172,8 @@ describe('changes Transaction Search shows for sessions no other window reads', 
   });
 
   it('finds the session of a Medusa refund that failed at PayPal through its capture: refund-missing-at-paypal', async () => {
-    const refund = transaction({
+    const refund = transaction('T1107', 'D', {
       transaction_id: 'REF1',
-      transaction_event_code: 'T1107',
-      transaction_status: 'D',
       custom_field: 'medusa-refund.ref_1',
       paypal_reference_id: 'CAP1',
     });
@@ -204,8 +203,8 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       {},
     );
     const calls = mockPayPal({
-      [searchRoute()]: { body: { page: 1, total_items: 0, total_pages: 0 } },
-      [historyRoute()]: { body: { transaction_details: [transaction({})], total_pages: 1 } },
+      [searchRoute()]: { body: recordedBody('transaction-search', 'search empty') },
+      [historyRoute()]: { body: recordedSearchPage([transaction()]) },
       [ORDER_PATH]: paypalOrder({ captures: [captureOf('COMPLETED')] }),
     });
 
@@ -216,9 +215,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
   });
 
   it('leaves a row whose reference no session has to the other windows', async () => {
-    const refund = transaction({
-      transaction_event_code: 'T1107',
-      transaction_status: 'D',
+    const refund = transaction('T1107', 'D', {
       custom_field: 'medusa-refund.ref_1',
       paypal_reference_id: 'CAP9',
     });
@@ -231,25 +228,25 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     expect({ logs: result.logs, paths: result.paths }).toEqual({ logs: [], paths: [searchRoute(), historyRoute()] });
   });
 
-  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
-    ['a capture of a captured payment on its order', { payment: capturedPayment(), ...withOrder }, {}],
+  it.each<[string, Record<string, unknown>, Parameters<typeof transaction>]>([
+    ['a capture of a captured payment on its order', { payment: capturedPayment(), ...withOrder }, []],
     [
       'a refund already recorded in Medusa',
       { payment: capturedPayment({ refunds: [{ amount: 2, idempotency_key: 'paypal-refund:REF1' }] }), ...withOrder },
-      { transaction_id: 'REF1', transaction_event_code: 'T1107' },
+      ['T1107', 'S', { transaction_id: 'REF1' }],
     ],
     [
       'a refund made by Medusa',
       { payment: capturedPayment({ data: { capture_id: 'CAP1', paypal_refund_ids: ['TX1'] } }), ...withOrder },
-      { transaction_event_code: 'T1107', custom_field: 'medusa-refund.ref_1', paypal_reference_id: 'CAP1' },
+      ['T1107', 'S', { custom_field: 'medusa-refund.ref_1', paypal_reference_id: 'CAP1' }],
     ],
     [
       'the void of a canceled payment',
       { payment: paymentRow({ created_at: OLD, canceled_at: OLD }), ...withOrder },
-      { transaction_event_code: 'T1302', transaction_status: 'V' },
+      ['T1302', 'V'],
     ],
   ])('does not read the PayPal order for %s', async (_name, row, info) => {
-    const result = await reconcile(row, [transaction(info)], {});
+    const result = await reconcile(row, [transaction(...info)], {});
 
     expect({ logs: result.logs, paths: result.paths }).toEqual({ logs: [], paths: [searchRoute(), historyRoute()] });
   });
@@ -257,10 +254,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
   it('reads the PayPal order once for several unexplained transactions of one session', async () => {
     const result = await reconcile(
       { payment: authorizedPayment, ...withOrder },
-      [
-        transaction({}),
-        transaction({ transaction_id: 'TX2', transaction_event_code: 'T1302', transaction_status: 'V' }),
-      ],
+      [transaction(), transaction('T1302', 'V', { transaction_id: 'TX2' })],
       {
         [ORDER_PATH]: paypalOrder({
           authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: HOURS_AGO(3).toISOString() }],

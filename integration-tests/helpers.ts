@@ -13,6 +13,7 @@ import {
 } from '@medusajs/medusa/core-flows';
 import type { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 
+import { recordedBody } from '../src/providers/paypal/__tests__/recorded';
 import { mockPayPal } from '../src/providers/paypal/_testing';
 
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
@@ -251,7 +252,7 @@ export function fakePayPal() {
     'POST /v1/notifications/verify-webhook-signature': { body: { verification_status: 'SUCCESS' } },
   };
   // The reconciliation job searches transactions in a window ending now; this checkout has none listed yet
-  const listed = { body: { page: 1, total_items: 0, total_pages: 0 } };
+  const listed = { body: recordedBody('transaction-search', 'search empty') };
   const calls = mockPayPal(
     new Proxy(routes, {
       get: (target, key) =>
