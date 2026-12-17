@@ -18,9 +18,9 @@ The plugin captures only the full amount.
 
 ## Compatibility
 
-| Package version | Medusa peer range | Tested with   | Node  |
-| --------------- | ----------------- | ------------- | ----- |
-| >= 0.1.0        | `^2.23.0`         | Medusa 2.23.2 | >= 26 |
+| Package version | Medusa peer range | Tested with   | Node                  |
+| --------------- | ----------------- | ------------- | --------------------- |
+| >= 0.1.0        | `^2.23.0`         | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
 
 Some safeguards depend on Medusa internals. Read [Update](docs/operations.md#update) before a Medusa upgrade.
 
@@ -122,8 +122,9 @@ Webhooks need a public URL. You have two options:
 
 Medusa's `notification-local` with `channels: ['feed', 'email']` writes mails to the log ([Email](docs/setup.md#email)).
 
-To work on the plugin itself, use the Node version from `.node-version` and the pnpm version from `packageManager`, then
-run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database or Docker is needed.
+To work on the plugin itself, use the Node version from `.node-version` (CI also runs 22 and 24) and the pnpm version
+from `packageManager`, then run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database
+or Docker is needed.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
 release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
