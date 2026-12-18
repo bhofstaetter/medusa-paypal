@@ -1,0 +1,128 @@
+{
+  "scenario": "webhook-lookup",
+  "exchanges": [
+    {
+      "name": "get webhook",
+      "request": {
+        "method": "GET",
+        "path": "/v1/notifications/webhooks/WH1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "WH1",
+          "url": "https://example.com/paypal-webhook",
+          "event_types": [
+            {
+              "name": "CHECKOUT.ORDER.APPROVED",
+              "description": "An order has been approved by buyer.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "CUSTOMER.DISPUTE.CREATED",
+              "description": "A customer dispute is created.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.AUTHORIZATION.CREATED",
+              "description": "A payment authorization is created, approved, executed, or a future payment authorization is created.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.AUTHORIZATION.VOIDED",
+              "description": "A payment authorization is voided.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.CAPTURE.COMPLETED",
+              "description": "A payment capture completes.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.CAPTURE.DECLINED",
+              "description": "This event is triggered when a payment capture is declined.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.CAPTURE.DENIED",
+              "description": "A payment capture is denied.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.CAPTURE.PENDING",
+              "description": "The state of a payment capture changes to pending.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.CAPTURE.REFUNDED",
+              "description": "A merchant refunds a payment capture.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.CAPTURE.REVERSED",
+              "description": "PayPal reverses a payment capture.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.REFUND.FAILED",
+              "description": "This event is triggered when a refund is failed.",
+              "status": "ENABLED"
+            },
+            {
+              "name": "PAYMENT.REFUND.PENDING",
+              "description": "This event is triggered when a refund is pending.",
+              "status": "ENABLED"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks/WH1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks/WH1",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks/WH1",
+              "rel": "delete",
+              "method": "DELETE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get webhook unknown",
+      "request": {
+        "method": "GET",
+        "path": "/v1/notifications/webhooks/0UNKNOWN0WEBHOOK0ID0000000",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "name": "INVALID_RESOURCE_ID",
+          "message": "Resource id is invalid",
+          "debug_id": "debug2",
+          "information_link": "https://developer.paypal.com/docs/api/webhooks/#errors",
+          "details": [],
+          "links": []
+        }
+      }
+    }
+  ]
+}
