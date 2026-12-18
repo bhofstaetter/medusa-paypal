@@ -51,10 +51,16 @@ export function recordedReply(name: string, step: string) {
   };
 }
 
+type Money = { currency_code: string; value: string };
+export type Breakdown = Record<string, Money>;
+type Payment = Record<string, unknown> & {
+  seller_receivable_breakdown?: Breakdown;
+  seller_payable_breakdown?: Breakdown;
+};
 type Payments = {
-  authorizations?: Record<string, unknown>[];
-  captures?: Record<string, unknown>[];
-  refunds?: Record<string, unknown>[];
+  authorizations?: Payment[];
+  captures?: Payment[];
+  refunds?: Payment[];
 };
 type RecordedOrder = Record<string, unknown> & {
   id: string;
@@ -108,6 +114,14 @@ export const recordedAuthorization = (status: RecordedAuthorizationStatus) =>
 export const recordedCapture = (status: RecordedCaptureStatus) => paymentOf('captures', CAPTURES[status]);
 // The first refund (3.00 EUR) as the order lists it
 export const recordedRefund = () => paymentOf('refunds', CAPTURES.PARTIALLY_REFUNDED);
+
+export function breakdownOf(payment: Payment): Breakdown {
+  const breakdown = payment.seller_receivable_breakdown ?? payment.seller_payable_breakdown;
+  if (!breakdown) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, `Recorded payment ${String(payment['id'])} has no breakdown`);
+  }
+  return breakdown;
+}
 
 const EVENTS: Record<string, readonly [string, string]> = {
   'CHECKOUT.ORDER.APPROVED': ['authorize-capture-refund', 'event CHECKOUT.ORDER.APPROVED'],

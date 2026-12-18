@@ -13,6 +13,7 @@ import {
   receivableBreakdown,
   sessionData,
 } from '../_testing';
+import { captureWithoutBreakdown } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -122,7 +123,7 @@ describe('capturePayment', () => {
   });
 
   it('leaves the fees out when PayPal sends no breakdown', async () => {
-    mockPayPal(getOrder(order('COMPLETED', capturedPayments)));
+    mockPayPal(getOrder(order('COMPLETED', { captures: [captureWithoutBreakdown()] })));
     const { service } = createService();
 
     const result = await service.capturePayment({ data: authorized });
@@ -131,7 +132,7 @@ describe('capturePayment', () => {
   });
 
   it('keeps only the well-formed fields of a stored breakdown', async () => {
-    mockPayPal(getOrder(order('COMPLETED', capturedPayments)));
+    mockPayPal(getOrder(order('COMPLETED', { captures: [captureWithoutBreakdown()] })));
     const { service } = createService();
     const stored = {
       gross_amount: receivableBreakdown.gross_amount,
@@ -148,7 +149,7 @@ describe('capturePayment', () => {
   });
 
   it('keeps the stored fees and drops a stored breakdown that is no object', async () => {
-    mockPayPal(getOrder(order('COMPLETED', capturedPayments)));
+    mockPayPal(getOrder(order('COMPLETED', { captures: [captureWithoutBreakdown()] })));
     const { service } = createService();
 
     const kept = await service.capturePayment({
@@ -438,7 +439,7 @@ describe('cancelPayment', () => {
             kind: 'void-failed',
             reference: 'payses_1',
             ids: { session_id: 'payses_1', paypal_order_id: 'ORDER1', authorization_id: 'AUTH1', payment_id: 'pay_1' },
-            amount: { currency_code: 'EUR', value: '10.50' },
+            amount: { currency_code: 'EUR', value: '10.50', breakdown: {} },
           },
         },
       ],

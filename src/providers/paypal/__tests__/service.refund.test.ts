@@ -11,6 +11,8 @@ import {
   sessionData,
 } from '../_testing';
 
+const { total_refunded_amount: _cumulative, ...storedBreakdown } = payableBreakdown;
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('refundPayment', () => {
@@ -168,7 +170,12 @@ describe('refundPayment recording a refund made in PayPal', () => {
     const result = await record();
 
     expect({ result: result.data, requests: calls.map((call) => `${call.method} ${call.path}`) }).toEqual({
-      result: { ...captured, paypal_refund_ids: ['REF1'], paypal_refund_booked_values: { REF1: '3.00' } },
+      result: {
+        ...captured,
+        paypal_refund_ids: ['REF1'],
+        paypal_refund_booked_values: { REF1: '3.00' },
+        seller_payable_breakdowns: { REF1: storedBreakdown },
+      },
       requests: ['GET /v2/payments/refunds/REF1', 'GET /v2/checkout/orders/ORDER1'],
     });
   });
@@ -277,8 +284,6 @@ describe('refundPayment recording a refund made in PayPal', () => {
     expect(result.data).toMatchObject({ paypal_refund_ids: ['REF2', 'REF1'] });
   });
 });
-
-const { total_refunded_amount: _cumulative, ...storedBreakdown } = payableBreakdown;
 
 describe('refund fees', () => {
   const captured = sessionData({ capture_id: 'CAP1' });

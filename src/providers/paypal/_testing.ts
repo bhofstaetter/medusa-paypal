@@ -3,7 +3,8 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, vi } from 'vitest';
 
 import { specViolations } from './__tests__/paypal-spec';
-import { recordedBody } from './__tests__/recorded';
+import { breakdownOf, recordedBody, recordedCapture } from './__tests__/recorded';
+import { authorizationOf, captureOf, errorBody, orderOf } from './__tests__/unrecordable';
 import PayPalProviderService from './service';
 
 export { specViolations } from './__tests__/paypal-spec';
@@ -122,49 +123,28 @@ export function sessionData(overrides: Record<string, unknown> = {}): Record<str
   };
 }
 
-export function errorBody(name: string, ...issues: string[]) {
-  return {
-    name,
-    message: name,
-    debug_id: 'debug1',
-    ...(issues.length > 0 ? { details: issues.map((issue) => ({ issue })) } : {}),
-  };
-}
+export { errorBody } from './__tests__/unrecordable';
 
+// A recorded order of this status (unrecordable.ts for states the sandbox does not reach) carrying the given payments
 export function order(status: string, payments?: object) {
-  return {
-    id: 'ORDER1',
-    status,
-    purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' }, payments }],
-  };
+  const recorded = orderOf(status);
+  const [unit] = recorded.purchase_units;
+  // The tests' sessions point at ORDER1; the CREATED state was recorded on the scenario's second order
+  return { ...recorded, id: 'ORDER1', purchase_units: [{ ...unit, payments }] };
 }
 
-export const capturedPayments = { captures: [{ id: 'CAP1', status: 'COMPLETED' }] };
+export const capturedPayments = { captures: [captureOf('COMPLETED')] };
 export const capturedOrderRoute = (...refunds: object[]) => ({
   'GET /v2/checkout/orders/ORDER1': { body: order('COMPLETED', { ...capturedPayments, refunds }) },
 });
 
-export const receivableBreakdown = {
-  gross_amount: { currency_code: 'EUR', value: '10.50' },
-  paypal_fee: { currency_code: 'EUR', value: '0.70' },
-  net_amount: { currency_code: 'EUR', value: '9.80' },
-};
-export const convertedReceivableBreakdown = {
-  ...receivableBreakdown,
-  receivable_amount: { currency_code: 'USD', value: '10.60' },
-  exchange_rate: { source_currency: 'EUR', target_currency: 'USD', value: '1.08' },
-};
+export const receivableBreakdown = breakdownOf(recordedCapture('COMPLETED'));
+export { convertedReceivableBreakdown } from './__tests__/unrecordable';
 export const feeCapture = (breakdown: object = receivableBreakdown) => ({
-  id: 'CAP1',
-  status: 'COMPLETED',
+  ...captureOf('COMPLETED'),
   seller_receivable_breakdown: breakdown,
 });
-export const payableBreakdown = {
-  gross_amount: { currency_code: 'EUR', value: '3.00' },
-  paypal_fee: { currency_code: 'EUR', value: '0.10' },
-  net_amount: { currency_code: 'EUR', value: '2.90' },
-  total_refunded_amount: { currency_code: 'EUR', value: '3.00' },
-};
+export const payableBreakdown = breakdownOf(recordedBody('authorize-capture-refund', 'refund'));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AUTHORIZATION_VALIDITY_DAYS = 29;
@@ -174,6 +154,7 @@ export const payPalTime = (ms: number) => new Date(ms).toISOString().replace(/\.
 export function authorizationAged(id: string, ageDays: number, status = 'CREATED') {
   const createdAt = Date.now() - ageDays * DAY_MS;
   return {
+    ...authorizationOf(status),
     id,
     status,
     create_time: payPalTime(createdAt),
@@ -183,15 +164,11 @@ export function authorizationAged(id: string, ageDays: number, status = 'CREATED
 
 export const authorizedPayments = { authorizations: [authorizationAged('AUTH1', 0)] };
 
+// The recorded refund without the custom_id the plugin sets: a refund made in PayPal's dashboard carries none
 export function payPalRefund(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 'REF1',
-    status: 'COMPLETED',
-    amount: { currency_code: 'EUR', value: '3.00' },
-    links: [
-      { rel: 'self', method: 'GET', href: 'https://api.sandbox.paypal.com/v2/payments/refunds/REF1' },
-      { rel: 'up', method: 'GET', href: 'https://api.sandbox.paypal.com/v2/payments/captures/CAP1' },
-    ],
-    ...overrides,
-  };
+  const { custom_id: _medusaMarker, ...refund } = recordedBody<Record<string, unknown>>(
+    'authorize-capture-refund',
+    'refund',
+  );
+  return { ...refund, ...overrides };
 }

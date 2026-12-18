@@ -3,6 +3,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 
 import {
+  breakdownOf,
   isRecordedAuthorizationStatus,
   isRecordedCaptureStatus,
   isRecordedOrderStatus,
@@ -84,6 +85,13 @@ export const authorizationOf = (status: string): Payment =>
 export const refundOf = (status = 'COMPLETED'): Payment =>
   status === 'COMPLETED' ? recordedRefund() : { ...recordedRefund(), ...stateOf(REFUND_STATES, 'refund', status) };
 
+// PayPal leaves seller_receivable_breakdown out while a capture is not settled (PENDING) and when it cannot be computed;
+// a COMPLETED capture in the sandbox always carries it
+export function captureWithoutBreakdown(): Payment {
+  const { seller_receivable_breakdown: _fees, ...capture } = captureOf('COMPLETED');
+  return capture;
+}
+
 // A genuine signature check needs the transmission headers of a real delivery to a public URL; the sandbox answers
 // FAILURE (recorded in webhook-events-simulated) for anything else
 export const VERIFIED = { verification_status: 'SUCCESS' };
@@ -100,6 +108,13 @@ export const TRANSACTION_SEARCH_NOT_PERMITTED = {
       description: 'You do not have permission to access or perform operations on this resource.',
     },
   ],
+};
+
+// The sandbox merchant receives in the currency of the order; a conversion needs a merchant without that currency balance
+export const convertedReceivableBreakdown = {
+  ...breakdownOf(recordedCapture('COMPLETED')),
+  receivable_amount: { currency_code: 'USD', value: '10.60' },
+  exchange_rate: { source_currency: 'EUR', target_currency: 'USD', value: '1.08' },
 };
 
 // Error answers for statuses and issues PayPal sends only on its own failures (5xx, 429, 401 on an expired token) or

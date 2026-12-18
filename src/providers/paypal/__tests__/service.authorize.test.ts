@@ -173,7 +173,12 @@ describe('authorizePayment', () => {
 
     expect(result).toEqual({
       status: 'captured',
-      data: sessionData({ intent: 'CAPTURE', status: 'COMPLETED', capture_id: 'CAP1' }),
+      data: sessionData({
+        intent: 'CAPTURE',
+        status: 'COMPLETED',
+        capture_id: 'CAP1',
+        seller_receivable_breakdown: receivableBreakdown,
+      }),
     });
     expect(calls[1]?.headers['paypal-request-id']).toBe('payses_1-capture-order');
   });
@@ -296,7 +301,12 @@ describe('authorizePayment', () => {
 
       expect(result).toEqual({
         status: 'captured',
-        data: sessionData({ intent: 'CAPTURE', status: 'COMPLETED', capture_id: 'CAP1' }),
+        data: sessionData({
+          intent: 'CAPTURE',
+          status: 'COMPLETED',
+          capture_id: 'CAP1',
+          seller_receivable_breakdown: receivableBreakdown,
+        }),
       });
     });
 
@@ -366,7 +376,7 @@ describe('authorizePayment', () => {
             kind: 'receiving-limit-exceeded',
             reference: 'payses_1',
             ids: { session_id: 'payses_1', paypal_order_id: 'ORDER1', debug_id: 'debug1' },
-            amount: { currency_code: 'EUR', value: '10.50' },
+            amount: { currency_code: 'EUR', value: '10.50', breakdown: {} },
           },
         },
       ]);
