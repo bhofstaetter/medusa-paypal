@@ -220,6 +220,15 @@ const patchOf = async (items: unknown[] | undefined, paypalCheckout?: unknown) =
 };
 
 describe('updatePayment', () => {
+  it('keeps the booked refund ids in the session data', async () => {
+    mockPayPal({});
+    const data = sessionData({ capture_id: 'CAP1', paypal_refund_ids: ['REF1'] });
+
+    const result = await createService().service.updatePayment({ amount: 10.5, currency_code: 'EUR', data });
+
+    expect(result.data).toStrictEqual(data);
+  });
+
   it('keeps disable_funding in the session data', async () => {
     mockPayPal({});
     const data = sessionData({ disable_funding: ['card'] });
