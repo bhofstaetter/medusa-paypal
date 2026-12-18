@@ -1,7 +1,7 @@
 # Working in the admin
 
 For shop staff who work with PayPal orders in the Medusa admin. It explains the capture mode and how to capture, refund,
-cancel, use payment links, read fees and handle disputes.
+cancel, use payment links, read fees, handle disputes and read the PayPal status page.
 
 ## Terms
 
@@ -199,3 +199,31 @@ Medusa does not record disputes and reversals. The plugin only reports them in t
 - Hold back anything not yet shipped.
 - Mark the order with a note.
 - **Do not refund in the admin and do not cancel the order.** Both pay out again through PayPal.
+
+## PayPal status page
+
+Settings → PayPal shows how the plugin is connected to PayPal. The page only reads; change settings in
+`medusa-config.ts` and the environment variables ([Setup](setup.md)), then restart.
+
+| Row                 | Shows                                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment         | `sandbox` or `production`.                                                                                                                                                      |
+| Credentials         | Whether PayPal issues a token for client ID and secret right now.                                                                                                               |
+| Webhook             | Whether PayPal knows the webhook ID, its URL, and the [required events](setup.md#webhook) it does not send. The daily check raises `webhook-events-missing` for the same gap.   |
+| Transaction Search  | Whether the PayPal app may use [Transaction Search](setup.md#transaction-search).                                                                                               |
+| Last reconciliation | When the last hourly run started and whether it finished without error. See the limits below.                                                                                   |
+| Settings            | The provider options in effect, with defaults: `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`. |
+
+Each check shows **OK**, **Failed** or **Unknown** in words, with the reason below it. Failed means PayPal answered with
+a refusal, for example `PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debug id …)`. Unknown means PayPal did not
+answer in time or the token was refused, so the check could not run. Quote the debug ID to PayPal support.
+
+- The client secret is never shown. The client ID is public anyway: the storefront loads PayPal with it.
+- Opening the page asks PayPal for a token, the webhook and one minute of Transaction Search, within 8 seconds per call.
+  The result is kept for 60 seconds; reloading within that time asks PayPal nothing and shows the time of the check.
+- The page raises no alert. The hourly job does that.
+
+**Limits of "Last reconciliation".** The job stores its last run for 7 days in Medusa's cache module. With the default
+in-memory cache, the value lives only in the process that ran the job and is lost on restart. The page then shows
+Unknown, also when the job runs in a separate worker process. Register `@medusajs/medusa/cache-redis` to share it
+between processes and keep it across restarts. Unknown here does not mean the job failed; the log shows its runs.

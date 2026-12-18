@@ -179,7 +179,9 @@ With manual capture, the open authorizations add one call per payment not yet ca
   or workflows that the plugin's locks do not know, without anything failing.
 - After every update of the package or Medusa, test in the sandbox: a purchase, a purchase with a closed tab, a partial
   refund, a payment link, and in manual-capture mode a capture and a cancel.
-- The plugin creates no tables of its own and ships no migrations.
+- The plugin creates no tables of its own and ships no migrations. It keeps two short-lived entries in Medusa's cache
+  module for the [PayPal status page](admin.md#paypal-status-page): the last reconciliation run (7 days) and the page's
+  last result (60 seconds).
 
 ## Shutting down
 

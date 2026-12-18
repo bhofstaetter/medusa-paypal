@@ -356,6 +356,8 @@ const redisUrl = process.env.REDIS_URL;
   options: { redisUrl, jobOptions: { backoff: { type: 'fixed', delay: 60_000 } } },
 },
 { resolve: '@medusajs/medusa/workflow-engine-redis', options: { redis: { redisUrl } } },
+// Shares the last reconciliation run of the PayPal status page between processes and across restarts
+{ resolve: '@medusajs/medusa/cache-redis', options: { redisUrl } },
 {
   resolve: '@medusajs/medusa/locking',
   options: {
@@ -376,6 +378,7 @@ These routes need an admin login. The widgets use them, and your own tools may t
 | `GET /admin/payment-links?order_id=<id>` | –              | `{ stuck_payment: { payment_collection_id, amount, currency_code } \| null }` |
 | `POST /admin/payment-links/:id/abandon`  | –              | `{ payment_collection_id }`                                                   |
 | `POST /admin/payments/:id/refund`        | as in Medusa   | as in Medusa                                                                  |
+| `GET /admin/paypal/status`               | –              | read-only checks and settings ([status page](admin.md#paypal-status-page))    |
 
 - `POST /admin/payment-links` answers 404 if there is no open collection, and 400 if `STOREFRONT_URL` is invalid. In the
   400 case the collection is already marked as a payment link and no mail goes out. Fix the variable, restart and call
