@@ -2,6 +2,7 @@ import type { IPaymentModuleService, RemoteQueryFunction } from '@medusajs/frame
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PayPalOrder } from '../../../providers/paypal/client';
+import { authorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { assertPayPalHoldsNoPaymentOf } from '../index';
 
 type Session = { id?: string; provider_id: string; status: string; data: Record<string, unknown> };
@@ -41,14 +42,14 @@ const cartWith = (...sessions: Session[]) =>
   queryOf({ cart: [{ payment_collection: { payment_sessions: sessions } }] });
 
 function payPalWith(payments: NonNullable<PayPalOrder['purchase_units']>[number]['payments']) {
-  const order: PayPalOrder = { id: 'ORDER1', status: 'COMPLETED', purchase_units: [{ payments }] };
+  const order: PayPalOrder = paypalOrder(payments);
   return {
     request: vi.fn<(operation: string, method: 'GET', path: string) => Promise<PayPalOrder>>(async () => order),
   };
 }
 
-const payPalWithCapture = (status?: string) => payPalWith({ captures: status ? [{ id: 'CAPTURE1', status }] : [] });
-const payPalWithAuthorization = (status: string) => payPalWith({ authorizations: [{ id: 'AUTH1', status }] });
+const payPalWithCapture = (status?: string) => payPalWith({ captures: status ? [capture(status)] : [] });
+const payPalWithAuthorization = (status: string) => payPalWith({ authorizations: [authorization(status)] });
 
 const marked = (status = 'APPROVED') =>
   session({

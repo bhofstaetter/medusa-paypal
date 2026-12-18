@@ -6,6 +6,7 @@ import {
   ENV,
   HOURS_AGO,
   NOW,
+  authorization,
   capture,
   lockingOf,
   outcomesOf,
@@ -27,11 +28,7 @@ const canceledAgo = (days: number, canceledDays: number) =>
   paymentRow({ created_at: DAYS_AGO(days), canceled_at: DAYS_AGO(canceledDays) });
 const hour = (hoursAgo: number) => ({ $gte: HOURS_AGO(hoursAgo), $lt: HOURS_AGO(hoursAgo - 1) });
 
-const ORPHAN_AUTH = {
-  id: 'ORDER1',
-  status: 'COMPLETED',
-  purchase_units: [{ payments: { authorizations: [{ id: 'AUTH1', status: 'CREATED' }] } }],
-};
+const ORPHAN_AUTH = paypalOrder({ authorizations: [authorization('CREATED')] });
 
 describe('reconcilePayPalPayments', () => {
   beforeEach(() => {
@@ -209,11 +206,7 @@ describe('reconcilePayPalPayments', () => {
   });
 
   it('alerts with a fixed prefix and JSON for a capture without an order', async () => {
-    const order = {
-      id: 'ORDER1',
-      status: 'COMPLETED',
-      purchase_units: [{ payments: { captures: [{ id: 'CAP1', status: 'COMPLETED' }] } }],
-    };
+    const order = paypalOrder({ captures: [capture('COMPLETED')] });
     const { container, logs, fetchStub } = setup([sessionRow()], { ORDER1: order });
     vi.stubGlobal('fetch', fetchStub);
 
@@ -234,16 +227,7 @@ describe('reconcilePayPalPayments', () => {
   it('warns about authorizations still uncaptured after two days', async () => {
     const payment = paymentRow({ created_at: HOURS_AGO(60).toISOString() });
     const { container, logs, fetchStub } = setup([sessionRow({ payment, ...withOrder })], {
-      ORDER1: {
-        ...ORPHAN_AUTH,
-        purchase_units: [
-          {
-            payments: {
-              authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: HOURS_AGO(60).toISOString() }],
-            },
-          },
-        ],
-      },
+      ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 60)] }),
     });
     vi.stubGlobal('fetch', fetchStub);
 

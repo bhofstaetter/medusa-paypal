@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
 import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
-import { specViolations } from '../../../providers/paypal/_testing';
-import { NOW, setup } from '../_testing';
+import { payPalRefund, specViolations } from '../../../providers/paypal/_testing';
+import { NOW, capture, paypalOrder, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
@@ -28,6 +28,8 @@ function shop() {
   const rows: Row[] = [];
   for (let index = 0; index < PAID; index++) {
     const createdAt = new Date(NOW.getTime() - (index + 0.5) * SPACING_MS);
+    // Medusa's own capture row, not a PayPal payload
+    const medusaCapture = { id: 'capt_1', created_at: createdAt };
     rows.push({
       id: `payses_p${index}`,
       created_at: createdAt,
@@ -39,7 +41,7 @@ function shop() {
         currency_code: 'eur',
         captured_at: createdAt,
         canceled_at: null,
-        captures: [{ id: 'capt_1', created_at: createdAt }],
+        captures: [medusaCapture],
         refunds: none,
       },
       payment_collection: capturedOrder,
@@ -104,20 +106,15 @@ function transactionsOf(start: Date, end: Date) {
   ];
 }
 
-const money = { currency_code: 'EUR', value: '10.00' };
-
 function paypalOrderOf(id: string) {
   if (id.startsWith('A')) {
-    return { id, status: 'CREATED', purchase_units: [{ payments: {} }] };
+    return { ...paypalOrder({}, 'CREATED'), id };
   }
   const refund = REFUNDED.get(`payses_p${id.slice(1)}`);
-  const status = refund ? 'PARTIALLY_REFUNDED' : 'COMPLETED';
-  const refunds = refund ? [{ id: refund, status: 'COMPLETED', amount: { currency_code: 'EUR', value: '2.00' } }] : [];
-  return {
-    id,
-    status: 'COMPLETED',
-    purchase_units: [{ payments: { captures: [{ id: 'CAP1', status, amount: money }], refunds } }],
-  };
+  const refunds = refund
+    ? [{ ...payPalRefund(), id: refund, status: 'COMPLETED', amount: { currency_code: 'EUR', value: '2.00' } }]
+    : [];
+  return { ...paypalOrder({ captures: [capture(refund ? 'PARTIALLY_REFUNDED' : 'COMPLETED', '10.00')], refunds }), id };
 }
 
 describe('reconciliation of a shop with 50,000 PayPal orders a month', () => {

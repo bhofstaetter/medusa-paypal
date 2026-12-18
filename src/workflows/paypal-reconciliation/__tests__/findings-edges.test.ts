@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { orderOf, refundOf } from '../../../providers/paypal/__tests__/unrecordable';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import {
   ENV,
@@ -24,8 +25,24 @@ const captured = paymentRow({ captured_at: capturedAt });
 const canceled = paymentRow({ canceled_at: capturedAt });
 const old = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: HOURS_AGO(60).toISOString(), ...overrides });
-const undated = (status: string) => ({ id: 'AUTH1', status });
-const order = (payments: object, status = 'COMPLETED') => ({ id: 'ORDER1', status, purchase_units: [payments] });
+// Deliberately partial: an authorization PayPal sent without its times
+const undated = (status: string) => {
+  const { create_time: _created, ...rest } = authorization(status);
+  return { ...rest, expiration_time: undefined };
+};
+// Deliberately partial: a purchase unit holding only these keys
+const order = (unit: object, status = 'COMPLETED') => ({ ...orderOf(status), id: 'ORDER1', purchase_units: [unit] });
+const refundWith = (status: string, value: string) => ({
+  ...refundOf(status),
+  id: 'REF1',
+  amount: { currency_code: 'EUR', value },
+});
+
+// Deliberately partial: a refund PayPal sent without an amount
+const withoutAmount = ({ amount: _amount, ...rest }: ReturnType<typeof refund>) => rest;
+
+// Deliberately malformed: an order without purchase units
+const { purchase_units: _units, ...withoutPurchaseUnits } = orderOf('COMPLETED');
 
 const CASES: [name: string, row: Record<string, unknown>, order: object, outcomes: string[]][] = [
   ['a: waits exactly one hour', sessionRow(), paypalOrder({ authorizations: [authorization('CREATED', 1)] }), []],
@@ -68,7 +85,7 @@ const CASES: [name: string, row: Record<string, unknown>, order: object, outcome
   [
     'e: counts a refund without amount as zero',
     sessionRow({ payment: captured, ...withOrder }),
-    paypalOrder({ captures: [capture('COMPLETED')], refunds: [{ id: 'REF1' }] }),
+    paypalOrder({ captures: [capture('COMPLETED')], refunds: [withoutAmount(refund('1.00'))] }),
     [],
   ],
   [
@@ -76,29 +93,26 @@ const CASES: [name: string, row: Record<string, unknown>, order: object, outcome
     sessionRow({ payment: captured, ...withOrder }),
     paypalOrder({
       captures: [capture('COMPLETED')],
-      refunds: [
-        { ...refund('5.00'), status: 'FAILED' },
-        { ...refund('5.00'), status: 'CANCELLED' },
-      ],
+      refunds: [refundWith('FAILED', '5.00'), refundWith('CANCELLED', '5.00')],
     }),
     [],
   ],
   [
     'counts completed and pending PayPal refunds',
     sessionRow({ payment: captured, ...withOrder }),
-    paypalOrder({ captures: [capture('COMPLETED')], refunds: [{ ...refund('5.00'), status: 'PENDING' }] }),
+    paypalOrder({ captures: [capture('COMPLETED')], refunds: [refundWith('PENDING', '5.00')] }),
     ['refund-not-recorded'],
   ],
   [
     'copes with an order without purchase units',
     sessionRow({ payment: captured, ...withOrder }),
-    { id: 'ORDER1', status: 'COMPLETED' },
+    withoutPurchaseUnits,
     ['capture-missing-at-paypal'],
   ],
   [
     'copes with an order with an empty purchase unit list',
     sessionRow({ payment: captured, ...withOrder }),
-    { id: 'ORDER1', status: 'COMPLETED', purchase_units: [] },
+    { ...orderOf('COMPLETED'), purchase_units: [] },
     ['capture-missing-at-paypal'],
   ],
   [
@@ -272,8 +286,8 @@ describe('reconcilePayPalPayments finding edges', () => {
     const { container, logs, fetchStub } = setup([sessionRow()], {
       ORDER1: paypalOrder({
         captures: [
-          { id: 'CAPP', status: 'PENDING' },
-          { id: 'CAPC', status: 'COMPLETED' },
+          { ...capture('PENDING'), id: 'CAPP' },
+          { ...capture('COMPLETED'), id: 'CAPC' },
         ],
       }),
     });

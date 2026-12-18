@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordedBody, recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
-import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
-import { mockPayPal } from '../../../providers/paypal/_testing';
+import { refundOf, transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
+import { mockPayPal, payPalRefund } from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,
+  authorization,
+  capture,
+  paypalOrder as paypalOrderOf,
   emptyHistory,
   historyRoute,
   NOW,
@@ -26,7 +29,8 @@ vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
 
 const SESSION = 'payses_1';
 // Outside every window that reads sessions without Transaction Search: older than 30 days, not in this hour of the week
-const OLD = HOURS_AGO(100 * 24 + 5).toISOString();
+const OLD_HOURS = 100 * 24 + 5;
+const OLD = HOURS_AGO(OLD_HOURS).toISOString();
 const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
 
 const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown> = {}) => ({
@@ -40,18 +44,13 @@ const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown>
     ...info,
   },
 });
-const paypalOrder = (payments: object) => ({
-  body: { id: 'ORDER1', status: 'COMPLETED', purchase_units: [{ custom_id: SESSION, payments }] },
-});
+const paypalOrder = (payments: Parameters<typeof paypalOrderOf>[0]) => ({ body: paypalOrderOf(payments) });
 const money = (value: string) => ({ currency_code: 'EUR', value });
-const captureOf = (status: string) => ({
-  id: 'CAP1',
-  status,
-  amount: money('10.00'),
-  create_time: HOURS_AGO(3).toISOString(),
-});
+const captureOf = (status: string) => capture(status, undefined, 3);
 const capturedPayment = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: OLD, captured_at: OLD, ...overrides });
+// A capture row of Medusa's own payment table, not a PayPal payload
+const medusaCaptureRow = { id: 'capt_1', created_at: HOURS_AGO(3).toISOString() };
 const authorizedPayment = paymentRow({ created_at: OLD });
 
 async function reconcile(
@@ -110,7 +109,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       'a void at PayPal of a payment Medusa shows authorized: authorization-lost-at-paypal',
       { payment: authorizedPayment, ...withOrder },
       ['T1302', 'V'],
-      { authorizations: [{ id: 'AUTH1', status: 'VOIDED', create_time: OLD }] },
+      { authorizations: [authorization('VOIDED', OLD_HOURS)] },
       ['authorization-lost-at-paypal'],
     ],
     [
@@ -137,7 +136,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     [
       'a capture whose Medusa capture is not on the order: capture-without-order-transaction',
       {
-        payment: capturedPayment({ captures: [{ id: 'capt_1', created_at: HOURS_AGO(3).toISOString() }] }),
+        payment: capturedPayment({ captures: [medusaCaptureRow] }),
         ...withOrder,
       },
       [],
@@ -150,7 +149,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       ['T1107', 'S', { transaction_id: 'REF1' }],
       {
         captures: [captureOf('PARTIALLY_REFUNDED')],
-        refunds: [{ id: 'REF1', status: 'COMPLETED', amount: money('2.00') }],
+        refunds: [payPalRefund({ amount: money('2.00') })],
       },
       ['info'],
     ],
@@ -162,7 +161,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
 
   it('voids an authorization of a session without order: authorization-without-order', async () => {
     const result = await reconcile({ payment: null }, [transaction('T1300', 'P')], {
-      [ORDER_PATH]: paypalOrder({ authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: OLD }] }),
+      [ORDER_PATH]: paypalOrder({ authorizations: [authorization('CREATED', OLD_HOURS)] }),
       'POST /v2/payments/authorizations/AUTH1/void': { status: 204 },
     });
 
@@ -186,7 +185,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       {
         [ORDER_PATH]: paypalOrder({
           captures: [captureOf('COMPLETED')],
-          refunds: [{ id: 'REF1', status: 'FAILED', amount: money('5.00') }],
+          refunds: [{ ...refundOf('FAILED'), id: 'REF1', amount: money('5.00') }],
         }),
       },
     );
@@ -257,7 +256,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       [transaction(), transaction('T1302', 'V', { transaction_id: 'TX2' })],
       {
         [ORDER_PATH]: paypalOrder({
-          authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: HOURS_AGO(3).toISOString() }],
+          authorizations: [authorization('CREATED', 3)],
         }),
       },
     );

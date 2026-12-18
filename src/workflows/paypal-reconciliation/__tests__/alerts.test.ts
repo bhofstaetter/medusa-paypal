@@ -10,6 +10,7 @@ import {
   capture,
   paymentRow,
   paypalOrder,
+  refund,
   sessionRow,
   setup,
   withCanceledOrder,
@@ -215,7 +216,7 @@ describe('paypal.alert events of the reconciliation', () => {
     const { container, events, fetchStub } = setup([sessionRow({ payment, ...withOrder })], {
       ORDER1: paypalOrder({
         captures: [capture('PARTIALLY_REFUNDED', '1000.00')],
-        refunds: [{ id: 'REF1', status: 'COMPLETED', amount: { currency_code: 'EUR', value: '300.00' } }],
+        refunds: [refund('300.00')],
       }),
     });
     vi.stubGlobal('fetch', fetchStub);

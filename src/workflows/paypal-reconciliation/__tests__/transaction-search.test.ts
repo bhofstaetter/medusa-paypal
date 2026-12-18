@@ -5,12 +5,21 @@ import { describe, expect, it } from 'vitest';
 import { recordedReply, recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
 import {
   TRANSACTION_SEARCH_NOT_PERMITTED,
-  errorBody,
+  authorizationOf,
   transactionOf,
 } from '../../../providers/paypal/__tests__/unrecordable';
 import { mockPayPal as mockRoutes } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
-import { EMPTY_SEARCH, emptyHistory, graphOf, historyRoute, lockingOf, searchRoute } from '../_testing';
+import {
+  EMPTY_SEARCH,
+  capture,
+  emptyHistory,
+  graphOf,
+  historyRoute,
+  lockingOf,
+  paypalOrder,
+  searchRoute,
+} from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 const NOW = new Date('2026-01-10T12:00:00Z');
@@ -35,13 +44,16 @@ const transaction = (code = 'T1300', status = 'S', info: Record<string, unknown>
 const page = (transactions: { transaction_info: object }[], number = 1, totalPages = 1) => ({
   body: recordedSearchPage(transactions, number, totalPages),
 });
-const paypalOrderRoute = (payments: object) => ({
-  'GET /v2/checkout/orders/ORDER1': {
-    body: { id: 'ORDER1', status: 'COMPLETED', purchase_units: [{ custom_id: SESSION, payments }] },
-  },
-});
+const paypalOrderRoute = (payments: Parameters<typeof paypalOrder>[0]) => {
+  const order = paypalOrder(payments);
+  return {
+    'GET /v2/checkout/orders/ORDER1': {
+      body: { ...order, purchase_units: [{ ...order.purchase_units[0], custom_id: SESSION }] },
+    },
+  };
+};
 const authorizationStatus = (id: string, status: string) => ({
-  [`GET /v2/payments/authorizations/${id}`]: { body: { id, status } },
+  [`GET /v2/payments/authorizations/${id}`]: { body: { ...authorizationOf(status), id } },
 });
 
 type SessionRow = {
@@ -224,7 +236,7 @@ describe('PayPal Transaction Search reconciliation', () => {
   it('reads the PayPal order of a capture of an existing session without an order and alerts it there', async () => {
     const calls = mockPayPal({
       [searchRoute(1)]: page([transaction('T0006')]),
-      ...paypalOrderRoute({ captures: [{ id: 'CAP1', status: 'COMPLETED', create_time: hoursAgo(3) }] }),
+      ...paypalOrderRoute({ captures: [capture('COMPLETED', undefined, 3)] }),
     });
 
     const logs = await run([sessionRow(SESSION)]);
@@ -303,14 +315,14 @@ describe('PayPal Transaction Search reconciliation', () => {
         transaction(),
         transaction('T1300', 'S', { transaction_id: 'TX2', custom_field: OTHER_SESSION }),
       ]),
-      'GET /v2/payments/authorizations/TX1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') },
+      'GET /v2/payments/authorizations/TX1': recordedReply('order-created', 'get order unknown'),
       ...authorizationStatus('TX2', 'CREATED'),
     });
 
     const logs = await run([]);
 
     expect(logs).toEqual([
-      'error [paypal] transaction-search failed for transaction TX1: PayPal get authorization failed: 404 RESOURCE_NOT_FOUND (debug id debug1)',
+      'error [paypal] transaction-search failed for transaction TX1: PayPal get authorization failed: 404 INVALID_RESOURCE_ID (debug id debug15)',
       expect.stringContaining(
         `authorization-without-session {"custom_field":"${OTHER_SESSION}","transaction_id":"TX2"`,
       ),

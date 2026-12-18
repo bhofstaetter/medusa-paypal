@@ -20,6 +20,8 @@ import { reconcilePayPalPayments } from '../index';
 
 const databaseDown = () => new MedusaError(MedusaError.Types.DB_ERROR, 'database down');
 const openAuthorization = paypalOrder({ authorizations: [authorization('CREATED', 5)] });
+// A capture row of Medusa's own payment table, not a PayPal payload
+const medusaCaptureRow = { id: 'capt_1', created_at: HOURS_AGO(0.1).toISOString() };
 const canceledRow = (hours = 2, overrides: Record<string, unknown> = {}) =>
   sessionRow({ payment: paymentRow(), ...canceledOrderSince(hours), ...overrides });
 
@@ -168,7 +170,7 @@ describe('voiding the authorization of a canceled order', () => {
       'a capture row appears',
       (row: Record<string, unknown>) =>
         Object.assign(row, {
-          payment: { ...paymentRow(), captures: [{ id: 'capt_1', created_at: HOURS_AGO(0.1).toISOString() }] },
+          payment: { ...paymentRow(), captures: [medusaCaptureRow] },
         }),
     ],
   ])('neither voids nor alerts when %s between the first read and the void', async (_name, change) => {

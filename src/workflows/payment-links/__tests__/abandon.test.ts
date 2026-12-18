@@ -2,6 +2,7 @@ import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { describe, expect, it } from 'vitest';
 
 import type { PayPalOrder } from '../../../providers/paypal/client';
+import { authorization as recordedAuthorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from '../lib/abandon';
 import type { AbandonableCollection } from '../lib/abandon';
 import { abandonTargetOf, pendingAmountOf } from '../lib/abandon-target';
@@ -12,12 +13,11 @@ const FUTURE = '2027-01-01T00:00:00Z';
 
 type Payments = NonNullable<NonNullable<PayPalOrder['purchase_units']>[number]['payments']>;
 
-const orderWith = (payments: Payments): PayPalOrder => ({
-  id: 'ORDER1',
-  status: 'COMPLETED',
-  purchase_units: [{ payments }],
+const orderWith = (payments: Payments): PayPalOrder => paypalOrder(payments);
+const authorization = (status: string, expiration_time = FUTURE) => ({
+  ...recordedAuthorization(status),
+  expiration_time,
 });
-const authorization = (status: string, expiration_time = FUTURE) => ({ id: 'AUTH1', status, expiration_time });
 
 describe('lostAuthorizationRefusalOf', () => {
   it.each([
@@ -42,17 +42,17 @@ describe('lostAuthorizationRefusalOf', () => {
     ],
     [
       'a pending capture',
-      { authorizations: [authorization('VOIDED')], captures: [{ id: 'CAP1', status: 'PENDING' }] },
+      { authorizations: [authorization('VOIDED')], captures: [capture('PENDING')] },
       'has captured money',
     ],
     [
       'a completed capture',
-      { authorizations: [authorization('VOIDED')], captures: [{ id: 'CAP1', status: 'COMPLETED' }] },
+      { authorizations: [authorization('VOIDED')], captures: [capture('COMPLETED')] },
       'has captured money',
     ],
     [
       'a declined capture',
-      { authorizations: [authorization('VOIDED')], captures: [{ id: 'CAP1', status: 'DECLINED' }] },
+      { authorizations: [authorization('VOIDED')], captures: [capture('DECLINED')] },
       'has captured money',
     ],
   ])('refuses %s with an English reason', (_name, payments, reason) => {
@@ -82,7 +82,7 @@ describe('lostAuthorizationRefusalOf', () => {
   });
 
   it('refuses an order without purchase units', () => {
-    expect(lostAuthorizationRefusalOf({ id: 'ORDER1', status: 'CREATED' }, NOW)).toContain('lists no authorization');
+    expect(lostAuthorizationRefusalOf(paypalOrder({}, 'CREATED'), NOW)).toContain('lists no authorization');
   });
 });
 

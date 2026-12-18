@@ -1,6 +1,7 @@
 import { MedusaError, Modules } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { recordedReply } from '../../../providers/paypal/__tests__/recorded';
 import { mockPayPal } from '../../../providers/paypal/_testing';
 import paypalReconcileSession, { config } from '../../../subscribers/paypal-reconcile-session';
 import {
@@ -8,10 +9,12 @@ import {
   HOURS_AGO,
   NOW,
   EMPTY_SEARCH,
+  authorization,
   emptyHistory,
   lockingOf,
   outcomesOf,
   paymentRow,
+  paypalOrder,
   searchRoute,
   sessionRow,
   setup,
@@ -19,15 +22,10 @@ import {
 } from '../_testing';
 import { reconcilePayPalPayments, reconcilePayPalSessionsOf } from '../index';
 
-const OLD = HOURS_AGO(100 * 24 + 5).toISOString();
+const OLD_HOURS = 100 * 24 + 5;
+const OLD = HOURS_AGO(OLD_HOURS).toISOString();
 const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
-const voidedAtPayPal = {
-  body: {
-    id: 'ORDER1',
-    status: 'COMPLETED',
-    purchase_units: [{ payments: { authorizations: [{ id: 'AUTH1', status: 'VOIDED', create_time: OLD }] } }],
-  },
-};
+const voidedAtPayPal = { body: paypalOrder({ authorizations: [authorization('VOIDED', OLD_HOURS)] }) };
 // An old session no hourly window reads: only the webhook or Transaction Search names it
 const oldAuthorized = (overrides: Record<string, unknown> = {}) =>
   sessionRow({
@@ -178,14 +176,16 @@ describe('check of the webhook subscription', () => {
     const world = setup([], {});
     const calls = mockPayPal({
       ...searches,
-      [WEBHOOK]: { status: 404, body: { name: 'INVALID_RESOURCE_ID', message: 'x', debug_id: 'd' } },
+      [WEBHOOK]: recordedReply('order-created', 'get order unknown'),
     });
 
     await reconcilePayPalPayments(world.container, ENV, MIDNIGHT);
 
     expect({ logs: world.logs, searched: calls.filter(({ path }) => path.startsWith('/v1/reporting')).length }).toEqual(
       {
-        logs: ['error [paypal] webhook check failed: PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debug id d)'],
+        logs: [
+          'error [paypal] webhook check failed: PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debug id debug15)',
+        ],
         searched: 2,
       },
     );

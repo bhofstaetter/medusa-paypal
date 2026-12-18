@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+  authorizationOf,
+  captureOf,
+  orderOf as recordedOrderOf,
+  refundOf,
+} from '../../../providers/paypal/__tests__/unrecordable';
 import { NOW, paymentStateOf, sessionStateOf } from '../_testing';
 import { HEAL_AFTER_MS, classify, refundsToRecordOf } from '../lib/classify';
 import type { PayPalOrderState } from '../lib/types';
@@ -9,17 +15,30 @@ const HOUR = 60 * 60 * 1000;
 
 const money = (value: string) => ({ currency_code: 'EUR', value });
 const orderOf = (payments?: object, purchaseUnits?: PayPalOrderState['purchase_units']): PayPalOrderState => ({
-  id: 'ORDER1',
-  status: 'COMPLETED',
+  ...recordedOrderOf('COMPLETED'),
   purchase_units: purchaseUnits ?? [{ payments }],
 });
-const refunded = (value: string) => ({ id: 'REF1', status: 'COMPLETED', amount: money(value) });
+// A refund made in PayPal's dashboard: the recorded refund without the custom_id the plugin sets
+const dashboardRefund = (status = 'COMPLETED', value = '1.00') => {
+  const { custom_id: _medusaMarker, ...refund } = refundOf(status);
+  return { ...refund, amount: money(value) };
+};
+const refunded = (value: string) => dashboardRefund('COMPLETED', value);
 const paypalCaptureOf = (status: string, value: string, extra: object = {}) => ({
-  id: 'CAP1',
-  status,
+  ...captureOf(status),
   amount: money(value),
   ...extra,
 });
+// An authorization created ageMs ago, expiring 29 days after as PayPal sets it
+const authorizationAt = (ageMs: number, status = 'CREATED', extra: object = {}) => ({
+  ...authorizationOf(status),
+  create_time: agoMs(ageMs).toISOString(),
+  expiration_time: agoMs(ageMs - 29 * 24 * HOUR).toISOString(),
+  ...extra,
+});
+
+// Deliberately malformed: an order without purchase units
+const { purchase_units: _units, ...withoutPurchaseUnits } = recordedOrderOf('COMPLETED');
 
 describe('classify tolerance boundaries', () => {
   it('does not report a refund PayPal booked exactly the tolerance above Medusa', () => {
@@ -95,7 +114,7 @@ describe('classify canceled orders', () => {
 });
 
 const authorizedFor = (ageMs: number, status = 'CREATED') =>
-  orderOf({ authorizations: [{ id: 'AUTH1', status, create_time: agoMs(ageMs).toISOString() }] });
+  orderOf({ authorizations: [authorizationAt(ageMs, status)] });
 
 describe('classify a canceled order whose authorization PayPal did not void', () => {
   const notCanceled = { order_canceled: true, payment: paymentStateOf({ captured_at: null }) };
@@ -168,7 +187,7 @@ describe('refundsToRecordOf', () => {
   });
 
   it('picks nothing for an order without purchase units', () => {
-    expect(refundsToRecordOf(sessionStateOf(), { id: 'ORDER1', status: 'COMPLETED' })).toEqual([]);
+    expect(refundsToRecordOf(sessionStateOf(), withoutPurchaseUnits)).toEqual([]);
   });
 
   it('picks nothing for an empty list of purchase units', () => {
@@ -180,13 +199,13 @@ describe('refundsToRecordOf', () => {
   });
 
   it('picks a completed refund without amount', () => {
-    const noAmount = { id: 'REF1', status: 'COMPLETED' };
+    const { amount: _amount, ...noAmount } = refunded('1.00');
 
     expect(refundsToRecordOf(sessionStateOf(), paymentsOfOrder(noAmount))).toEqual([noAmount]);
   });
 });
 
-const refundWith = (status: string) => ({ ...refunded('10.00'), status });
+const refundWith = (status: string) => dashboardRefund(status, '10.00');
 
 describe('classify refunds booked in Medusa', () => {
   const booked = sessionStateOf({ payment: paymentStateOf({ refunded_amount: 10 }) });
@@ -214,18 +233,17 @@ describe('classify refunds booked in Medusa', () => {
 const unpaid = (overrides = {}) => sessionStateOf({ payment: paymentStateOf({ captured_at: null }), ...overrides });
 const expiresIn = (ms: number) => ({ expiration_time: new Date(NOW.getTime() + ms).toISOString() });
 
+const authorizedAgo = (ageMs: number, extra: object = {}) =>
+  orderOf({ authorizations: [authorizationAt(ageMs, 'CREATED', extra)] });
+
 describe('classify an authorization shortly before it expires for good', () => {
   const DAY = 24 * HOUR;
-  const authorizedAgo = (ageMs: number, extra: object = {}) =>
-    orderOf({
-      authorizations: [{ id: 'AUTH1', status: 'CREATED', create_time: agoMs(ageMs).toISOString(), ...extra }],
-    });
 
   it.each([
     [27 * DAY, ['authorization-uncaptured']],
     [28 * DAY + HOUR, ['authorization-uncaptured', 'authorization-expiring']],
   ])('uses 29 days after creation without expiration_time (age %i ms)', (ageMs, expected) => {
-    expect(classify(unpaid(), authorizedAgo(ageMs), NOW)).toEqual(expected);
+    expect(classify(unpaid(), authorizedAgo(ageMs, { expiration_time: undefined }), NOW)).toEqual(expected);
   });
 
   it('prefers the expiration_time of PayPal', () => {

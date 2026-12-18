@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { breakdownOf, recordedBody, recordedCapture, recordedRefund } from '../../providers/paypal/__tests__/recorded';
 import OrderPaypalFees from '../widgets/order-paypal-fees';
 import { adminI18nIn } from './admin-i18n';
 
@@ -30,11 +31,12 @@ const renderWidget = (language = 'de') => {
 
 const money = (value: string, currency_code = 'EUR') => ({ currency_code, value });
 
-const breakdown = {
-  gross_amount: money('100.00'),
-  paypal_fee: money('3.49'),
-  net_amount: money('96.51'),
-};
+// The fees PayPal sent for the recorded capture (10.50 EUR gross, 0.55 fee, 9.95 net) and its two refunds
+const breakdown = breakdownOf(recordedCapture('COMPLETED'));
+const REFUND1 = breakdownOf(recordedRefund());
+const REFUND2 = breakdownOf(recordedBody('authorize-capture-refund', 'refund rest'));
+// Deliberately partial: PayPal lists no fee yet
+const grossOnly = { gross_amount: breakdown['gross_amount'] };
 
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
@@ -50,9 +52,9 @@ describe('OrderPaypalFees', () => {
     stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: breakdown } }]);
     renderWidget();
 
-    expect((await screen.findByText('Brutto')).parentElement?.textContent).toContain('100,00\u00a0€');
-    expect(screen.getByText('PayPal-Gebühr').parentElement?.textContent).toContain('3,49\u00a0€');
-    expect(screen.getByText('Netto').parentElement?.textContent).toContain('96,51\u00a0€');
+    expect((await screen.findByText('Brutto')).parentElement?.textContent).toContain('10,50\u00a0€');
+    expect(screen.getByText('PayPal-Gebühr').parentElement?.textContent).toContain('0,55\u00a0€');
+    expect(screen.getByText('Netto').parentElement?.textContent).toContain('9,95\u00a0€');
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/admin/orders/order_1?fields=*payment_collections.payments');
   });
 
@@ -62,7 +64,7 @@ describe('OrderPaypalFees', () => {
         id: 'pay_1',
         data: {
           seller_receivable_breakdown: breakdown,
-          seller_payable_breakdowns: { R1: { paypal_fee: money('0.30') } },
+          seller_payable_breakdowns: { R1: REFUND2 },
         },
       },
     ]);
@@ -84,7 +86,8 @@ describe('OrderPaypalFees', () => {
     ['de', '100', 'JPY', '100 ¥'],
     ['en', '59.90', 'EURO', '59.90 EURO'],
   ])('zeigt in %s den PayPal-Wert %s %s als %s', async (language, value, currency, shown) => {
-    stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: { gross_amount: money(value, currency) } } }]);
+    const shownGross = { gross_amount: money(value, currency) };
+    stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: shownGross } }]);
     renderWidget(language);
 
     expect(await screen.findByText(shown)).toBeTruthy();
@@ -97,37 +100,38 @@ describe('OrderPaypalFees', () => {
         data: {
           seller_receivable_breakdown: breakdown,
           seller_payable_breakdowns: {
-            REFUND1: { paypal_fee: money('1.20') },
-            REFUND2: { paypal_fee: money('0.30') },
-            REFUND3: { gross_amount: money('5.00') },
+            REFUND1,
+            REFUND2,
+            // Deliberately partial: a refund without a fee
+            REFUND3: { gross_amount: REFUND1['gross_amount'] },
           },
         },
       },
     ]);
     renderWidget();
 
-    expect(await screen.findByText('1,20 €')).toBeTruthy();
+    expect(await screen.findByText('0,06 €')).toBeTruthy();
     expect(screen.getByText('Erstattete Gebühr (REFUND1)')).toBeTruthy();
-    expect(screen.getByText('0,30 €')).toBeTruthy();
+    expect(screen.getByText('0,14 €')).toBeTruthy();
     expect(screen.getByText('Erstattete Gebühr (REFUND2)')).toBeTruthy();
     expect(screen.queryByText('Erstattete Gebühr (REFUND3)')).toBeNull();
   });
 
   it('zeigt Brutto auch, wenn der Breakdown nur gross_amount enthält', async () => {
-    stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: { gross_amount: money('100.00') } } }]);
+    stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: grossOnly } }]);
     renderWidget();
 
-    expect((await screen.findByText('Brutto')).parentElement?.textContent).toContain('100,00\u00a0€');
+    expect((await screen.findByText('Brutto')).parentElement?.textContent).toContain('10,50\u00a0€');
     expect(screen.queryByText('PayPal-Gebühr')).toBeNull();
     expect(screen.queryByText('Netto')).toBeNull();
   });
 
   it('zeigt die erstattete Gebühr auch ohne Breakdown der Zahlung', async () => {
-    stubPayments([{ id: 'pay_1', data: { seller_payable_breakdowns: { REFUND1: { paypal_fee: money('1.20') } } } }]);
+    stubPayments([{ id: 'pay_1', data: { seller_payable_breakdowns: { REFUND1 } } }]);
     renderWidget();
 
     expect((await screen.findByText('Erstattete Gebühr (REFUND1)')).parentElement?.textContent).toContain(
-      '1,20\u00a0€',
+      '0,06\u00a0€',
     );
     expect(screen.queryByText('Brutto')).toBeNull();
   });
