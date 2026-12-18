@@ -180,7 +180,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function isRetryable(error: PayPalApiError): boolean {
+export function isRetryable(error: PayPalApiError): boolean {
   const inProgress = error.httpStatus === 409 && error.hasIssue('PREVIOUS_REQUEST_IN_PROGRESS');
   return error.httpStatus === 0 || error.httpStatus === 429 || error.httpStatus >= 500 || inProgress;
 }

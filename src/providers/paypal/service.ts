@@ -27,7 +27,7 @@ import { AbstractPaymentProvider, MedusaError, Modules, PaymentActions } from '@
 import { PAYPAL_ALERT_EVENT } from './lib/alerts';
 import type { PayPalAlert } from './lib/alerts';
 import { formatAmount } from './lib/amount';
-import { CALL_LIMITS, MONEY_POST_LIMITS } from './lib/call-budgets';
+import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from './lib/call-budgets';
 import { checkoutDetailsOf, orderLinesOf, shippingOf } from './lib/checkout-details';
 import { DeletedSessions } from './lib/deleted-sessions';
 import { errorMessageOf } from './lib/error-message';
@@ -50,7 +50,7 @@ import {
   paymentDataOf,
   paymentStatusOf,
 } from './lib/orders';
-import { PayPalApiError, PayPalClient, pathId } from './lib/paypal-client';
+import { PayPalApiError, PayPalClient, isRetryable, pathId } from './lib/paypal-client';
 import { reauthorize } from './lib/reauthorize';
 import { confirmExternalRefund, createRefund } from './lib/refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './lib/refunds';
@@ -61,6 +61,7 @@ import { voidAuthorization } from './lib/void-authorization';
 import {
   deletedSessionAlertOf,
   failedWebhookLogOf,
+  retriedWebhookLogOf,
   orderIdOf,
   PAYPAL_RECONCILE_EVENT,
   reconcileRequestOf,
@@ -129,7 +130,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const { client_id, client_secret } = options;
     this.client = new PayPalClient(client_id, client_secret, this.settings.environment, CALL_LIMITS);
     this.moneyClient = new PayPalClient(client_id, client_secret, this.settings.environment, MONEY_POST_LIMITS);
-    this.webhookClient = new PayPalClient(client_id, client_secret, this.settings.environment);
+    this.webhookClient = new PayPalClient(client_id, client_secret, this.settings.environment, WEBHOOK_LIMITS);
   }
 
   async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
@@ -502,6 +503,11 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       }
       return result;
     } catch (error) {
+      // Medusa's Redis event bus runs a thrown event again; only the signature check gets here, nothing ran before it
+      if (error instanceof PayPalApiError && isRetryable(error)) {
+        this.logger.warn(retriedWebhookLogOf(payload.data, errorMessageOf(error)));
+        throw error;
+      }
       this.logger.warn(failedWebhookLogOf(payload.data, errorMessageOf(error)));
       return { action: PaymentActions.FAILED };
     }

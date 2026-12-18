@@ -78,8 +78,8 @@ describe('getWebhookActionAndData', () => {
     });
   });
 
-  it('fails without throwing when verification errors', async () => {
-    mockPayPal({ [VERIFY]: { status: 500 } });
+  it('fails without throwing when PayPal refuses the verification request', async () => {
+    mockPayPal({ [VERIFY]: { status: 400 } });
     const { service } = createService();
 
     expect(await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.CAPTURE.COMPLETED')))).toEqual({

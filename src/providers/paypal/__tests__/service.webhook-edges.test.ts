@@ -1,5 +1,5 @@
-import { PaymentActions } from '@medusajs/framework/utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createService, mockPayPal } from '../_testing';
 import { recordedEvent, recordedReply } from './recorded';
@@ -60,8 +60,8 @@ describe('failure reporting', () => {
     expect(logged).toEqual([]);
   });
 
-  it('logs why the verification request failed', async () => {
-    mockPayPal({ [VERIFY]: { status: 500, body: errorBody('INTERNAL_SERVER_ERROR') } });
+  it('logs why the verification request failed when PayPal refuses it', async () => {
+    mockPayPal({ [VERIFY]: { status: 400, body: errorBody('VALIDATION_ERROR', 'INVALID_PARAMETER_SYNTAX') } });
     const { service, logged } = createService();
 
     const result = await service.getWebhookActionAndData({
@@ -72,8 +72,58 @@ describe('failure reporting', () => {
 
     expect(result).toEqual({ action: PaymentActions.FAILED });
     expect(logged).toEqual([
-      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 500 INTERNAL_SERVER_ERROR (debug id debug1); resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-4")',
+      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 400 INVALID_PARAMETER_SYNTAX (debug id debug1); resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-4")',
     ]);
+  });
+
+  it('fails without retry when the credentials are refused', async () => {
+    mockPayPal({ [VERIFY]: { status: 401, body: errorBody('AUTHENTICATION_FAILURE') } });
+
+    expect(await deliver(completed())).toEqual({ action: PaymentActions.FAILED });
+  });
+
+  it.each([
+    [
+      'a 500',
+      () => ({ status: 500, body: errorBody('INTERNAL_SERVER_ERROR') }),
+      '500 INTERNAL_SERVER_ERROR (debug id debug1)',
+    ],
+    [
+      'a 503',
+      () => ({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }),
+      '503 SERVICE_UNAVAILABLE (debug id debug1)',
+    ],
+    [
+      'a 429',
+      () => ({ status: 429, body: errorBody('RATE_LIMIT_REACHED') }),
+      '429 RATE_LIMIT_REACHED (debug id debug1)',
+    ],
+    [
+      'a lost connection',
+      () => {
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'fetch failed');
+      },
+      '0 NETWORK_ERROR',
+    ],
+  ])('throws on %s of the verification so that Medusa retries the event', async (_name, reply, reason) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const calls = mockPayPal({ [VERIFY]: reply });
+    const { service, logged, emitted } = createService();
+
+    const result = service
+      .getWebhookActionAndData({ data: completed(), rawData: JSON.stringify(completed()), headers })
+      .catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+
+    expect({ result: await result, verifications: calls.length, logged, emitted }).toEqual({
+      result: expect.objectContaining({ message: `PayPal verify webhook signature failed: ${reason}` }),
+      verifications: 3,
+      logged: [
+        `[paypal] Webhook processing failed: PayPal verify webhook signature failed: ${reason}; Medusa retries the event on its Redis event bus, without Redis or after the last attempt resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-4")`,
+      ],
+      emitted: [],
+    });
   });
 });
 

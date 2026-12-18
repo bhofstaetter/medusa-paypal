@@ -140,6 +140,10 @@ export function failedWebhookLogOf(event: WebhookEvent, reason: string): string 
   return `[paypal] Webhook processing failed: ${reason}; resend the event in PayPal ${loggedEventOf(event)}`;
 }
 
+export function retriedWebhookLogOf(event: WebhookEvent, reason: string): string {
+  return `[paypal] Webhook processing failed: ${reason}; Medusa retries the event on its Redis event bus, without Redis or after the last attempt resend the event in PayPal ${loggedEventOf(event)}`;
+}
+
 export function unsignedWebhookLogOf(event: WebhookEvent): string {
   return `[paypal] Webhook dropped: no PayPal signature headers; if PayPal sent it, check that the reverse proxy forwards the paypal-* headers ${loggedEventOf(event)}`;
 }

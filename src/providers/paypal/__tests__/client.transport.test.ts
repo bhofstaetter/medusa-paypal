@@ -519,4 +519,22 @@ describe('call limits of the provider clients', () => {
       timeouts: [30_000, 30_000, 30_000],
     });
   });
+
+  // Medusa retries a failed webhook three times; one attempt must not hold its event worker for minutes
+  it.each([
+    ['retries', 49_000, 2],
+    ['does not retry', 49_001, 1],
+  ])('the webhook client %s when 1 s of its 60 s budget is left after the wait', async (_name, latencyMs, requests) => {
+    const slowRefusal = async () => {
+      await new Promise((resolve) => setTimeout(resolve, latencyMs));
+      return unavailable('10')();
+    };
+    const { apiRequests } = stubPayPal({ api: [slowRefusal, json(VERIFIED)] });
+
+    const result = signedWebhook().catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+    await result;
+
+    expect(apiRequests()).toHaveLength(requests);
+  });
 });
