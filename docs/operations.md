@@ -98,9 +98,10 @@ Medusa answers every webhook with 200 and processes it about 5 s later, so PayPa
 - **PayPal's signature check unreachable** (network error, timeout, `5xx`, `429`): the plugin logs
   `[paypal] Webhook processing failed: …; Medusa retries the event on its Redis event bus, …` (warn) and hands the error
   to Medusa. With the [Redis](setup.md#redis) event bus, Medusa runs the event up to 3 times, with the wait of
-  `jobOptions.backoff` in between (60 s in the example; without a backoff at once). One run spends at most 60 s on
-  PayPal calls. Nothing is recorded or alerted before the check, so a retry records nothing twice. Without Redis there
-  is no retry; Medusa logs `An error occurred while processing payment.webhook_received` (error).
+  `jobOptions.backoff` in between (60 s in the example; without a backoff at once). One run spends at most 60 s on the
+  signature check (another 60 s reading the PayPal order of a deleted payment session). Nothing is recorded or alerted
+  before the check, so a retry records nothing twice. Without Redis there is no retry; Medusa logs
+  `An error occurred while processing payment.webhook_received` (error).
 - **Not retried:** a signature PayPal does not confirm (`[paypal] Webhook rejected`), missing signature headers
   (`[paypal] Webhook dropped`), a body that is not JSON, and a check PayPal refuses, for example for wrong credentials
   (`[paypal] Webhook processing failed: …; resend the event in PayPal`). They would fail again.
