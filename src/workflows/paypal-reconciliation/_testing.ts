@@ -1,7 +1,8 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 
-import { recordedBody } from '../../providers/paypal/__tests__/recorded';
+import { recordedBody, recordedReply } from '../../providers/paypal/__tests__/recorded';
+import { authorizationOf, captureOf, orderOf, refundOf } from '../../providers/paypal/__tests__/unrecordable';
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
@@ -188,23 +189,27 @@ export const withCanceledOrder = canceledOrderSince(2);
 
 type Payments = NonNullable<NonNullable<PayPalOrderState['purchase_units']>[number]['payments']>;
 
-export const paypalOrder = (payments: Payments = {}, status = 'COMPLETED') => ({
-  id: 'ORDER1',
-  status,
-  purchase_units: [{ payments }],
-});
+// A recorded PayPal order of this status (unrecordable.ts for states the sandbox does not reach) with the given payments
+export const paypalOrder = (payments: Payments = {}, status = 'COMPLETED') => {
+  const recorded = orderOf(status);
+  const [unit] = recorded.purchase_units;
+  return { ...recorded, id: 'ORDER1', purchase_units: [{ ...unit, payments }] };
+};
 export const authorization = (status: string, hoursAgo = 5) => ({
+  ...authorizationOf(status),
   id: 'AUTH1',
   status,
   create_time: HOURS_AGO(hoursAgo).toISOString(),
 });
 export const capture = (status: string, value?: string, hoursAgo?: number) => ({
+  ...captureOf(status),
   id: 'CAP1',
   status,
   ...(value === undefined ? {} : { amount: { currency_code: 'EUR', value } }),
   ...(hoursAgo === undefined ? {} : { create_time: HOURS_AGO(hoursAgo).toISOString() }),
 });
-export const refund = (value: string) => ({ id: 'REF1', amount: { currency_code: 'EUR', value } });
+// A refund Medusa sent (custom_id medusa-refund.<key>), as recorded; reconciliation alerts it but never books it itself
+export const refund = (value: string) => ({ ...refundOf(), id: 'REF1', amount: { currency_code: 'EUR', value } });
 
 export function setup(
   rows: Row[],
@@ -244,11 +249,12 @@ export function setup(
     const headers = new Headers(init.headers);
     requests.push({ method: init.method ?? 'GET', url, requestId: headers.get('PayPal-Request-Id') });
     if (url.endsWith('/v1/oauth2/token')) {
-      return new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }));
+      return new Response(JSON.stringify(recordedBody('order-created', 'token')));
     }
     const order = Object.entries(orders).find(([id]) => url.endsWith(`/v2/checkout/orders/${id}`))?.[1];
+    // The only POST is the void of an authorization, answered as recorded in void-authorization
     if (init.method === 'POST') {
-      return new Response('{}');
+      return new Response(null, { status: recordedReply('void-authorization', 'void').status });
     }
     return typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order));
   };
