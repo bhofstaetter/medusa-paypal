@@ -1,5 +1,18 @@
 export type PayPalEnvironment = 'sandbox' | 'production';
 
+// The provider options in medusa-config.ts, as validatePayPalOptions accepts them
+export type PayPalOptions = {
+  client_id: string;
+  client_secret: string;
+  webhook_id: string;
+  environment?: PayPalEnvironment;
+  auto_capture?: boolean;
+  retrieve_fields?: string[];
+  brand_name?: string;
+  soft_descriptor?: string;
+  disable_funding?: string[];
+};
+
 export type PayPalAmount = { currency_code: string; value: string };
 
 export type PayPalOrderPayment = {

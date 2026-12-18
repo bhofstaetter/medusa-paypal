@@ -1,8 +1,19 @@
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 /* oxlint-disable @medusajs/scheduled-job-default-export-required, @medusajs/scheduled-job-config-required -- test file, not a job; Medusa skips __tests__ */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mockPayPal } from '../../providers/paypal/_testing';
 import { configRegistrationOf } from '../../workflows/paypal-checkout/_testing';
-import { NOW, sessionRow, setup } from '../../workflows/paypal-reconciliation/_testing';
+import {
+  EMPTY_SEARCH,
+  NOW,
+  cacheOf,
+  emptyHistory,
+  lockingOf,
+  searchRoute,
+  sessionRow,
+  setup,
+} from '../../workflows/paypal-reconciliation/_testing';
 import reconcilePayPalPaymentsJob, { config } from '../reconcile-paypal-payments';
 
 afterEach(() => {
@@ -10,6 +21,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
+
+function withCache() {
+  const world = setup([], {});
+  const cache = cacheOf();
+  world.registrations[Modules.CACHE] = cache;
+  return { ...world, marked: () => cache.entries.get('paypal:reconciliation:last-run') };
+}
 
 describe('reconcilePayPalPaymentsJob', () => {
   it('is named and runs hourly', () => {
@@ -47,5 +65,49 @@ describe('reconcilePayPalPaymentsJob', () => {
     await reconcilePayPalPaymentsJob(container);
 
     expect([queries, requests]).toEqual([[], []]);
+  });
+
+  describe('marks its last run for the admin status page', () => {
+    it('as succeeded, for 7 days', async () => {
+      vi.useFakeTimers({ now: NOW });
+      const { container, marked } = withCache();
+      mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
+
+      await reconcilePayPalPaymentsJob(container);
+
+      expect(marked()).toStrictEqual({ data: { at: '2026-01-10T12:00:00.000Z', succeeded: true }, ttl: 604_800 });
+    });
+
+    it('as failed when the run fails, and still fails the job', async () => {
+      vi.useFakeTimers({ now: NOW });
+      const { container, registrations, marked } = withCache();
+      registrations[ContainerRegistrationKeys.QUERY] = { graph: async () => Promise.reject(new Error('db down')) };
+      mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
+
+      await expect(reconcilePayPalPaymentsJob(container)).rejects.toThrow('db down');
+      expect(marked()).toStrictEqual({ data: { at: '2026-01-10T12:00:00.000Z', succeeded: false }, ttl: 604_800 });
+    });
+
+    it('not when the previous run is still going', async () => {
+      const { container, registrations, marked } = withCache();
+      const locking = lockingOf();
+      locking.held.add('paypal-reconciliation');
+      registrations[Modules.LOCKING] = locking;
+
+      await reconcilePayPalPaymentsJob(container);
+
+      expect(marked()).toBeUndefined();
+    });
+
+    it('and logs when the cache cannot store it, without failing the run', async () => {
+      vi.useFakeTimers({ now: NOW });
+      const { container, registrations, logs } = setup([], {});
+      registrations[Modules.CACHE] = { ...cacheOf(), set: async () => Promise.reject(new Error('redis down')) };
+      mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
+
+      await reconcilePayPalPaymentsJob(container);
+
+      expect(logs).toStrictEqual(['warn [paypal] could not store the last reconciliation run: redis down']);
+    });
   });
 });

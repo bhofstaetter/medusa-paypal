@@ -71,6 +71,30 @@ describe('token refresh', () => {
   });
 });
 
+const client = () => new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 8000, retries: 0, budgetMs: 8000 });
+
+describe('authenticate', () => {
+  it('fetches a new token even with one cached, and the next call uses it', async () => {
+    const calls = stubPayPal(okOrder, okOrder);
+    const paypal = client();
+    await paypal.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
+
+    await paypal.authenticate();
+    await paypal.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
+
+    expect(calls.map((call) => call.authorization)).toEqual(['Bearer token-1', 'Bearer token-2']);
+  });
+
+  it('fails with PayPal’s refusal of the credentials', async () => {
+    const { status, body, headers } = recordedReply('order-created', 'token wrong secret');
+    vi.stubGlobal('fetch', async () => Response.json(body, { status, headers }));
+
+    await expect(client().authenticate()).rejects.toThrow(
+      'PayPal authentication failed: 401 invalid_client (debug id debug2)',
+    );
+  });
+});
+
 describe('path ids', () => {
   it('rejects an order id with an invalid format without sending a request', async () => {
     const calls = stubPayPal(okOrder);

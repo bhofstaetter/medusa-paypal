@@ -3,7 +3,8 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { configModuleOf, providerEntryOf } from '../_testing';
-import { payPalClientOf } from '../index';
+import { payPalClientOf, payPalSettingsOf } from '../index';
+import { OPTION_VISIBILITY } from '../lib/provider';
 
 const containerOf = (configModule: unknown) =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container only provides resolve
@@ -83,5 +84,65 @@ describe('payPalClientOf', () => {
     );
 
     expect(payPalClientOf(containerOf(configModuleOf(entry)))).toBeDefined();
+  });
+});
+
+describe('payPalSettingsOf', () => {
+  it('finds no settings without a PayPal provider', () => {
+    expect(payPalSettingsOf(containerOf(configModuleOf()))).toBeUndefined();
+  });
+
+  it('shows every option but the secret, with the defaults the provider applies', () => {
+    const container = containerOf(configModuleOf(providerEntryOf()));
+
+    expect(payPalSettingsOf(container)).toStrictEqual({
+      client_id: 'id',
+      webhook_id: 'wh',
+      environment: 'sandbox',
+      auto_capture: true,
+      retrieve_fields: null,
+      brand_name: null,
+      soft_descriptor: null,
+      disable_funding: null,
+    });
+  });
+
+  it('shows the configured values and nothing outside the allowlist', () => {
+    const options = {
+      environment: 'production',
+      auto_capture: false,
+      retrieve_fields: ['payer.email_address'],
+      brand_name: 'Shop',
+      soft_descriptor: 'SHOP',
+      disable_funding: ['card'],
+      access_token: 'leaked',
+    };
+    const container = containerOf(configModuleOf(providerEntryOf(options)));
+
+    expect(payPalSettingsOf(container)).toStrictEqual({
+      client_id: 'id',
+      webhook_id: 'wh',
+      environment: 'production',
+      auto_capture: false,
+      retrieve_fields: ['payer.email_address'],
+      brand_name: 'Shop',
+      soft_descriptor: 'SHOP',
+      disable_funding: ['card'],
+    });
+  });
+
+  // A new key in PayPalOptions fails the typecheck until OPTION_VISIBILITY classifies it; this pins the classification
+  it('classifies every provider option, the secret as secret', () => {
+    expect(OPTION_VISIBILITY).toStrictEqual({
+      client_id: 'shown',
+      client_secret: 'secret',
+      webhook_id: 'shown',
+      environment: 'shown',
+      auto_capture: 'shown',
+      retrieve_fields: 'shown',
+      brand_name: 'shown',
+      soft_descriptor: 'shown',
+      disable_funding: 'shown',
+    });
   });
 });

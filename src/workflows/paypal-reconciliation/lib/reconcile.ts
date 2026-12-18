@@ -29,6 +29,7 @@ import {
   findPayPalSessionsByPayPalIds,
   findPayPalSessionsToReconcile,
 } from './sessions';
+import { recordReconciliationRun } from './status';
 import { changedSessionsOf } from './transaction-search';
 import type { FindingKind, PayPalOrderState, SessionState } from './types';
 import { checkWebhookSubscription } from './webhook-subscription';
@@ -374,13 +375,16 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
     logger.warn(`[paypal] reconciliation skipped: the previous run is still going (${errorMessageOf(error)})`);
     return;
   }
+  let succeeded = false;
   try {
     await checkWebhookSubscription(container, client, now);
     const changed = await changedSessionsOf(container, client, now);
     const selected = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
     const sessions = [...new Map([...selected, ...changed].map((session) => [session.id, session])).values()];
     await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
+    succeeded = true;
   } finally {
+    await recordReconciliationRun(container, now, succeeded);
     await locking.release(RUN_LOCK, { ownerId }).catch(() => undefined);
   }
 }

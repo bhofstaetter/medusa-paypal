@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/frame
 import { z } from '@medusajs/framework/zod';
 
 import { PayPalClient } from '../../../providers/paypal/client';
+import type { PayPalOptions } from '../../../providers/paypal/client';
 
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
 
@@ -45,6 +46,36 @@ function providerEntryOf(config: ConfigModule) {
 export function payPalWebhookIdOf(container: Pick<MedusaContainer, 'resolve'>): string | undefined {
   const entry = providerEntryOf(container.resolve<ConfigModule>(ContainerRegistrationKeys.CONFIG_MODULE));
   return entry && ProviderOptions.parse(entry['options']).webhook_id;
+}
+
+// What the admin status page shows. client_id is public: the storefront's PayPal script receives it. webhook_id only
+// names the webhook; checking a signature against it needs the app's token. A new option fails the typecheck here.
+export const OPTION_VISIBILITY: Record<keyof PayPalOptions, 'shown' | 'secret'> = {
+  client_id: 'shown',
+  client_secret: 'secret',
+  webhook_id: 'shown',
+  environment: 'shown',
+  auto_capture: 'shown',
+  retrieve_fields: 'shown',
+  brand_name: 'shown',
+  soft_descriptor: 'shown',
+  disable_funding: 'shown',
+};
+// The provider's defaults (service.ts constructor)
+const DEFAULTS: Record<string, unknown> = { environment: 'sandbox', auto_capture: true };
+
+// The options in effect, taken from the allowlist only, so that no secret is shown by default
+export function payPalSettingsOf(container: Pick<MedusaContainer, 'resolve'>): Record<string, unknown> | undefined {
+  const entry = providerEntryOf(container.resolve<ConfigModule>(ContainerRegistrationKeys.CONFIG_MODULE));
+  if (!entry) {
+    return undefined;
+  }
+  const options = z.record(z.string(), z.unknown()).parse(entry['options']);
+  return Object.fromEntries(
+    Object.entries(OPTION_VISIBILITY)
+      .filter(([, visibility]) => visibility === 'shown')
+      .map(([key]) => [key, options[key] ?? DEFAULTS[key] ?? null]),
+  );
 }
 
 // The provider options in medusa-config.ts are the only source of the PayPal credentials, also for the plugin parts

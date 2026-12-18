@@ -1,8 +1,9 @@
-export { PayPalApiError, PayPalClient, pathId } from './lib/paypal-client';
+export { PayPalApiError, PayPalClient, isRetryable, pathId } from './lib/paypal-client';
 export { formatAmount } from './lib/amount';
 export { errorMessageOf } from './lib/error-message';
 export { heldPaymentOf, holdsNoMoney } from './lib/orders';
-export type { PayPalOrder } from './lib/types';
+export type { PayPalOptions, PayPalOrder } from './lib/types';
+export { CALL_LIMITS } from './lib/call-budgets';
 export {
   isDisputeHold,
   isDisputedCapture,

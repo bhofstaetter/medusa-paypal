@@ -12,6 +12,7 @@ import { mockPayPal as mockRoutes } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import {
   EMPTY_SEARCH,
+  cacheOf,
   capture,
   emptyHistory,
   graphOf,
@@ -101,6 +102,7 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
     [Modules.PAYMENT]: { cancelPayment: async () => {} },
     [Modules.EVENT_BUS]: { emit: async (event: { data: unknown }) => void events.push(event.data) },
     [Modules.LOCKING]: lockingOf(),
+    [Modules.CACHE]: cacheOf(),
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
   const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;

@@ -152,6 +152,21 @@ export function lockingOf() {
   };
 }
 
+// Medusa's cache module as the reconciliation uses it; keeps the ttl of each entry so tests can read it
+export function cacheOf() {
+  const entries = new Map<string, { data: unknown; ttl: number | undefined }>();
+  return {
+    entries,
+    get: async (key: string) => entries.get(key)?.data ?? null,
+    set: async (key: string, data: unknown, ttl?: number) => {
+      entries.set(key, { data, ttl });
+    },
+    invalidate: async (key: string) => {
+      entries.delete(key);
+    },
+  };
+}
+
 export function sessionRow(overrides: Row = {}): Row {
   return {
     id: 'payses_1',
@@ -244,6 +259,7 @@ export function setup(
       },
     },
     [Modules.LOCKING]: lockingOf(),
+    [Modules.CACHE]: cacheOf(),
   };
   const fetchStub = async (url: string, init: RequestInit) => {
     const headers = new Headers(init.headers);

@@ -81,6 +81,12 @@ export class PayPalClient {
     return this.requestWithRetries<T>(operation, method, path, call, idempotent, 0);
   }
 
+  // Proves the credentials now: a cached token would outlive a revoked secret by hours
+  async authenticate(): Promise<void> {
+    this.token = undefined;
+    await this.accessToken(Date.now() + (this.limits.budgetMs ?? Infinity));
+  }
+
   private async requestWithRetries<T>(
     operation: string,
     method: string,

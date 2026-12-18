@@ -56,7 +56,7 @@ import { confirmExternalRefund, createRefund } from './lib/refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './lib/refunds';
 import { resultAfterRefusal } from './lib/refusal';
 import { optionalString, requireIntent, requireString, sessionDataOf } from './lib/session-data';
-import type { Intent, PayPalEnvironment, PayPalOrder, PayPalOrderPayment } from './lib/types';
+import type { Intent, PayPalOptions, PayPalOrder, PayPalOrderPayment } from './lib/types';
 import { voidAuthorization } from './lib/void-authorization';
 import {
   deletedSessionAlertOf,
@@ -75,17 +75,7 @@ import {
 import type { ReconcileRequest, WebhookEvent } from './lib/webhook';
 import { checkWebhookSignature, isJson } from './lib/webhook-signature';
 
-type Options = {
-  client_id: string;
-  client_secret: string;
-  webhook_id: string;
-  environment?: PayPalEnvironment;
-  auto_capture?: boolean;
-  retrieve_fields?: string[];
-  brand_name?: string;
-  soft_descriptor?: string;
-  disable_funding?: string[];
-};
+type Options = PayPalOptions;
 
 // The payment module's own service for its sessions, from the module container every provider receives
 type PaymentSessions = {
