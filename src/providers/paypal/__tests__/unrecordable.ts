@@ -142,6 +142,7 @@ const UNRECORDED_TRANSACTIONS: Record<string, string> = {
   'T0006 D': 'denied capture, a risk decision the sandbox does not make on request',
   'T0006 V': 'reversed capture, needs a dispute',
   'T1106 S': 'payment reversal, needs a chargeback',
+  'T1300 D': 'denied authorization, a risk decision the sandbox does not make on request',
   'T1107 D': 'denied refund, a risk decision the sandbox does not make on request',
   'T1107 P': 'pending refund, needs an eCheck funded payment',
   'T1301 P': 'open reauthorization, needs an authorization past its 3-day honor period',

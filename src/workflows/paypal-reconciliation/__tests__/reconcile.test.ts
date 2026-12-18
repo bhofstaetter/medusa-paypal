@@ -150,6 +150,7 @@ describe('reconcilePayPalPayments', () => {
     ['an order without payment, 4 weeks', 28, null, withOrder, true],
     ['an order without payment, 5 weeks', 35, null, withOrder, false],
     ['a payment of 5 weeks canceled 29 days ago', 35, canceledAgo(35, 29), {}, true],
+    ['a payment of 5 weeks canceled exactly 30 days ago', 35, canceledAgo(35, 30), {}, true],
     ['a payment of 5 weeks canceled 31 days ago', 35, canceledAgo(35, 31), {}, false],
   ])('reads the PayPal order of a session with %s', async (_name, days, payment, order, read) => {
     const status = payment ? 'authorized' : 'pending';

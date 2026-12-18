@@ -213,6 +213,20 @@ describe('updatePayment', () => {
     expect(await patchOf([tile], paypalCheckout)).toEqual([{ op: 'remove', path: `${UNIT}/items` }, amountOnly]);
   });
 
+  it('patches only the amount when the PayPal order lists no purchase units', async () => {
+    const calls = mockPayPal({
+      // Deliberately partial: the recorded order without its purchase units
+      'GET /v2/checkout/orders/ORDER1': {
+        body: (({ purchase_units: _units, ...rest }) => rest)(recordedOrder('CREATED')),
+      },
+      'PATCH /v2/checkout/orders/ORDER1': { status: 204 },
+    });
+
+    await createService().service.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() });
+
+    expect(JSON.parse(calls[1]?.body ?? '')).toEqual([amountOnly]);
+  });
+
   it('sends nothing when the amount is unchanged', async () => {
     const calls = mockPayPal({});
     const { service } = createService();

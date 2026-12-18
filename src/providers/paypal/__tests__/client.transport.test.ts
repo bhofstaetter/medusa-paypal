@@ -345,6 +345,26 @@ describe('call budget', () => {
     });
   });
 
+  it('does not fetch a new token for a 401 that arrives exactly when the budget ends', async () => {
+    const { tokenRequests } = stubPayPal({
+      api: [
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          return json(errorBody('AUTHENTICATION_FAILURE'), 401);
+        },
+      ],
+    });
+    const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 30_000, retries: 2, budgetMs: 1000 });
+
+    const result = client.request('get order', 'GET', '/v2/checkout/orders/ORDER1').catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+
+    expect({ result: await result, tokens: tokenRequests().length }).toEqual({
+      result: expect.objectContaining({ httpStatus: 401 }),
+      tokens: 1,
+    });
+  });
+
   it.each([
     ['retries', 25_000, 2],
     ['does not retry', 25_001, 1],

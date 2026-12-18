@@ -133,6 +133,17 @@ describe('isExplainedBy', () => {
   const withoutOrder = sessionStateOf({ order_id: null, payment: null });
   const canceledOrder = sessionStateOf({ order_canceled: true, payment: paymentStateOf(capturedRows) });
   const notOnOrder = sessionStateOf({ payment: paymentStateOf(capturedRows) });
+  const paidWithoutOrder = sessionStateOf({
+    order_id: null,
+    order_capture_ids: ['capt_1'],
+    payment: paymentStateOf(capturedRows),
+  });
+  const canceledOrderOnRecord = sessionStateOf({
+    order_canceled: true,
+    order_capture_ids: ['capt_1'],
+    payment: paymentStateOf(capturedRows),
+  });
+  const refundOfOther = sessionStateOf({ payment: paymentStateOf({ refund_keys: ['paypal-refund:TX9:2'] }) });
 
   it.each<[string, [string, string], SessionState, boolean]>([
     ['a capture of a captured payment of an open order', ['T0006', 'S'], captured, true],
@@ -142,10 +153,14 @@ describe('isExplainedBy', () => {
     ['a capture without an order', ['T0006', 'S'], withoutOrder, false],
     ['a capture of a canceled order', ['T0006', 'S'], canceledOrder, false],
     ['a capture not on the order', ['T0006', 'S'], notOnOrder, false],
+    ['a capture of a payment without an order', ['T0006', 'S'], paidWithoutOrder, false],
+    ['a capture of a canceled order that lists its capture', ['T0006', 'S'], canceledOrderOnRecord, false],
     ['a pending capture', ['T0006', 'P'], captured, false],
     ['a reversed capture', ['T0006', 'V'], captured, false],
     ['an open authorization of an authorized payment', ['T1300', 'P'], authorized, true],
     ['an open T1301 authorization of an authorized payment', ['T1301', 'P'], authorized, true],
+    ['a capture pending in PayPal of an authorized payment', ['T0006', 'P'], authorized, false],
+    ['an authorization in another status of an authorized payment', ['T1300', 'D'], authorized, false],
     ['an open authorization of a captured payment', ['T1300', 'P'], captured, false],
     ['an open authorization without an order', ['T1300', 'P'], withoutOrder, false],
     ['an open authorization of a canceled payment', ['T1300', 'P'], canceled, false],
@@ -161,6 +176,8 @@ describe('isExplainedBy', () => {
       sessionStateOf({ payment: paymentStateOf({ refund_ids: ['TX1'] }) }),
       true,
     ],
+    ['a refund recorded for another transaction', ['T1107', 'S'], refundOfOther, false],
+    ['a reversal booked like a refund', ['T1106', 'S'], recorded, false],
     ['a refund not recorded in Medusa', ['T1107', 'S'], captured, false],
     ['a refund without a payment', ['T1107', 'S'], withoutOrder, false],
     ['a pending refund', ['T1107', 'P'], recorded, false],
@@ -170,7 +187,11 @@ describe('isExplainedBy', () => {
     expect(isExplainedBy(transactionOf(code, status), session)).toBe(explained);
   });
 
-  it('does not explain a transaction without event code', () => {
-    expect(isExplainedBy(transactionOf('T1300', 'S', { transaction_event_code: undefined }), captured)).toBe(false);
+  // each base row is explained for its session while it has its event code
+  it.each([
+    ['a transaction without event code', 'T1300', captured],
+    ['a transaction without event code booked like a refund', 'T1107', recorded],
+  ])('does not explain %s', (_name, code, session) => {
+    expect(isExplainedBy(transactionOf(code, 'S', { transaction_event_code: undefined }), session)).toBe(false);
   });
 });

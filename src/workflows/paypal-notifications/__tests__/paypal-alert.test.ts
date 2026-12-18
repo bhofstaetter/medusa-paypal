@@ -98,6 +98,16 @@ describe('paypalAlertNotificationsOf', () => {
     },
   );
 
+  it('keys an alert of an open-amount kind without amount without failing', () => {
+    const { amount: _amount, ...withoutAmount } = alertOf('refund-not-recorded');
+
+    const keys = paypalAlertNotificationsOf(withoutAmount, undefined, 'de').map(
+      ({ idempotency_key }) => idempotency_key,
+    );
+
+    expect(keys).toEqual(['paypal-alert:refund-not-recorded:payses_1:undefined:feed']);
+  });
+
   it('shows the feed entry as title and description the dashboard renders', () => {
     const [feed] = paypalAlertNotificationsOf(alertOf('capture-without-order'), undefined, 'de');
 

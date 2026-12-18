@@ -67,6 +67,21 @@ describe('webhook for a deleted payment session', () => {
     ]);
   });
 
+  it('keeps the oldest deleted session when a payment without session id is deleted at the limit of 1000', async () => {
+    mockPayPal(routesOf({ body: order('APPROVED') }));
+    const { service, logged } = createService();
+    await Promise.all(
+      Array.from({ length: 1000 }, (_, index) =>
+        service.deletePayment({ data: { session_id: `payses_${index + 1}` } }),
+      ),
+    );
+    await service.deletePayment({ data: {} });
+
+    await deliver(service, approvedOf('payses_1'));
+
+    expect(logged).toEqual([ignored('CHECKOUT.ORDER.APPROVED')]);
+  });
+
   it('stays silent about an approval without money for a declined session', async () => {
     mockPayPal(routesOf({ body: order('APPROVED') }));
     const { service, logged, emitted } = createService();

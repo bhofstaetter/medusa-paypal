@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { capturedOrderRoute, createService, mockPayPal, payPalRefund, sessionData } from '../_testing';
+import { capturedOrderRoute, createService, mockPayPal, order, payPalRefund, sessionData } from '../_testing';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -226,6 +226,47 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     await expect(refund(afterFailedRefund)).rejects.toThrow(
       expect.objectContaining({ message: expect.not.stringMatching(/SHA-256|if only|paypal-refund:REF8/) }),
     );
+  });
+
+  const hexKey = 'ab'.repeat(32);
+  it.each([`x${hexKey}`, `${hexKey}x`])(
+    'does not call %s a SHA-256 when it only contains 64 hex characters',
+    async (key) => {
+      mockPayPal({
+        ...capturedOrderRoute(
+          failedMedusaRefund,
+          payPalRefund({ id: 'REF8', custom_id: `medusa-refund.${key}` }),
+          replacement('3.00'),
+        ),
+        ...refundRoute,
+      });
+
+      await expect(refund(afterFailedRefund)).rejects.toThrow(
+        expect.objectContaining({ message: expect.not.stringMatching(/SHA-256|if only|paypal-refund:REF8/) }),
+      );
+    },
+  );
+
+  it.each([
+    // Deliberately partial orders, built on the recorded COMPLETED order
+    ['no purchase units', (({ purchase_units: _units, ...rest }) => rest)(order('COMPLETED'))],
+    ['a purchase unit without payments', order('COMPLETED')],
+    ['payments without refunds', order('COMPLETED', {})],
+  ])('refunds when the PayPal order has %s', async (_name, body) => {
+    const calls = mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body }, ...refundRoute });
+
+    await refund();
+
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'POST']);
+  });
+
+  it('refuses a new refund while PayPal holds an unbooked refund without an amount', async () => {
+    mockPayPal({ ...capturedOrderRoute(payPalRefund({ id: 'REF9', amount: undefined })), ...refundRoute });
+
+    await expect(refund()).rejects.toMatchObject({
+      type: MedusaError.Types.NOT_ALLOWED,
+      message: expect.stringContaining('paypal-refund:REF9'),
+    });
   });
 
   it('books an unbooked Medusa refund without a new PayPal refund when it is sent again under its key', async () => {
