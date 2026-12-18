@@ -46,6 +46,10 @@ module.exports = defineConfig({
                     webhook_id: process.env.PAYPAL_WEBHOOK_ID,
                     environment: process.env.PAYPAL_ENVIRONMENT,
                     auto_capture: flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true,
+                    // Optional, see docs/setup.md#provider-options
+                    // brand_name: 'Muster Shop',
+                    // soft_descriptor: 'MUSTER SHOP',
+                    // disable_funding: ['paylater', 'credit'],
                   },
                 },
               ],

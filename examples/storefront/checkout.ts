@@ -14,6 +14,7 @@ type CompletedCart = Awaited<ReturnType<ReturnType<typeof medusa>['store']['cart
 const paypalSessionDataSchema = z.object({
   paypal_order_id: z.string().min(1),
   intent: z.enum(['AUTHORIZE', 'CAPTURE']),
+  disable_funding: z.array(z.string()).optional(),
 });
 
 const statusOf = (error: unknown) => (error instanceof Error && 'status' in error ? error.status : undefined);
@@ -66,7 +67,11 @@ export const startPayPalPayment = createServerFn({ method: 'POST' }).handler(asy
       (candidate) => candidate.provider_id === PAYPAL_PAYMENT_PROVIDER,
     );
     const data = paypalSessionDataSchema.parse(session?.data);
-    return { paypalOrderId: data.paypal_order_id, intent: data.intent };
+    return {
+      paypalOrderId: data.paypal_order_id,
+      intent: data.intent,
+      ...(data.disable_funding && { disableFunding: data.disable_funding }),
+    };
   } catch (error) {
     if (messageOf(error).includes('PayPal already holds a payment for this cart')) return 'paymentHeld';
     throw error;

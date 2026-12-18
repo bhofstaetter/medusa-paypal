@@ -158,6 +158,7 @@ Without the conditional entry, the backend does not start with an empty client I
 | `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds                   |
 | `brand_name`      | no       | none      | Shop name PayPal shows the buyer instead of the account's business name |
 | `soft_descriptor` | no       | none      | Text after your account's descriptor on the buyer's card statement      |
+| `disable_funding` | no       | none      | Funding sources whose buttons the storefront hides                      |
 
 `retrievePayment` returns the plugin's payment data (session and PayPal order ID, intent, amount, currency, live order
 status, authorization and capture ID) and by default no buyer data. Medusa itself does not call it. To add parts of the
@@ -177,6 +178,14 @@ change keep their values. PayPal shows the brand name on its payment page and re
 payment receiving preferences and then the soft descriptor, cut at 22 characters in total. Without the options the order
 request is the same as before.
 
+`disable_funding` lists PayPal JS SDK funding sources (`card`, `credit`, `paylater`, `bancontact`, `blik`, `eps`,
+`giropay`, `ideal`, `mercadopago`, `mybank`, `p24`, `sepa`, `sofort`, `venmo`), for example `['paylater', 'credit']`.
+New payment sessions carry the list as `disable_funding` in their payment data, and the storefront component hands it to
+the PayPal JS SDK ([Storefront](storefront.md#component-paypalpayment)), at checkout and on payment-link pages. It only
+hides buttons: the plugin does not refuse or flag a payment made with a listed source. The `payment_source` of PayPal's
+order has no entry for Pay Later, PayPal Credit or SEPA, so the backend cannot tell them from a PayPal payment, and a
+storefront can load the SDK without the list. The PayPal button itself cannot be disabled.
+
 Missing or invalid values:
 
 - `client_id`, `client_secret`, `webhook_id` empty: the start stops with `PayPal option "<name>" is required`.
@@ -195,6 +204,8 @@ Missing or invalid values:
 - `soft_descriptor` empty, longer than 22 characters (PayPal cuts the rest off) or with other characters than PayPal
   lists: the start stops with
   `PayPal option "soft_descriptor" must be 1 to 22 characters of A-Z, a-z, 0-9, space, dash, period and asterisk`.
+- `disable_funding` not a list, empty, or with a value outside the list above: the start stops with
+  `PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: card, …`.
 
 ## Environment variables
 
@@ -210,11 +221,7 @@ Missing or invalid values:
 | `SHOP_NOTIFICATION_LOCALE`                 | plugin  | Language of alerts and mails ([Languages](#languages))   |
 | `REDIS_URL` (any name)                     | config  | Medusa's Redis modules, from two backend processes on    |
 
-Values take effect after a restart. `brand_name` and `soft_descriptor` go into every new PayPal order, also those of
-payment links; orders created before a change keep their values. PayPal shows the brand name on its payment page and
-returns it in the order under `purchase_units[].payee.display_data.brand_name`. The statement shows `PAYPAL *`, the
-descriptor from the account's payment receiving preferences and then the soft descriptor, cut at 22 characters in total.
-Without the options the order request is the same as before.
+Values take effect after a restart.
 
 Missing or invalid values:
 

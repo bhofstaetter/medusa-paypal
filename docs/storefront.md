@@ -50,7 +50,11 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
 | `onRestart`               | no       | `() => void \| Promise<void>` at the start of `restart()`; see below |
 | `messages`                | no       | Replaces the component's texts; see below                            |
 
-- `start` has the type `() => Promise<{ paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE' } | null>`.
+- `start` has the type
+  `() => Promise<{ paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE'; disableFunding?: string[] } | null>`.
+  - `disableFunding` is `disable_funding` of the payment data. The component passes it to the PayPal JS SDK, which then
+    shows no button for these funding sources. The backend sets it from the provider option `disable_funding`
+    ([Setup](setup.md#provider-options)); the payment data has no `disable_funding` without the option.
   - `null` means no payment is possible. The component then calls `onSessionUnavailable` and keeps showing its loading
     text. Replace the component with your own message.
   - If `start` throws, the component shows an error with a retry button.
@@ -67,16 +71,16 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
   `completingPayment`, `loading`, `startFailed`, `retry` and `scriptFailed`. The full German set is exported as
   `PAYPAL_PAYMENT_MESSAGES_DE` (type `PayPalPaymentMessages`):
   `<PayPalPayment messages={PAYPAL_PAYMENT_MESSAGES_DE} … />`.
-- You cannot pass further SDK options such as payment methods, locale or style. The component sets no locale; PayPal
-  chooses the language of its buttons.
+- You cannot pass further SDK options such as locale or style; payment methods come from the backend (`disableFunding`
+  above). The component sets no locale; PayPal chooses the language of its buttons.
 
 ## Checkout
 
 1. **Create the payment session:** `POST /store/payment-collections/:id/payment-sessions` with
    `{ provider_id: 'pp_paypal_paypal' }`. In the JS SDK: `store.payment.initiatePaymentSession(cart, …)`. The backend
    drops any `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at
-   most one per provider. Return `data.paypal_order_id` and `data.intent` from `start`. If the answer is 400
-   `PayPal already holds a payment for this cart …`, return `null` and show that
+   most one per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from
+   `start`. If the answer is 400 `PayPal already holds a payment for this cart …`, return `null` and show that
    [PayPal holds money](#paypal-holds-money).
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
@@ -175,17 +179,18 @@ The token is in the URL fragment, which the browser never sends to a server. So:
 - Send the token only in a header or body, never in a URL. Medusa's request log records URLs with query, and a token
   only in the query counts as missing.
 
-| Method and path                          | Input                                    | Success                           |
-| ---------------------------------------- | ---------------------------------------- | --------------------------------- |
-| `GET /store/payment-links/:id`           | header `x-payment-link-token`            | 200 `{ payment_link: { … } }`     |
-| `POST /store/payment-links/:id/paypal`   | body `{ token }`, nothing else           | 200 `{ paypal_order_id, intent }` |
-| `POST /store/payment-links/:id/complete` | body `{ token, paypal_funding_source? }` | 200 `{ status: 'paid' }`          |
+| Method and path                          | Input                                    | Success                                             |
+| ---------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
+| `GET /store/payment-links/:id`           | header `x-payment-link-token`            | 200 `{ payment_link: { … } }`                       |
+| `POST /store/payment-links/:id/paypal`   | body `{ token }`, nothing else           | 200 `{ paypal_order_id, intent, disable_funding? }` |
+| `POST /store/payment-links/:id/complete` | body `{ token, paypal_funding_source? }` | 200 `{ status: 'paid' }`                            |
 
 - `payment_link` contains `order_display_id`, `currency_code`, `amount`, `status` and
   `items: [{ id, title, quantity, total }]`.
 - `status` is `open` (payable), `paid` or `partially_paid`. In manual-capture mode, `paid` means authorized.
   [Partially paid](admin.md#payment-links) needs manual handling.
-- `/paypal` reuses an open PayPal order for the open amount or creates a new one.
+- `/paypal` reuses an open PayPal order for the open amount or creates a new one. `disable_funding` comes only with the
+  provider option; pass it to `start` as `disableFunding`.
 - Both POST routes answer 400 if the body has other fields.
 - All three routes answer 404 `Payment link not found` for a wrong or missing token and for an unknown or canceled
   collection.

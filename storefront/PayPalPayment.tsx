@@ -1,7 +1,8 @@
 import { PayPalButtons, PayPalScriptProvider, usePayPalScriptReducer } from '@paypal/react-paypal-js';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
-type PayPalSession = { paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE' };
+// disableFunding: the payment data's disable_funding, the funding sources the provider option hides
+type PayPalSession = { paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE'; disableFunding?: string[] };
 type StartResult = { key: number; session: PayPalSession | 'failed' };
 type PayPalPaymentControls = { retry: () => void; restart: () => Promise<void> };
 
@@ -157,7 +158,12 @@ export function PayPalPayment({
       )}
       {!completingPayment && session && session !== 'failed' && (
         <PayPalScriptProvider
-          options={{ clientId, currency: currencyCode.toUpperCase(), intent: session.intent.toLowerCase() }}
+          options={{
+            clientId,
+            currency: currencyCode.toUpperCase(),
+            intent: session.intent.toLowerCase(),
+            ...(session.disableFunding && { disableFunding: session.disableFunding }),
+          }}
         >
           <PayPalScriptGuard message={text.scriptFailed}>
             <PayPalButtons

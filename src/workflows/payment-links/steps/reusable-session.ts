@@ -6,7 +6,7 @@ import type { PayPalClient } from '../../../providers/paypal/client';
 import { PAYPAL_PROVIDER_ID, payPalClientOf } from '../../paypal-checkout';
 import { findCollectionByToken } from '../lib/collections';
 import { paymentLinkConflict } from '../lib/conflict';
-import { pendingSessionOf, pendingSessionOfOpenAmount } from '../lib/session';
+import { pendingSessionOf, pendingSessionOfOpenAmount, storefrontSessionOf } from '../lib/session';
 
 type Input = { payment_collection_id: string; token: string };
 
@@ -45,6 +45,6 @@ export const reusablePaymentLinkSessionStep = createStep(
     }
     const coversOpenAmount = pendingSessionOfOpenAmount(collection, PAYPAL_PROVIDER_ID) !== undefined;
     const reusable = coversOpenAmount && status !== undefined && OPEN_ORDER_STATUSES.has(status);
-    return new StepResponse(reusable ? { paypal_order_id: orderId, intent: data?.['intent'] } : null);
+    return new StepResponse(reusable ? storefrontSessionOf(data) : null);
   },
 );

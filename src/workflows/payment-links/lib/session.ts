@@ -16,6 +16,16 @@ function coversOpenAmount(session: PaymentLinkSession, collection: PaymentLinkCo
   return sameAmount && sameCurrency;
 }
 
+// What PayPalPayment of the storefront needs from the PayPal payment data
+export function storefrontSessionOf(data: Record<string, unknown> | null | undefined) {
+  const disableFunding = data?.['disable_funding'];
+  return {
+    paypal_order_id: data?.['paypal_order_id'],
+    intent: data?.['intent'],
+    ...(disableFunding !== undefined && { disable_funding: disableFunding }),
+  };
+}
+
 export function pendingSessionOf(collection: PaymentLinkCollection, providerId: string) {
   const session = sessionOfProvider(collection, providerId);
   return session?.status === 'pending' ? session : undefined;

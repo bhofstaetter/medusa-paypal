@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PAYPAL_PAYMENT_MESSAGES_DE, PayPalPayment } from '../PayPalPayment';
 
-type Session = { paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE' };
-type ProviderOptions = { clientId: string; currency: string; intent: string };
+type Session = { paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE'; disableFunding?: string[] };
+type ProviderOptions = { clientId: string; currency: string; intent: string; disableFunding?: string[] };
 
 const providerOptions = vi.fn<(options: ProviderOptions) => void>();
 const createdOrders = vi.fn<(orderId: string) => void>();
@@ -89,6 +89,24 @@ describe('PayPalPayment', () => {
       // oxlint-disable-next-line vitest/no-restricted-matchers -- PayPal is an external boundary
       expect(createdOrders).toHaveBeenCalledWith('PAYPAL_1');
     });
+  });
+
+  it('hides the funding sources the session disables', async () => {
+    setup({
+      start: vi.fn<() => Promise<Session | null>>(async () => ({ ...session, disableFunding: ['card', 'paylater'] })),
+    });
+    await approveButton();
+
+    expect(providerOptions.mock.lastCall).toStrictEqual([
+      { clientId: 'client', currency: 'EUR', intent: 'authorize', disableFunding: ['card', 'paylater'] },
+    ]);
+  });
+
+  it('passes no disableFunding when the session disables nothing', async () => {
+    setup();
+    await approveButton();
+
+    expect(providerOptions.mock.lastCall).toStrictEqual([{ clientId: 'client', currency: 'EUR', intent: 'authorize' }]);
   });
 
   it('reports an unavailable session once and shows no buttons', async () => {

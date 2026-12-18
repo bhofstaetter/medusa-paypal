@@ -20,6 +20,7 @@ const linkSchema = z.object({ id: z.string().min(1), token: z.string().min(1) })
 const paypalSessionSchema = z.object({
   paypal_order_id: z.string().min(1),
   intent: z.enum(['AUTHORIZE', 'CAPTURE']),
+  disable_funding: z.array(z.string()).optional(),
 });
 
 const pathOf = (id: string, rest = '') => `/store/payment-links/${encodeURIComponent(id)}${rest}`;
@@ -59,7 +60,11 @@ export const startPaymentLinkPayPal = createServerFn({ method: 'POST' })
         body: { token: data.token },
       });
       const parsed = paypalSessionSchema.parse(session);
-      return { paypalOrderId: parsed.paypal_order_id, intent: parsed.intent };
+      return {
+        paypalOrderId: parsed.paypal_order_id,
+        intent: parsed.intent,
+        ...(parsed.disable_funding && { disableFunding: parsed.disable_funding }),
+      };
     } catch (error) {
       const status = errorStatusOf(error);
       if (status === 404) throw notFound();

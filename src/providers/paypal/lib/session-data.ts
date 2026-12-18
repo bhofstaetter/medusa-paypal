@@ -44,6 +44,7 @@ export function sessionDataOf(
   const refundIds = refundIdsOf(data);
   const bookedValues = bookedRefundValuesOf(data);
   const fundingSource = optionalString(data, 'funding_source');
+  const disableFunding = data?.['disable_funding'];
   return {
     ...(refundIds.length > 0 && { paypal_refund_ids: refundIds }),
     ...(Object.keys(bookedValues).length > 0 && { paypal_refund_booked_values: bookedValues }),
@@ -57,6 +58,8 @@ export function sessionDataOf(
     status: pick('status'),
     authorization_id: pick('authorization_id'),
     capture_id: pick('capture_id'),
+    // The storefront reads it to hide PayPal buttons; it may reload the session after any of the provider's calls
+    ...(Array.isArray(disableFunding) && { disable_funding: disableFunding }),
     ...changes,
   };
 }

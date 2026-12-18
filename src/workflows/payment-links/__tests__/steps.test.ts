@@ -110,8 +110,19 @@ describe('reusablePaymentLinkSessionStep', () => {
   ])('reuses the session while the PayPal order is %s', async (_status, body) => {
     const calls = mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } });
 
-    await expect(run([session()])).resolves.toEqual({ paypal_order_id: 'ORDER1', intent: 'AUTHORIZE' });
+    await expect(run([session()])).resolves.toStrictEqual({ paypal_order_id: 'ORDER1', intent: 'AUTHORIZE' });
     expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual(['GET /v2/checkout/orders/ORDER1']);
+  });
+
+  it('passes the disabled funding sources of a reused session', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: recordedOrder('CREATED') } });
+    const reused = session({ data: { paypal_order_id: 'ORDER1', intent: 'CAPTURE', disable_funding: ['paylater'] } });
+
+    await expect(run([reused])).resolves.toStrictEqual({
+      paypal_order_id: 'ORDER1',
+      intent: 'CAPTURE',
+      disable_funding: ['paylater'],
+    });
   });
 
   it('refuses when PayPal has already completed the order', async () => {

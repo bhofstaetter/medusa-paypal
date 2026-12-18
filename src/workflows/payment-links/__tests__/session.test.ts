@@ -2,7 +2,12 @@ import { PaymentActions } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
 import type { PaymentLinkCollection } from '../lib/collections';
-import { completionOfMatchingSession, pendingSessionOf, pendingSessionOfOpenAmount } from '../lib/session';
+import {
+  completionOfMatchingSession,
+  pendingSessionOf,
+  pendingSessionOfOpenAmount,
+  storefrontSessionOf,
+} from '../lib/session';
 
 type PaymentLinkSession = NonNullable<NonNullable<PaymentLinkCollection['payment_sessions']>[number]>;
 
@@ -102,5 +107,20 @@ describe('pendingSessionOf', () => {
     ['an authorized session', { payment_sessions: [sessionOf({ status: 'authorized' })] }],
   ])('finds nothing for a collection with %s', (_name, overrides) => {
     expect(pendingSessionOf(collectionOf(overrides), PROVIDER)).toBeUndefined();
+  });
+});
+
+describe('storefrontSessionOf', () => {
+  it('passes the PayPal order, intent and disabled funding sources to the storefront', () => {
+    expect(
+      storefrontSessionOf({ paypal_order_id: 'ORDER1', intent: 'CAPTURE', disable_funding: ['card'], amount: '10.00' }),
+    ).toStrictEqual({ paypal_order_id: 'ORDER1', intent: 'CAPTURE', disable_funding: ['card'] });
+  });
+
+  it('leaves disable_funding out when the session has none', () => {
+    expect(storefrontSessionOf({ paypal_order_id: 'ORDER1', intent: 'AUTHORIZE' })).toStrictEqual({
+      paypal_order_id: 'ORDER1',
+      intent: 'AUTHORIZE',
+    });
   });
 });

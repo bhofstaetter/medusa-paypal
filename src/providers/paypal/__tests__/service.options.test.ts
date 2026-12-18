@@ -80,3 +80,41 @@ describe('validateOptions soft_descriptor', () => {
     );
   });
 });
+
+describe('validateOptions disable_funding', () => {
+  const message =
+    'PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: card, credit, paylater, bancontact, blik, eps, giropay, ideal, mercadopago, mybank, p24, sepa, sofort, venmo';
+
+  it.each([
+    undefined,
+    ['card'],
+    ['paylater', 'credit'],
+    [
+      'card',
+      'credit',
+      'paylater',
+      'bancontact',
+      'blik',
+      'eps',
+      'giropay',
+      'ideal',
+      'mercadopago',
+      'mybank',
+      'p24',
+      'sepa',
+      'sofort',
+      'venmo',
+    ],
+  ])('accepts %j', (disable_funding) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, disable_funding })).not.toThrow();
+  });
+
+  it.each([[[]], ['card'], ['card,credit'], [['paypal']], [['Card']], [['card', 'trustly']], [[5]], [null]])(
+    'refuses %j',
+    (disable_funding) => {
+      expect(() => PayPalProviderService.validateOptions({ ...valid, disable_funding })).toThrow(
+        expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+      );
+    },
+  );
+});

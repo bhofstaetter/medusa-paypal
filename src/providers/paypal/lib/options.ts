@@ -6,7 +6,20 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `PayPal option "${name}" is required`);
     }
   }
-  const { environment, auto_capture, retrieve_fields, brand_name, soft_descriptor } = options;
+  const { environment, auto_capture, retrieve_fields, brand_name, soft_descriptor, disable_funding } = options;
+  if (
+    disable_funding !== undefined &&
+    !(
+      Array.isArray(disable_funding) &&
+      disable_funding.length > 0 &&
+      disable_funding.every((source) => DISABLEABLE_FUNDING.includes(source))
+    )
+  ) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: ${DISABLEABLE_FUNDING.join(', ')}`,
+    );
+  }
   if (brand_name !== undefined && !(typeof brand_name === 'string' && BRAND_NAME.test(brand_name))) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
@@ -49,6 +62,23 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
   }
 }
 
+// The values https://developer.paypal.com/sdk/js/configuration/#disable-funding allows (read 2026-12-18)
+const DISABLEABLE_FUNDING: unknown[] = [
+  'card',
+  'credit',
+  'paylater',
+  'bancontact',
+  'blik',
+  'eps',
+  'giropay',
+  'ideal',
+  'mercadopago',
+  'mybank',
+  'p24',
+  'sepa',
+  'sofort',
+  'venmo',
+];
 // checkout_orders_v2.json paypal_wallet_experience_context.brand_name: minLength 1, maxLength 127, pattern ^.*$
 const BRAND_NAME = /^.{1,127}$/u;
 // checkout_orders_v2.json purchase_unit.soft_descriptor: PayPal cuts the request field to the 22 characters

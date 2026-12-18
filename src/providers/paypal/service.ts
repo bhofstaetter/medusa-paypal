@@ -83,6 +83,7 @@ type Options = {
   retrieve_fields?: string[];
   brand_name?: string;
   soft_descriptor?: string;
+  disable_funding?: string[];
 };
 
 // The payment module's own service for its sessions, from the module container every provider receives
@@ -139,7 +140,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const details = checkoutDetailsOf(input.data);
     const shipping = details && shippingOf(details);
     const lines = details && orderLinesOf(details, currencyCode, amount);
-    const { brand_name, soft_descriptor } = this.settings;
+    const { brand_name, soft_descriptor, disable_funding } = this.settings;
     const order = await this.client.request<PayPalOrder>('create order', 'POST', '/v2/checkout/orders', {
       body: {
         intent,
@@ -175,6 +176,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         status: order.status,
         authorization_id: null,
         capture_id: null,
+        ...(disable_funding && { disable_funding }),
       },
     };
   }

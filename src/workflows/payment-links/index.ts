@@ -10,6 +10,7 @@ import {
 
 import { PAYPAL_PROVIDER_ID } from '../paypal-checkout';
 import { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
+import { storefrontSessionOf } from './lib/session';
 import { assertPaymentLinkAbandonableStep } from './steps/assert-abandonable';
 import { assertPaymentLinkOpenStep } from './steps/assert-open';
 import { assertPaymentLinkPaidStep } from './steps/assert-paid';
@@ -61,10 +62,7 @@ export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
           data: data.sessionData,
         }));
         const session = createPaymentSessionsWorkflow.runAsStep({ input: sessionInput });
-        return transform({ session }, (data) => ({
-          paypal_order_id: data.session.data['paypal_order_id'],
-          intent: data.session.data['intent'],
-        }));
+        return transform({ session }, (data) => storefrontSessionOf(data.session.data));
       },
     );
     const started = transform({ reusable, created }, (data) => data.reusable ?? data.created);

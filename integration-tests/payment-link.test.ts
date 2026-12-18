@@ -1,9 +1,10 @@
-import type { IPaymentModuleService } from '@medusajs/framework/types';
+import type { IPaymentModuleService, IPaymentProvider } from '@medusajs/framework/types';
 import { Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
+import PayPalProviderService from '../.medusa/server/src/providers/paypal/service';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -17,6 +18,20 @@ import {
 
 const collectionsOf = (order: { payment_collections: { id: string; metadata: unknown }[] }) =>
   order.payment_collections.map(({ id, metadata }) => ({ id, metadata }));
+
+type ProviderService = { __container__: object; retrieveProvider: (id: string) => IPaymentProvider };
+
+// The module's PayPal provider, swapped for one with the option disable_funding
+function withDisabledFunding(payment: IPaymentModuleService, disable_funding: string[]) {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, no-underscore-dangle -- the module keeps its providers private
+  const providers = (payment as unknown as { paymentProviderService_: ProviderService }).paymentProviderService_;
+  const provider = new PayPalProviderService(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, no-underscore-dangle -- the module container every provider gets
+    providers.__container__ as ConstructorParameters<typeof PayPalProviderService>[0],
+    { client_id: 'test-client-id', client_secret: 'test-client-secret', webhook_id: 'WHTEST', disable_funding },
+  );
+  return vi.spyOn(providers, 'retrieveProvider').mockReturnValue(provider);
+}
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -41,6 +56,7 @@ medusaIntegrationTestRunner({
       const token = new URL(link.payment_link.url).hash.replace('#token=', '');
       // The paid checkout order is not read again; the link gets a fresh PayPal order
       const paypal = fakePayPal();
+      const swapped = withDisabledFunding(getContainer().resolve<IPaymentModuleService>(Modules.PAYMENT), ['card']);
 
       const started = await api.post(
         `/store/payment-links/${collectionId}/paypal`,
@@ -53,7 +69,10 @@ medusaIntegrationTestRunner({
         { headers: store.headers },
       );
 
-      expect([started.data.paypal_order_id, reused.data.paypal_order_id]).toEqual([PAYPAL_ORDER_ID, PAYPAL_ORDER_ID]);
+      swapped.mockRestore();
+
+      const storefrontSession = { paypal_order_id: PAYPAL_ORDER_ID, intent: 'CAPTURE', disable_funding: ['card'] };
+      expect([started.data, reused.data]).toStrictEqual([storefrontSession, storefrontSession]);
       // the second call reads the order at PayPal from the workflow step instead of creating another one
       expect(paypal.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
         'POST /v2/checkout/orders',

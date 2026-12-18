@@ -74,6 +74,30 @@ describe('initiatePayment', () => {
     );
   });
 
+  it('hands disable_funding to the storefront in the session data and leaves the order request as it was', async () => {
+    const calls = mockPayPal(createOrder);
+    const { service } = createService({ auto_capture: false, disable_funding: ['card', 'paylater'] });
+
+    const result = await service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    const unit = { custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } };
+    expect(result.data).toStrictEqual({
+      ...sessionData({ status: 'PAYER_ACTION_REQUIRED' }),
+      disable_funding: ['card', 'paylater'],
+    });
+    expect(calls[0]?.body).toBe(
+      JSON.stringify({
+        intent: 'AUTHORIZE',
+        payment_source: { paypal: { experience_context: { shipping_preference: 'NO_SHIPPING' } } },
+        purchase_units: [unit],
+      }),
+    );
+  });
+
   it('overwrites forged settlement ids and drops foreign keys', async () => {
     mockPayPal(createOrder);
     const { service } = createService();
@@ -196,6 +220,15 @@ const patchOf = async (items: unknown[] | undefined, paypalCheckout?: unknown) =
 };
 
 describe('updatePayment', () => {
+  it('keeps disable_funding in the session data', async () => {
+    mockPayPal({});
+    const data = sessionData({ disable_funding: ['card'] });
+
+    const result = await createService().service.updatePayment({ amount: 10.5, currency_code: 'EUR', data });
+
+    expect(result.data).toStrictEqual(data);
+  });
+
   it('patches only the amount of an order without items', async () => {
     expect(await patchOf(undefined)).toEqual([amountOnly]);
   });
