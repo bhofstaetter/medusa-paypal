@@ -2,6 +2,32 @@
 
 Newest version first.
 
+## 0.3.0
+
+### When updating from 0.2
+
+- Nothing is required. To use `disable_funding`, return `data.disable_funding` of the payment session from your
+  storefront's own code and pass it to the component as `disableFunding` ([Storefront](storefront.md#checkout)).
+- If you use Redis, register `@medusajs/medusa/cache-redis` as well, so that the status page can show the last
+  reconciliation run ([Redis](setup.md#redis)).
+
+### New
+
+- A PayPal status page in the admin under Settings → PayPal. It shows whether the credentials work, the webhook and its
+  events, the Transaction Search permission, the last reconciliation run and the settings in effect. It never shows the
+  secret ([PayPal status page](admin.md#paypal-status-page)).
+- Provider options `brand_name` and `soft_descriptor` set the shop name PayPal shows and the text on the buyer's
+  statement ([Provider options](setup.md#provider-options)).
+- Provider option `disable_funding` hides PayPal buttons such as Pay Later or card. It only hides buttons; PayPal's own
+  window still offers what the buyer's account allows.
+
+### Fixed
+
+- A webhook is processed again when PayPal's signature check cannot be reached. This needs Medusa's Redis event bus;
+  without it the event is dropped as before and reconciliation picks the change up
+  ([Failed webhooks](operations.md#failed-webhooks)).
+- The time one webhook may wait for an unresponsive PayPal is now limited.
+
 ## 0.2.0
 
 ### When updating from 0.1
