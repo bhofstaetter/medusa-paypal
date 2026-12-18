@@ -1,7 +1,6 @@
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { authorizationAged } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -27,25 +26,19 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
         paypal.state.status = 'COMPLETED';
-        paypal.state.payments = { authorizations: [{ ...authorizationAged('AUTH1', 0), amount: paypal.amount() }] };
+        paypal.state.payments = { authorizations: [paypal.authorization()] };
         return { status: 201, body: paypal.orderBody() };
       };
       const completed = await completeCart(api, store, cartId);
       expect([completed.status, completed.data.type]).toEqual([200, 'order']);
       const authorized = await paymentOfCart(getContainer(), cartId);
       expect([authorized.captured_at, authorized.data.authorization_id]).toEqual([null, 'AUTH1']);
-      paypal.routes['POST /v2/payments/authorizations/AUTH1/capture'] = () => ({
-        status: 201,
-        body: { id: 'CAP1', status: 'COMPLETED', amount: paypal.amount() },
-      });
-      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call) => ({
-        status: 201,
-        body: { id: 'REF1', status: 'COMPLETED', amount: JSON.parse(call.body ?? '{}').amount },
-      });
+      paypal.routes['POST /v2/payments/authorizations/AUTH1/capture'] = paypal.captureAnswer;
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const headers = await loginAsAdmin(api, getContainer());
 
       const captured = await api.post(`/admin/payments/${authorized.id}/capture`, {}, { headers });
-      paypal.state.payments = { captures: [{ id: 'CAP1', status: 'COMPLETED', amount: paypal.amount() }] };
+      paypal.state.payments = { captures: [paypal.capture()] };
       const refunded = await api.post(`/admin/payments/${authorized.id}/refund`, { amount: 30 }, { headers });
 
       expect([captured.status, refunded.status]).toEqual([200, 200]);

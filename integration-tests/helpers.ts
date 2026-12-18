@@ -13,8 +13,10 @@ import {
 } from '@medusajs/medusa/core-flows';
 import type { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 
-import { recordedBody } from '../src/providers/paypal/__tests__/recorded';
-import { mockPayPal } from '../src/providers/paypal/_testing';
+import { recordedBody, recordedEvent, recordedReply } from '../src/providers/paypal/__tests__/recorded';
+import { VERIFIED, captureOf, orderOf } from '../src/providers/paypal/__tests__/unrecordable';
+import { authorizationAged, mockPayPal, payPalTime } from '../src/providers/paypal/_testing';
+import type { Call } from '../src/providers/paypal/_testing';
 
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
 export const PAYPAL_ORDER_ID = 'ORDER1';
@@ -231,14 +233,28 @@ export async function eventually<T>(read: () => Promise<T | undefined>, timeoutM
 type Routes = Parameters<typeof mockPayPal>[0];
 type Unit = { custom_id: string; amount: { currency_code: string; value: string } };
 
-// PayPal as seen by one checkout: the order is created from Medusa's request, the test moves its state
+// PayPal's recorded answer to a refund, for the amount and custom_id Medusa sent
+function refundAnswer(call: Call) {
+  const { amount: refunded, custom_id } = JSON.parse(call.body ?? '{}');
+  return {
+    ...recordedReply('authorize-capture-refund', 'refund'),
+    body: { ...recordedBody<object>('authorize-capture-refund', 'refund'), amount: refunded, custom_id },
+  };
+}
+
+// PayPal as seen by one checkout: recorded answers carrying the session and amount of Medusa's create request; the test
+// moves the order's state. The recorded fee breakdowns stay those of the recorded 10.50 EUR payment.
 export function fakePayPal() {
-  const state: { status: string; payments?: object; unit?: Unit } = { status: 'CREATED' };
-  const orderBody = () => ({
-    id: PAYPAL_ORDER_ID,
-    status: state.status,
-    purchase_units: [{ ...state.unit, ...(state.payments && { payments: state.payments }) }],
-  });
+  const state: { status: string; payments?: object; unit?: Unit } = { status: 'PAYER_ACTION_REQUIRED' };
+  const orderBody = () => {
+    const recorded = orderOf(state.status);
+    const [unit] = recorded.purchase_units;
+    return {
+      ...recorded,
+      id: PAYPAL_ORDER_ID,
+      purchase_units: [{ ...unit, ...state.unit, payments: state.payments }],
+    };
+  };
   const routes: Routes = {
     'POST /v2/checkout/orders': (call) => {
       const [unit] = JSON.parse(call.body ?? '{}').purchase_units;
@@ -246,10 +262,10 @@ export function fakePayPal() {
         custom_id: unit.custom_id,
         amount: { currency_code: unit.amount.currency_code, value: unit.amount.value },
       };
-      return { status: 201, body: orderBody() };
+      return { status: recordedReply('order-created', 'create order').status, body: orderBody() };
     },
     [`GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`]: () => ({ body: orderBody() }),
-    'POST /v1/notifications/verify-webhook-signature': { body: { verification_status: 'SUCCESS' } },
+    'POST /v1/notifications/verify-webhook-signature': { body: VERIFIED },
   };
   // The reconciliation job searches transactions in a window ending now; this checkout has none listed yet
   const listed = { body: recordedBody('transaction-search', 'search empty') };
@@ -262,13 +278,48 @@ export function fakePayPal() {
     }),
   );
   const amount = () => state.unit?.amount;
+  // Recorded times lie in the past; PayPal stamps a capture of this checkout now
+  const capture = (status = 'COMPLETED') => ({
+    ...captureOf(status),
+    amount: amount(),
+    custom_id: state.unit?.custom_id,
+    create_time: payPalTime(Date.now()),
+    update_time: payPalTime(Date.now()),
+  });
+  const authorization = () => ({
+    ...authorizationAged('AUTH1', 0),
+    amount: amount(),
+    custom_id: state.unit?.custom_id,
+  });
   // PayPal moves the order to COMPLETED on capture, also when the capture itself stays PENDING
   const captureWith = (captureStatus: string) => () => {
     state.status = 'COMPLETED';
-    state.payments = { captures: [{ id: 'CAP1', status: captureStatus, amount: amount() }] };
+    state.payments = { captures: [capture(captureStatus)] };
     return { status: 201, body: orderBody() };
   };
-  return { state, routes, calls, orderBody, captureWith, amount };
+  // The answer to capturing an authorization, as recorded, for this checkout's amount
+  const captureAnswer = () => ({
+    ...recordedReply('authorize-capture-refund', 'capture'),
+    body: { ...recordedBody<object>('authorize-capture-refund', 'capture'), amount: amount() },
+  });
+  // A recorded webhook event of this type about this checkout's capture
+  const captureEvent = (id: string, eventType = 'PAYMENT.CAPTURE.COMPLETED') => {
+    const event = recordedEvent(eventType);
+    return { ...event, id, resource: { ...event.resource, ...capture(), id: 'CAP1' } };
+  };
+  return {
+    state,
+    routes,
+    calls,
+    orderBody,
+    captureWith,
+    amount,
+    capture,
+    authorization,
+    captureAnswer,
+    refundAnswer,
+    captureEvent,
+  };
 }
 
 export const SIGNED_HEADERS = {

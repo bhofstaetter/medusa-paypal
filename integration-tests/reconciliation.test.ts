@@ -71,10 +71,7 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       expect((await completeCart(api, store, cartId)).data.type).toBe('order');
-      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call) => ({
-        status: 201,
-        body: { id: 'REF1', status: 'COMPLETED', amount: JSON.parse(call.body ?? '{}').amount },
-      });
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const payment = await paymentOfCart(container, cartId);
       const headers = await loginAsAdmin(api, container);
       expect((await api.post(`/admin/payments/${payment.id}/refund`, { amount: 30 }, { headers })).status).toBe(200);

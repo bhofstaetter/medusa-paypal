@@ -78,12 +78,8 @@ medusaIntegrationTestRunner({
       await reconcilePayPalPaymentsJob(getContainer());
       expect(orderReads().length).toBe(readsBefore + 2);
 
-      paypal.state.payments = { captures: [{ id: 'CAP1', status: 'COMPLETED', amount: paypal.amount() }] };
-      const event = {
-        id: 'WH-1',
-        event_type: 'PAYMENT.CAPTURE.COMPLETED',
-        resource: { id: 'CAP1', status: 'COMPLETED', amount: paypal.amount(), custom_id: session.id },
-      };
+      paypal.state.payments = { captures: [paypal.capture()] };
+      const event = paypal.captureEvent('WH-1');
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
       expect(hook.status).toBe(200);
 
@@ -101,7 +97,7 @@ medusaIntegrationTestRunner({
     it('locks the cart when the answer to the capture is lost, and the webhook places the order', async () => {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
-      const session = await startPayPalSession(api, store, cartId);
+      await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       const capture = paypal.captureWith('COMPLETED');
       // PayPal captures, but its answer never arrives
@@ -114,7 +110,7 @@ medusaIntegrationTestRunner({
 
       expect([lost.status, lost.data.message]).toEqual([500, 'PayPal authorize order failed: 0 NETWORK_ERROR']);
       const [markedSession] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
-      expect([markedSession.status, markedSession.data.status]).toEqual(['pending', 'CREATED']);
+      expect([markedSession.status, markedSession.data.status]).toEqual(['pending', 'PAYER_ACTION_REQUIRED']);
       expect(markedSession.data.payment_requested_at).toEqual(expect.any(String));
       // a new shipping address would make the webhook's completion refuse the order and leave the money without one
       const change = await api.post(
@@ -124,11 +120,7 @@ medusaIntegrationTestRunner({
       );
       expect([change.status, change.data.code]).toEqual([400, 'paypal_payment_held']);
 
-      const event = {
-        id: 'WH-2',
-        event_type: 'PAYMENT.CAPTURE.COMPLETED',
-        resource: { id: 'CAP1', status: 'COMPLETED', amount: paypal.amount(), custom_id: session.id },
-      };
+      const event = paypal.captureEvent('WH-2');
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
       expect(hook.status).toBe(200);
       const placed = await eventually(async () => {
@@ -201,10 +193,7 @@ medusaIntegrationTestRunner({
       expect(payment.data?.['funding_source']).toBe('card');
       const [paidSession] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
       expect(paidSession.data).toMatchObject({ funding_source: 'card', paypal_checkout: expect.any(Object) });
-      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call) => ({
-        status: 201,
-        body: { id: 'REF1', status: 'COMPLETED', amount: JSON.parse(call.body ?? '{}').amount },
-      });
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
 
       const refunded = await api.post(
         `/admin/payments/${payment.id}/refund`,

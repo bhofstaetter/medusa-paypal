@@ -59,19 +59,9 @@ medusaIntegrationTestRunner({
       const errors = vi.spyOn(container.resolve<Logger>(ContainerRegistrationKeys.LOGGER), 'error');
       // The buyer's capture raced the deletion: PayPal holds the money of the deleted session
       paypal.state.status = 'COMPLETED';
-      paypal.state.payments = { captures: [{ id: 'CAP1', status: 'COMPLETED', amount: paypal.amount() }] };
+      paypal.state.payments = { captures: [paypal.capture()] };
 
-      const event = {
-        id: 'WH-1',
-        event_type: 'PAYMENT.CAPTURE.COMPLETED',
-        resource: {
-          id: 'CAP1',
-          status: 'COMPLETED',
-          amount: paypal.amount(),
-          custom_id: session.id,
-          supplementary_data: { related_ids: { order_id: PAYPAL_ORDER_ID } },
-        },
-      };
+      const event = paypal.captureEvent('WH-1');
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
       expect(hook.status).toBe(200);
 
