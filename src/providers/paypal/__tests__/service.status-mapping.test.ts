@@ -1,9 +1,18 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { authorizationAged, createService, errorBody, mockPayPal, order, payPalTime, sessionData } from '../_testing';
+import {
+  authorizationAged,
+  createService,
+  mockPayPal,
+  order,
+  payPalTime,
+  receivableBreakdown,
+  sessionData,
+} from '../_testing';
 import { heldPaymentOf } from '../lib/orders';
-import type { PayPalOrder } from '../lib/types';
+import { recordedBody, recordedReply } from './recorded';
+import { captureOf, orderOf } from './unrecordable';
 
 const NOW = new Date('2026-03-10T12:00:00Z');
 const HOUR_MS = 60 * 60 * 1000;
@@ -16,23 +25,36 @@ afterEach(() => {
 
 const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
 const captureRoute = (id: string) => ({
-  [`POST /v2/payments/authorizations/${id}/capture`]: { body: { id: 'CAP1', status: 'COMPLETED' } },
+  [`POST /v2/payments/authorizations/${id}/capture`]: { body: recordedBody('authorize-capture-refund', 'capture') },
 });
+const captures = (...statuses: string[]) => ({ captures: statuses.map((status) => captureOf(status)) });
+const authorizations = (...statuses: string[]) => ({
+  authorizations: statuses.map((status) => authorizationAged('AUTH1', 0, status)),
+});
+// Deliberately malformed orders: PayPal always sends purchase units with an amount
+const {
+  purchase_units: [recordedUnit],
+  ...recordedApproved
+} = orderOf('APPROVED');
+const withoutPurchaseUnits = (status: string) => {
+  const { purchase_units: _units, ...rest } = orderOf(status);
+  return rest;
+};
 const requests = (calls: { method: string; path: string }[]) => calls.map((call) => `${call.method} ${call.path}`);
 const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 
 describe('authorizePayment on an order PayPal already settled', () => {
   it.each([
-    ['COMPLETED capture', { captures: [{ id: 'CAP1', status: 'COMPLETED' }] }, 'captured', 'CAP1'],
-    ['PARTIALLY_REFUNDED capture', { captures: [{ id: 'CAP1', status: 'PARTIALLY_REFUNDED' }] }, 'captured', 'CAP1'],
-    ['REFUNDED capture', { captures: [{ id: 'CAP1', status: 'REFUNDED' }] }, 'captured', 'CAP1'],
-    ['DECLINED capture', { captures: [{ id: 'CAP1', status: 'DECLINED' }] }, 'error', null],
-    ['FAILED capture', { captures: [{ id: 'CAP1', status: 'FAILED' }] }, 'error', null],
-    ['PENDING capture', { captures: [{ id: 'CAP1', status: 'PENDING' }] }, 'pending', null],
-    ['PENDING authorization', { authorizations: [{ id: 'AUTH1', status: 'PENDING' }] }, 'pending', null],
-    ['VOIDED authorization', { authorizations: [{ id: 'AUTH1', status: 'VOIDED' }] }, 'canceled', null],
-    ['DENIED authorization', { authorizations: [{ id: 'AUTH1', status: 'DENIED' }] }, 'error', null],
-    ['CREATED authorization', { authorizations: [{ id: 'AUTH1', status: 'CREATED' }] }, 'authorized', null],
+    ['COMPLETED capture', captures('COMPLETED'), 'captured', 'CAP1'],
+    ['PARTIALLY_REFUNDED capture', captures('PARTIALLY_REFUNDED'), 'captured', 'CAP1'],
+    ['REFUNDED capture', captures('REFUNDED'), 'captured', 'CAP1'],
+    ['DECLINED capture', captures('DECLINED'), 'error', null],
+    ['FAILED capture', captures('FAILED'), 'error', null],
+    ['PENDING capture', captures('PENDING'), 'pending', null],
+    ['PENDING authorization', authorizations('PENDING'), 'pending', null],
+    ['VOIDED authorization', authorizations('VOIDED'), 'canceled', null],
+    ['DENIED authorization', authorizations('DENIED'), 'error', null],
+    ['CREATED authorization', authorizations('CREATED'), 'authorized', null],
   ])('maps a %s to %s', async (_name, payments, status, captureId) => {
     mockPayPal(getOrder(order('COMPLETED', payments)));
     const { service } = createService();
@@ -53,8 +75,8 @@ describe('authorizePayment on an order PayPal already settled', () => {
       mockPayPal(
         getOrder(
           order('COMPLETED', {
-            authorizations: [{ id: 'AUTH1', status: 'CREATED' }],
-            captures: [{ id: 'CAP1', status: captureStatus }],
+            ...authorizations('CREATED'),
+            ...captures(captureStatus),
           }),
         ),
       );
@@ -96,8 +118,11 @@ describe('authorizePayment on an order PayPal already settled', () => {
   });
 
   it.each([
-    ['without purchase units', { id: 'ORDER1', status: 'APPROVED' }],
-    ['with a purchase unit without amount', { ...order('APPROVED'), purchase_units: [{ custom_id: 'payses_1' }] }],
+    ['without purchase units', withoutPurchaseUnits('APPROVED')],
+    [
+      'with a purchase unit without amount',
+      { ...recordedApproved, purchase_units: [{ ...recordedUnit, amount: undefined }] },
+    ],
   ])('refuses an approved order %s', async (_name, body) => {
     mockPayPal(getOrder(body));
     const { service } = createService();
@@ -124,21 +149,31 @@ describe('authorizePayment on an order PayPal already settled', () => {
 
 describe('capturePayment on an existing capture', () => {
   it.each(['PARTIALLY_REFUNDED', 'REFUNDED'])('adopts a %s capture', async (status) => {
-    mockPayPal(getOrder(order('COMPLETED', { captures: [{ id: 'CAP1', status }] })));
+    mockPayPal(getOrder(order('COMPLETED', captures(status))));
     const { service } = createService();
 
     const result = await service.capturePayment({ data: authorized });
 
-    expect(result.data).toStrictEqual({ ...authorized, capture_id: 'CAP1', status });
+    expect(result.data).toStrictEqual({
+      ...authorized,
+      capture_id: 'CAP1',
+      status,
+      seller_receivable_breakdown: receivableBreakdown,
+    });
   });
 
   it('keeps no authorization id when the data has none', async () => {
-    mockPayPal(getOrder(order('COMPLETED', { captures: [{ id: 'CAP1', status: 'COMPLETED' }] })));
+    mockPayPal(getOrder(order('COMPLETED', captures('COMPLETED'))));
     const { service } = createService();
 
     const result = await service.capturePayment({ data: sessionData() });
 
-    expect(result.data).toStrictEqual({ ...sessionData(), capture_id: 'CAP1', status: 'COMPLETED' });
+    expect(result.data).toStrictEqual({
+      ...sessionData(),
+      capture_id: 'CAP1',
+      status: 'COMPLETED',
+      seller_receivable_breakdown: receivableBreakdown,
+    });
   });
 });
 
@@ -153,25 +188,21 @@ describe('getPaymentStatus', () => {
     ['an APPROVED order', 'pending', order('APPROVED')],
     ['a PAYER_ACTION_REQUIRED order', 'requires_more', order('PAYER_ACTION_REQUIRED')],
     ['a VOIDED order', 'canceled', order('VOIDED')],
-    ['a completed order without purchase units', 'pending', { id: 'ORDER1', status: 'COMPLETED' }],
+    ['a completed order without purchase units', 'pending', withoutPurchaseUnits('COMPLETED')],
     ['a completed order without payments', 'pending', order('COMPLETED')],
     ['a completed order with an empty authorization list', 'pending', order('COMPLETED', { authorizations: [] })],
-    ['a COMPLETED capture', 'captured', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'COMPLETED' }] })],
-    [
-      'a PARTIALLY_REFUNDED capture',
-      'captured',
-      order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PARTIALLY_REFUNDED' }] }),
-    ],
-    ['a REFUNDED capture', 'captured', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'REFUNDED' }] })],
-    ['a PENDING capture', 'pending', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PENDING' }] })],
-    ['a DECLINED capture', 'error', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'DECLINED' }] })],
-    ['a FAILED capture', 'error', order('COMPLETED', { captures: [{ id: 'CAP1', status: 'FAILED' }] })],
+    ['a COMPLETED capture', 'captured', order('COMPLETED', captures('COMPLETED'))],
+    ['a PARTIALLY_REFUNDED capture', 'captured', order('COMPLETED', captures('PARTIALLY_REFUNDED'))],
+    ['a REFUNDED capture', 'captured', order('COMPLETED', captures('REFUNDED'))],
+    ['a PENDING capture', 'pending', order('COMPLETED', captures('PENDING'))],
+    ['a DECLINED capture', 'error', order('COMPLETED', captures('DECLINED'))],
+    ['a FAILED capture', 'error', order('COMPLETED', captures('FAILED'))],
     [
       'a COMPLETED capture of a captured authorization',
       'captured',
       order('COMPLETED', {
         authorizations: [authorizationAged('AUTH1', 1, 'CAPTURED')],
-        captures: [{ id: 'CAP1', status: 'COMPLETED' }],
+        ...captures('COMPLETED'),
       }),
     ],
     [
@@ -188,7 +219,7 @@ describe('getPaymentStatus', () => {
       'an expired CREATED authorization',
       'canceled',
       order('COMPLETED', {
-        authorizations: [{ id: 'AUTH1', status: 'CREATED', expiration_time: payPalTime(NOW.getTime() - HOUR_MS) }],
+        authorizations: [{ ...authorizationAged('AUTH1', 1), expiration_time: payPalTime(NOW.getTime() - HOUR_MS) }],
       }),
     ],
     [
@@ -216,10 +247,10 @@ describe('getPaymentStatus', () => {
   });
 
   it('throws instead of guessing when PayPal does not answer', async () => {
-    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') } });
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': recordedReply('order-created', 'get order unknown') });
 
     await expect(createService().service.getPaymentStatus({ data: sessionData() })).rejects.toMatchObject({
-      message: 'PayPal get order failed: 404 RESOURCE_NOT_FOUND (debug id debug1)',
+      message: 'PayPal get order failed: 404 INVALID_RESOURCE_ID (debug id debug15)',
     });
   });
 
@@ -233,9 +264,9 @@ describe('getPaymentStatus', () => {
   });
 });
 
-const capturedWith = async (...authorizations: object[]) => {
+const capturedWith = async (...listed: object[]) => {
   const calls = mockPayPal({
-    ...getOrder(order('COMPLETED', { authorizations })),
+    ...getOrder(order('COMPLETED', { authorizations: listed })),
     ...captureRoute('AUTH1'),
     ...captureRoute('AUTH2'),
   });
@@ -243,22 +274,27 @@ const capturedWith = async (...authorizations: object[]) => {
   return requests(calls).at(-1);
 };
 
+const withoutCreateTime = (id: string) => {
+  const { create_time: _created, ...rest } = authorizationAged(id, 0);
+  return rest;
+};
+
 describe('choosing the authorization to capture', () => {
   it.each([
     ['newest first', [authorizationAged('AUTH1', 1), authorizationAged('AUTH2', 2)]],
     ['newest last', [authorizationAged('AUTH2', 2), authorizationAged('AUTH1', 1)]],
-  ])('captures the newest authorization, listed %s', async (_name, authorizations) => {
-    expect(await capturedWith(...authorizations)).toBe('POST /v2/payments/authorizations/AUTH1/capture');
+  ])('captures the newest authorization, listed %s', async (_name, listed) => {
+    expect(await capturedWith(...listed)).toBe('POST /v2/payments/authorizations/AUTH1/capture');
   });
 
   it('prefers an authorization with a creation time over one without', async () => {
-    expect(await capturedWith({ id: 'AUTH2', status: 'CREATED' }, authorizationAged('AUTH1', 1))).toBe(
+    expect(await capturedWith(withoutCreateTime('AUTH2'), authorizationAged('AUTH1', 1))).toBe(
       'POST /v2/payments/authorizations/AUTH1/capture',
     );
   });
 
   it('takes the last one when no authorization has a creation time', async () => {
-    expect(await capturedWith({ id: 'AUTH1', status: 'CREATED' }, { id: 'AUTH2', status: 'CREATED' })).toBe(
+    expect(await capturedWith(withoutCreateTime('AUTH1'), withoutCreateTime('AUTH2'))).toBe(
       'POST /v2/payments/authorizations/AUTH2/capture',
     );
   });
@@ -282,8 +318,7 @@ describe('authorization age limits', () => {
 
   it('treats an authorization expiring right now as expired', async () => {
     const authorization = {
-      id: 'AUTH1',
-      status: 'CREATED',
+      ...authorizationAged('AUTH1', 0),
       create_time: new Date(NOW.getTime() - HOUR_MS).toISOString(),
       expiration_time: NOW.toISOString(),
     };
@@ -317,14 +352,10 @@ describe('missing session data', () => {
   });
 });
 
-type Payments = NonNullable<PayPalOrder['purchase_units']>[number]['payments'];
+type Payments = Parameters<typeof order>[1];
 
-const orderWith = (payments: Payments): PayPalOrder => ({
-  id: 'ORDER1',
-  status: 'COMPLETED',
-  purchase_units: [{ payments }],
-});
-const capture = (status: string) => ({ id: 'CAP1', status });
+const orderWith = (payments: Payments) => order('COMPLETED', payments);
+const capture = (status: string) => captureOf(status);
 
 describe('heldPaymentOf', () => {
   it.each<[string, Payments, string]>([

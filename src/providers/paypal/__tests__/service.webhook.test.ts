@@ -26,23 +26,20 @@ function payload(
   return { data: event, rawData, headers: extra };
 }
 
-const captureResource = { id: 'CAP1', custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } };
+// A real event of the type, as PayPal sent it for the recorded order (session payses_1, 10.50 EUR)
+const unknownEvent = () => ({ ...recordedEvent('PAYMENT.CAPTURE.COMPLETED'), event_type: 'BILLING.PLAN.CREATED' });
 
 describe('getWebhookActionAndData', () => {
   it.each([
-    ['PAYMENT.AUTHORIZATION.CREATED', captureResource, PaymentActions.AUTHORIZED],
-    ['PAYMENT.CAPTURE.COMPLETED', captureResource, PaymentActions.SUCCESSFUL],
-    ['PAYMENT.AUTHORIZATION.VOIDED', captureResource, PaymentActions.CANCELED],
-    [
-      'CHECKOUT.ORDER.APPROVED',
-      { id: 'ORDER1', purchase_units: [{ custom_id: 'payses_1', amount: captureResource.amount }] },
-      PaymentActions.AUTHORIZED,
-    ],
-  ])('maps %s', async (event_type, resource, action) => {
+    ['PAYMENT.AUTHORIZATION.CREATED', PaymentActions.AUTHORIZED],
+    ['PAYMENT.CAPTURE.COMPLETED', PaymentActions.SUCCESSFUL],
+    ['PAYMENT.AUTHORIZATION.VOIDED', PaymentActions.CANCELED],
+    ['CHECKOUT.ORDER.APPROVED', PaymentActions.AUTHORIZED],
+  ])('maps %s', async (event_type, action) => {
     mockPayPal(verified);
     const { service } = createService();
 
-    const result = await service.getWebhookActionAndData(payload({ event_type, resource }));
+    const result = await service.getWebhookActionAndData(payload(recordedEvent(event_type)));
 
     expect(result).toEqual({ action, data: { session_id: 'payses_1', amount: new BigNumber('10.50') } });
   });
@@ -76,7 +73,7 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(forged);
     const { service } = createService();
 
-    expect(await service.getWebhookActionAndData(payload({ event_type: 'PAYMENT.CAPTURE.COMPLETED' }))).toEqual({
+    expect(await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.CAPTURE.COMPLETED')))).toEqual({
       action: PaymentActions.FAILED,
     });
   });
@@ -85,7 +82,7 @@ describe('getWebhookActionAndData', () => {
     mockPayPal({ [VERIFY]: { status: 500 } });
     const { service } = createService();
 
-    expect(await service.getWebhookActionAndData(payload({ event_type: 'PAYMENT.CAPTURE.COMPLETED' }))).toEqual({
+    expect(await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.CAPTURE.COMPLETED')))).toEqual({
       action: PaymentActions.FAILED,
     });
   });
@@ -104,9 +101,11 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(verified);
     const { service } = createService();
 
-    const unknown = await service.getWebhookActionAndData(payload({ event_type: 'BILLING.PLAN.CREATED' }));
+    const unknown = await service.getWebhookActionAndData(payload(unknownEvent()));
+    // Deliberately malformed: PayPal always sends the custom_id the plugin set
+    const { custom_id: _session, ...capture } = recordedEvent('PAYMENT.CAPTURE.COMPLETED').resource;
     const noSession = await service.getWebhookActionAndData(
-      payload({ event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP1', amount: captureResource.amount } }),
+      payload({ ...recordedEvent('PAYMENT.CAPTURE.COMPLETED'), resource: capture }),
     );
 
     expect([unknown.action, noSession.action]).toEqual([PaymentActions.NOT_SUPPORTED, PaymentActions.NOT_SUPPORTED]);
@@ -198,22 +197,17 @@ describe('getWebhookActionAndData', () => {
   it('asks for reconciliation of the session at once for a refund made in PayPal, without an alert', async () => {
     mockPayPal(verified);
     const { service, logged, emitted } = createService();
-    const refund = {
-      id: 'REF1',
-      status: 'COMPLETED',
-      custom_id: 'payses_1',
-      links: [{ rel: 'up', href: 'https://api-m.paypal.com/v2/payments/captures/CAP1', method: 'GET' }],
-    };
+    const event = recordedEvent('PAYMENT.CAPTURE.REFUNDED');
+    // Made in PayPal's dashboard: no Medusa marker, but the session id as custom_id
+    event.resource['custom_id'] = 'payses_1';
 
-    const result = await service.getWebhookActionAndData(
-      payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: refund }),
-    );
+    const result = await service.getWebhookActionAndData(payload(event));
 
     expect({ result, logged, emitted }).toEqual({
       result: { action: PaymentActions.NOT_SUPPORTED },
       logged: [],
       emitted: [
-        { name: 'paypal.reconcile-session', data: { session_ids: ['payses_1'], paypal_ids: ['REF1', 'CAP1'] } },
+        { name: 'paypal.reconcile-session', data: { session_ids: ['payses_1'], paypal_ids: ['REF2', 'CAP1'] } },
       ],
     });
   });
@@ -233,9 +227,8 @@ describe('getWebhookActionAndData', () => {
   it('leaves a completed refund Medusa made to Medusa', async () => {
     mockPayPal(verified);
     const { service, emitted } = createService();
-    const refund = { id: 'REF1', status: 'COMPLETED', custom_id: 'medusa-refund.ref_1' };
 
-    await service.getWebhookActionAndData(payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: refund }));
+    await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.CAPTURE.REFUNDED')));
 
     expect(emitted).toEqual([]);
   });
@@ -243,24 +236,18 @@ describe('getWebhookActionAndData', () => {
   it('asks for reconciliation of the session of a void at PayPal by session, authorization and order id', async () => {
     mockPayPal(verified);
     const { service, emitted } = createService();
-    const voided = {
-      id: 'AUTH1',
-      status: 'VOIDED',
-      custom_id: 'payses_1',
-      supplementary_data: { related_ids: { order_id: 'ORDER1' } },
-      amount: captureResource.amount,
-    };
 
-    const result = await service.getWebhookActionAndData(
-      payload({ event_type: 'PAYMENT.AUTHORIZATION.VOIDED', resource: voided }),
-    );
+    const result = await service.getWebhookActionAndData(payload(recordedEvent('PAYMENT.AUTHORIZATION.VOIDED')));
 
     expect({ action: result.action, emitted }).toEqual({
       action: PaymentActions.CANCELED,
       emitted: [
         {
           name: 'paypal.reconcile-session',
-          data: { session_ids: ['payses_1'], paypal_ids: ['AUTH1', 'ORDER1'] },
+          data: {
+            session_ids: ['payses_1'], // PayPal's authorization links up to the order and names it in related_ids too
+            paypal_ids: ['AUTH1', 'ORDER1', 'ORDER1'],
+          },
         },
       ],
     });
@@ -282,9 +269,10 @@ describe('getWebhookActionAndData', () => {
     mockPayPal(verified);
     const { service, logged } = createService({ failingEventBus: true });
 
-    const result = await service.getWebhookActionAndData(
-      payload({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { id: 'REF1', custom_id: 'payses_1' } }),
-    );
+    const event = recordedEvent('PAYMENT.CAPTURE.REFUNDED');
+    event.resource['custom_id'] = 'payses_1';
+
+    const result = await service.getWebhookActionAndData(payload(event));
 
     expect({ result, logged }).toEqual({
       result: { action: PaymentActions.NOT_SUPPORTED },
@@ -325,13 +313,13 @@ describe('getWebhookActionAndData', () => {
   });
 
   it.each([
-    ['a handled event', 'PAYMENT.CAPTURE.COMPLETED'],
-    ['an unknown event', 'BILLING.PLAN.CREATED'],
-  ])('emits no alert for %s', async (_name, event_type) => {
+    ['a handled event', recordedEvent('PAYMENT.CAPTURE.COMPLETED')],
+    ['an unknown event', unknownEvent()],
+  ])('emits no alert for %s', async (_name, event) => {
     mockPayPal(verified);
     const { service, emitted } = createService();
 
-    await service.getWebhookActionAndData(payload({ event_type, resource: captureResource }));
+    await service.getWebhookActionAndData(payload(event));
 
     expect(emitted).toEqual([]);
   });

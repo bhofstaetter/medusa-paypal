@@ -7,6 +7,7 @@ import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
+const completed = () => recordedEvent('PAYMENT.CAPTURE.COMPLETED');
 const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
 const verified = { [VERIFY]: { body: VERIFIED } };
 const forged = { [VERIFY]: recordedReply('webhook-events-simulated', 'verify forged signature') };
@@ -30,7 +31,7 @@ describe('signature headers', () => {
     const { service } = createService();
 
     const result = await service.getWebhookActionAndData({
-      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED' },
+      data: completed(),
       rawData: '{}',
       headers: { ...headers, 'paypal-transmission-sig': 5 },
     });
@@ -43,7 +44,7 @@ describe('signature headers', () => {
     const calls = mockPayPal(verified);
     const { [missing]: _removed, ...rest } = headers;
 
-    expect(await deliver({ event_type: 'PAYMENT.CAPTURE.COMPLETED' }, rest)).toEqual({ action: PaymentActions.FAILED });
+    expect(await deliver(completed(), rest)).toEqual({ action: PaymentActions.FAILED });
     expect(calls).toEqual([]);
   });
 });
@@ -64,14 +65,14 @@ describe('failure reporting', () => {
     const { service, logged } = createService();
 
     const result = await service.getWebhookActionAndData({
-      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED', id: 'WH-1' },
-      rawData: '{"event_type":"PAYMENT.CAPTURE.COMPLETED","id":"WH-1"}',
+      data: completed(),
+      rawData: JSON.stringify(completed()),
       headers,
     });
 
     expect(result).toEqual({ action: PaymentActions.FAILED });
     expect(logged).toEqual([
-      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 500 INTERNAL_SERVER_ERROR (debug id debug1); resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-1")',
+      '[paypal] Webhook processing failed: PayPal verify webhook signature failed: 500 INTERNAL_SERVER_ERROR (debug id debug1); resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-4")',
     ]);
   });
 });
@@ -82,14 +83,14 @@ describe('rejected signature', () => {
     const { service, logged } = createService();
 
     const result = await service.getWebhookActionAndData({
-      data: { event_type: 'PAYMENT.CAPTURE.COMPLETED', id: 'WH-1' },
+      data: completed(),
       rawData: '{}',
       headers,
     });
 
     expect(result).toEqual({ action: PaymentActions.FAILED });
     expect(logged).toEqual([
-      '[paypal] Webhook rejected: PayPal did not confirm the signature; check that PAYPAL_WEBHOOK_ID is the ID of this webhook in the PayPal app (event "PAYMENT.CAPTURE.COMPLETED" "WH-1")',
+      '[paypal] Webhook rejected: PayPal did not confirm the signature; check that PAYPAL_WEBHOOK_ID is the ID of this webhook in the PayPal app (event "PAYMENT.CAPTURE.COMPLETED" "WH-4")',
     ]);
   });
 
@@ -119,27 +120,35 @@ describe('rejected signature', () => {
   });
 });
 
+// Deliberately malformed: PayPal always sends these fields
+const withoutResource = (type: string) => {
+  const { resource: _resource, ...event } = recordedEvent(type);
+  return event;
+};
+const malformed = (type: string, change: (event: ReturnType<typeof recordedEvent>) => void) => {
+  const event = recordedEvent(type);
+  change(event);
+  return event;
+};
+
 describe('incomplete events', () => {
   it.each([
-    ['an approved order without resource', { event_type: 'CHECKOUT.ORDER.APPROVED' }],
-    ['an approved order without purchase units', { event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER1' } }],
+    ['an approved order without resource', withoutResource('CHECKOUT.ORDER.APPROVED')],
+    [
+      'an approved order without purchase units',
+      malformed('CHECKOUT.ORDER.APPROVED', (event) => delete event.resource['purchase_units']),
+    ],
     [
       'an approved order whose purchase unit is empty',
-      { event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORDER1', purchase_units: [{}] } },
+      malformed('CHECKOUT.ORDER.APPROVED', (event) => (event.resource['purchase_units'] = [{}])),
     ],
     [
       'an approved order whose purchase unit has no amount',
-      {
-        event_type: 'CHECKOUT.ORDER.APPROVED',
-        resource: { id: 'ORDER1', purchase_units: [{ custom_id: 'payses_1' }] },
-      },
+      malformed('CHECKOUT.ORDER.APPROVED', (event) => (event.resource['purchase_units'] = [{ custom_id: 'payses_1' }])),
     ],
-    ['a capture without resource', { event_type: 'PAYMENT.CAPTURE.COMPLETED' }],
-    [
-      'a capture without amount',
-      { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP1', custom_id: 'payses_1' } },
-    ],
-    ['an event without type', { resource: { id: 'CAP1', custom_id: 'payses_1' } }],
+    ['a capture without resource', withoutResource('PAYMENT.CAPTURE.COMPLETED')],
+    ['a capture without amount', malformed('PAYMENT.CAPTURE.COMPLETED', (event) => delete event.resource['amount'])],
+    ['an event without type', (({ event_type: _type, ...rest }) => rest)(completed())],
   ])('does not support %s', async (_name, event) => {
     mockPayPal(verified);
 
@@ -150,7 +159,7 @@ describe('incomplete events', () => {
     mockPayPal(verified);
     const { service, logged } = createService();
     // Deliberately malformed: PayPal always sends the resource
-    const { resource: _resource, ...event } = recordedEvent('PAYMENT.CAPTURE.REVERSED');
+    const event = withoutResource('PAYMENT.CAPTURE.REVERSED');
 
     const result = await service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers });
 

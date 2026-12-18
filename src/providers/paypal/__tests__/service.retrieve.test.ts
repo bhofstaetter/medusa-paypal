@@ -1,40 +1,25 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, mockPayPal, sessionData } from '../_testing';
+import { createService, mockPayPal, receivableBreakdown, sessionData } from '../_testing';
 import PayPalProviderService from '../service';
+import { recordedBody, recordedOrder } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const amount = { currency_code: 'EUR', value: '10.50' };
-const shipping = {
-  name: { full_name: 'Erika Muster' },
-  address: { address_line_1: 'Musterstrasse 1', admin_area_2: 'Berlin', postal_code: '10115', country_code: 'DE' },
-};
-// An order as PayPal returns it after the capture, with everything it knows about the buyer
+// The captured order as PayPal returns it, with everything it knows about the buyer; the shipping address as PayPal
+// echoed it for an order created with one, and a second purchase unit
+const shipping = recordedBody<{ purchase_units: { shipping: object }[] }>(
+  'order-created-with-details',
+  'get order updated',
+).purchase_units[0]?.shipping;
+const captured = recordedOrder('COMPLETED');
+const [unit] = captured.purchase_units;
 const buyerOrder = {
-  id: 'ORDER1',
-  status: 'COMPLETED',
-  intent: 'AUTHORIZE',
-  payer: {
-    name: { given_name: 'Erika', surname: 'Muster' },
-    email_address: 'erika@example.com',
-    payer_id: 'QYR5Z8XDVJNXQ',
-    address: { country_code: 'DE' },
-  },
-  payment_source: { paypal: { email_address: 'erika@example.com', account_id: 'QYR5Z8XDVJNXQ' } },
+  ...captured,
   purchase_units: [
-    {
-      reference_id: 'default',
-      custom_id: 'payses_1',
-      amount,
-      shipping,
-      payments: {
-        authorizations: [{ id: 'AUTH1', status: 'CAPTURED' }],
-        captures: [{ id: 'CAP1', status: 'COMPLETED' }],
-      },
-    },
-    { reference_id: 'second', custom_id: 'payses_1', amount },
+    { ...unit, shipping },
+    { ...unit, reference_id: 'second', payments: undefined },
   ],
 };
 
@@ -53,6 +38,7 @@ const ownFields = {
   status: 'COMPLETED',
   authorization_id: 'AUTH1',
   capture_id: 'CAP1',
+  seller_receivable_breakdown: receivableBreakdown,
 };
 
 describe('retrievePayment', () => {
@@ -64,8 +50,8 @@ describe('retrievePayment', () => {
     expect(await retrieve(['payer.email_address', 'payer.name.given_name', 'payment_source'])).toEqual({
       ...ownFields,
       paypal_order: {
-        payer: { email_address: 'erika@example.com', name: { given_name: 'Erika' } },
-        payment_source: buyerOrder.payment_source,
+        payer: { email_address: 'buyer@example.com', name: { given_name: 'John' } },
+        payment_source: captured['payment_source'],
       },
     });
   });
@@ -73,9 +59,8 @@ describe('retrievePayment', () => {
   it('applies a path through an array to each element and keeps their positions', async () => {
     const data = await retrieve(['purchase_units.shipping', 'purchase_units.reference_id']);
 
-    expect(data?.['paypal_order']).toEqual({
-      purchase_units: [{ reference_id: 'default', shipping }, { reference_id: 'second' }],
-    });
+    const units = [{ reference_id: 'default', shipping }, { reference_id: 'second' }];
+    expect(data?.['paypal_order']).toEqual({ purchase_units: units });
   });
 
   it.each([[['payer.name.surname', 'payer.name']], [['payer.name', 'payer.name.surname']]])(
@@ -83,7 +68,7 @@ describe('retrievePayment', () => {
     async (paths) => {
       const data = await retrieve(paths);
 
-      expect(data?.['paypal_order']).toEqual({ payer: { name: buyerOrder.payer.name } });
+      expect(data?.['paypal_order']).toEqual({ payer: { name: { given_name: 'John', surname: 'Doe' } } });
     },
   );
 

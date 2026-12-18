@@ -13,14 +13,29 @@ import {
   receivableBreakdown,
   sessionData,
 } from '../_testing';
+import { recordedReply } from './recorded';
+import { captureOf, captureWithoutBreakdown, authorizationOf } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
 
+// The sandbox refuses with INSTRUMENT_DECLINED on request; the other issues come from PayPal's risk and limit rules
+function refused(action: string, issue: string) {
+  if (issue !== 'INSTRUMENT_DECLINED') {
+    return { status: 422, body: errorBody('UNPROCESSABLE_ENTITY', issue) };
+  }
+  return action === 'capture'
+    ? recordedReply('capture-order', 'capture order declined')
+    : recordedReply('order-created', 'authorize declined');
+}
 const refusal = (action: string, issue: string) => ({
-  [`POST /v2/checkout/orders/ORDER1/${action}`]: { status: 422, body: errorBody('UNPROCESSABLE_ENTITY', issue) },
+  [`POST /v2/checkout/orders/ORDER1/${action}`]: refused(action, issue),
 });
+// PayPal leaves the fees out of a capture that is not settled
+// The approved order with its first purchase unit changed
+const [approvedUnit] = order('APPROVED').purchase_units;
+const approvedWith = (unit: object) => ({ ...order('APPROVED'), purchase_units: [{ ...approvedUnit, ...unit }] });
 const orderReadings = (first: { status?: number; body: unknown }, ...later: { status?: number; body: unknown }[]) => {
   const readings = [first, ...later];
   let reading = 0;
@@ -123,11 +138,11 @@ describe('authorizePayment', () => {
   });
 
   it.each([
-    ['amount', { purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '1.00' } }] }],
-    ['currency', { purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'USD', value: '10.50' } }] }],
-    ['custom_id', { purchase_units: [{ custom_id: 'other', amount: { currency_code: 'EUR', value: '10.50' } }] }],
+    ['amount', { amount: { currency_code: 'EUR', value: '1.00' } }],
+    ['currency', { amount: { currency_code: 'USD', value: '10.50' } }],
+    ['custom_id', { custom_id: 'other' }],
   ])('refuses an order with a different %s', async (_field, override) => {
-    const calls = mockPayPal(getOrder({ ...order('APPROVED'), ...override }));
+    const calls = mockPayPal(getOrder(approvedWith(override)));
     const { service } = createService();
 
     await expect(service.authorizePayment({ data: sessionData() })).rejects.toThrow('does not match');
@@ -149,10 +164,12 @@ describe('authorizePayment', () => {
     ['an authorization', authorizedPayments],
     ['a capture', capturedPayments],
   ])('refuses a foreign order that already holds %s', async (_name, payments) => {
+    const completed = order('COMPLETED', payments);
     const foreign = {
-      id: 'ORDER1',
-      status: 'COMPLETED',
-      purchase_units: [{ custom_id: 'other', amount: { currency_code: 'EUR', value: '99.00' }, payments }],
+      ...completed,
+      purchase_units: [
+        { ...completed.purchase_units[0], custom_id: 'other', amount: { currency_code: 'EUR', value: '99.00' } },
+      ],
     };
     mockPayPal(getOrder(foreign));
     const { service } = createService();
@@ -201,7 +218,7 @@ describe('authorizePayment', () => {
     mockPayPal({
       ...getOrder(order('APPROVED')),
       'POST /v2/checkout/orders/ORDER1/capture': {
-        body: order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PENDING' }] }),
+        body: order('COMPLETED', { captures: [captureOf('PENDING')] }),
       },
     });
     const { service } = createService();
@@ -216,7 +233,7 @@ describe('authorizePayment', () => {
     mockPayPal({
       ...getOrder(order('APPROVED')),
       'POST /v2/checkout/orders/ORDER1/capture': {
-        body: order('COMPLETED', { captures: [{ id: 'CAP1', status: 'DECLINED' }] }),
+        body: order('COMPLETED', { captures: [captureOf('DECLINED')] }),
       },
     });
     const { service } = createService();
@@ -227,7 +244,7 @@ describe('authorizePayment', () => {
   });
 
   it('does not report a voided authorization as authorized', async () => {
-    mockPayPal(getOrder(order('COMPLETED', { authorizations: [{ id: 'AUTH1', status: 'VOIDED' }] })));
+    mockPayPal(getOrder(order('COMPLETED', { authorizations: [authorizationOf('VOIDED')] })));
     const { service } = createService();
 
     expect((await service.authorizePayment({ data: sessionData() })).status).toBe('canceled');
@@ -236,10 +253,7 @@ describe('authorizePayment', () => {
   it('reports a declined instrument as error status', async () => {
     mockPayPal({
       ...getOrder(order('APPROVED')),
-      'POST /v2/checkout/orders/ORDER1/authorize': {
-        status: 422,
-        body: errorBody('UNPROCESSABLE_ENTITY', 'INSTRUMENT_DECLINED'),
-      },
+      'POST /v2/checkout/orders/ORDER1/authorize': recordedReply('order-created', 'authorize declined'),
     });
     const { service } = createService();
 
@@ -257,7 +271,7 @@ describe('authorizePayment', () => {
   ])('reports intent %s refused by %s with %s as error status', async (intent, action, issue) => {
     mockPayPal({
       ...getOrder(order('APPROVED')),
-      [`POST /v2/checkout/orders/ORDER1/${action}`]: { status: 422, body: errorBody('UNPROCESSABLE_ENTITY', issue) },
+      ...refusal(action, issue),
     });
     const { service } = createService();
 
@@ -328,7 +342,7 @@ describe('authorizePayment', () => {
     it('returns pending for a PENDING capture PayPal shows after a 422', async () => {
       mockPayPal({
         ...orderReadings(approved, {
-          body: order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PENDING' }] }),
+          body: order('COMPLETED', { captures: [captureOf('PENDING')] }),
         }),
         ...refusal('capture', 'ORDER_ALREADY_CAPTURED'),
       });
@@ -479,7 +493,7 @@ describe('authorizePayment', () => {
     mockPayPal({
       ...getOrder(order('APPROVED')),
       'POST /v2/checkout/orders/ORDER1/capture': {
-        body: order('COMPLETED', { captures: [{ id: 'CAP1', status: 'PENDING' }] }),
+        body: order('COMPLETED', { captures: [captureOf('PENDING')] }),
       },
     });
     const { service } = createService();
@@ -490,7 +504,7 @@ describe('authorizePayment', () => {
   });
 
   it('keeps the stored fees when the order is read again without a breakdown', async () => {
-    mockPayPal(getOrder(order('COMPLETED', capturedPayments)));
+    mockPayPal(getOrder(order('COMPLETED', { captures: [captureWithoutBreakdown()] })));
     const { service } = createService();
 
     const result = await service.authorizePayment({

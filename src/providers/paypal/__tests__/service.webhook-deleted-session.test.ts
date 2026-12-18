@@ -2,6 +2,7 @@ import { PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { authorizationAged, capturedPayments, createService, mockPayPal, order, sessionData } from '../_testing';
+import { recordedBody, recordedEvent } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -20,27 +21,24 @@ const headers = {
   'paypal-transmission-time': '2026-01-01T00:00:00Z',
 };
 const amount = { currency_code: 'EUR', value: '10.50' };
-const approvedOf = (sessionId: string) => ({
-  event_type: 'CHECKOUT.ORDER.APPROVED',
-  resource: { id: 'ORDER1', purchase_units: [{ custom_id: sessionId, amount }] },
-});
-const authorizedOf = (sessionId: string) => ({
-  event_type: 'PAYMENT.AUTHORIZATION.CREATED',
-  resource: { id: 'AUTH1', custom_id: sessionId, amount },
-});
-const capturedOf = (sessionId: string) => ({
-  event_type: 'PAYMENT.CAPTURE.COMPLETED',
-  resource: { id: 'CAP1', custom_id: sessionId, amount },
-});
-const capturedWithOrderOf = (sessionId: string) => ({
-  event_type: 'PAYMENT.CAPTURE.COMPLETED',
-  resource: {
-    id: 'CAP1',
-    custom_id: sessionId,
-    amount,
-    supplementary_data: { related_ids: { order_id: 'ORDER1' } },
-  },
-});
+// An order's amount as PayPal sends it, with the empty breakdown
+const orderAmount = { ...amount, breakdown: {} };
+// The recorded events of the recorded order, with the session they name changed to the one a test deletes
+type Approved = { resource: { purchase_units: { custom_id: string }[] } };
+const approvedOf = (sessionId: string) => {
+  const event = recordedBody<Approved>('authorize-capture-refund', 'event CHECKOUT.ORDER.APPROVED');
+  for (const unit of event.resource.purchase_units) {
+    unit.custom_id = sessionId;
+  }
+  return event;
+};
+const withSession = (type: string, sessionId: string) => {
+  const event = recordedEvent(type);
+  event.resource['custom_id'] = sessionId;
+  return event;
+};
+const authorizedOf = (sessionId: string) => withSession('PAYMENT.AUTHORIZATION.CREATED', sessionId);
+const capturedOf = (sessionId: string) => withSession('PAYMENT.CAPTURE.COMPLETED', sessionId);
 const deliver = (service: ReturnType<typeof createService>['service'], event: Record<string, unknown>) =>
   service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers });
 
@@ -63,7 +61,7 @@ describe('webhook for a deleted payment session', () => {
           kind: 'approval-for-deleted-session',
           reference: 'ORDER1',
           ids: { session_id: 'payses_1', resource_id: 'ORDER1' },
-          amount,
+          amount: orderAmount,
         },
       },
     ]);
@@ -188,7 +186,7 @@ describe('webhook for a deleted payment session', () => {
       const calls = mockPayPal(routesOf({ body: order('COMPLETED', capturedPayments) }));
       const { service, logged, emitted } = createService({ missingSessions: ['payses_1'] });
 
-      const result = await deliver(service, capturedWithOrderOf('payses_1'));
+      const result = await deliver(service, capturedOf('payses_1'));
 
       expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
       expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([VERIFY, ORDER]);
@@ -222,8 +220,11 @@ describe('webhook for a deleted payment session', () => {
     it('ignores an event that names no PayPal order, without asking PayPal', async () => {
       const calls = mockPayPal(routesOf({ body: order('APPROVED') }));
       const { service, logged, emitted } = createService({ missingSessions: ['payses_1'] });
+      // PayPal's authorization events name the order in supplementary_data; the code must cope with events that do not
+      const event = authorizedOf('payses_1');
+      delete event.resource['supplementary_data'];
 
-      const result = await deliver(service, authorizedOf('payses_1'));
+      const result = await deliver(service, event);
 
       expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
       expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([VERIFY]);

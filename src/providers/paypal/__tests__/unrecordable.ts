@@ -75,7 +75,8 @@ export const orderOf = (status: string) =>
 export const captureOf = (status: string): Payment =>
   isRecordedCaptureStatus(status)
     ? recordedCapture(status)
-    : { ...recordedCapture('COMPLETED'), ...stateOf(CAPTURE_STATES, 'capture', status) };
+    : // unsettled captures carry no fees
+      { ...captureWithoutBreakdown(), ...stateOf(CAPTURE_STATES, 'capture', status) };
 
 export const authorizationOf = (status: string): Payment =>
   isRecordedAuthorizationStatus(status)
@@ -90,6 +91,13 @@ export const refundOf = (status = 'COMPLETED'): Payment =>
 export function captureWithoutBreakdown(): Payment {
   const { seller_receivable_breakdown: _fees, ...capture } = captureOf('COMPLETED');
   return capture;
+}
+
+// PayPal leaves seller_payable_breakdown out of a refund it has not settled (PENDING); a COMPLETED refund in the sandbox
+// always carries it
+export function refundWithoutBreakdown(): Payment {
+  const { seller_payable_breakdown: _fees, ...refund } = refundOf();
+  return refund;
 }
 
 // A genuine signature check needs the transmission headers of a real delivery to a public URL; the sandbox answers

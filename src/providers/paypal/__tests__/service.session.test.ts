@@ -12,8 +12,8 @@ import {
   sessionData,
 } from '../_testing';
 import PayPalProviderService from '../service';
-import { recordedOrder, recordedReply } from './recorded';
-import { errorBody, VERIFIED } from './unrecordable';
+import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
+import { authorizationOf, captureOf, errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -44,10 +44,11 @@ describe('initiatePayment', () => {
         capture_id: null,
       },
     });
+    const unit = { custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } };
     expect(JSON.parse(calls[0]?.body ?? '')).toEqual({
       intent: 'AUTHORIZE',
       payment_source: { paypal: { experience_context: { shipping_preference: 'NO_SHIPPING' } } },
-      purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } }],
+      purchase_units: [unit],
     });
     expect(calls[0]?.headers['paypal-request-id']).toBe('payses_1-create');
   });
@@ -279,7 +280,7 @@ describe('deletePayment', () => {
   it.each(['PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'])(
     'refuses to delete the session and alerts when PayPal holds a %s capture',
     async (status) => {
-      const payments = { ...authorizedPayments, captures: [{ id: 'CAP1', status }] };
+      const payments = { ...authorizedPayments, captures: [captureOf(status)] };
       const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
       const { service, logged } = createService();
 
@@ -324,14 +325,14 @@ describe('deletePayment', () => {
   });
 
   it.each(['REFUNDED', 'DECLINED', 'FAILED'])('deletes the session of a %s capture', async (status) => {
-    mockPayPal(getOrder({ body: order('COMPLETED', { captures: [{ id: 'CAP1', status }] }) }));
+    mockPayPal(getOrder({ body: order('COMPLETED', { captures: [captureOf(status)] }) }));
     const { service } = createService();
 
     expect(await service.deletePayment({ data: sessionData() })).toEqual({ data: sessionData() });
   });
 
   it('does not alert for a refunded capture', async () => {
-    mockPayPal(getOrder({ body: order('COMPLETED', { captures: [{ id: 'CAP1', status: 'REFUNDED' }] }) }));
+    mockPayPal(getOrder({ body: order('COMPLETED', { captures: [captureOf('REFUNDED')] }) }));
     const { service, logged } = createService();
 
     await service.deletePayment({ data: sessionData() });
@@ -353,10 +354,7 @@ describe('deletePayment', () => {
   it('alerts instead of throwing when the void fails', async () => {
     mockPayPal({
       ...getOrder({ body: order('COMPLETED', authorizedPayments) }),
-      'POST /v2/payments/authorizations/AUTH1/void': {
-        status: 422,
-        body: errorBody('UNPROCESSABLE_ENTITY', 'AUTHORIZATION_EXPIRED'),
-      },
+      'POST /v2/payments/authorizations/AUTH1/void': recordedReply('void-authorization', 'void again'),
       'GET /v2/payments/authorizations/AUTH1': recordedReply('order-created', 'get order unknown'),
     });
     const { service, logged, emitted } = createService();
@@ -388,7 +386,7 @@ describe('getPaymentStatus', () => {
     ['VOIDED', order('VOIDED'), 'canceled'],
     ['COMPLETED', order('COMPLETED', authorizedPayments), 'authorized'],
     ['COMPLETED', order('COMPLETED', capturedPayments), 'captured'],
-    ['COMPLETED', order('COMPLETED', { authorizations: [{ id: 'A', status: 'VOIDED' }] }), 'canceled'],
+    ['COMPLETED', order('COMPLETED', { authorizations: [authorizationOf('VOIDED')] }), 'canceled'],
   ])('maps %s to the Medusa status', async (_status, body, expected) => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } });
     const { service } = createService();
@@ -415,7 +413,7 @@ describe('PayPal endpoints used by the provider', () => {
   const verified = { 'POST /v1/notifications/verify-webhook-signature': { body: VERIFIED } };
   const authorizedOrder = { 'GET /v2/checkout/orders/ORDER1': { body: order('COMPLETED', authorizedPayments) } };
   const authorization = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
-  const event = { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP1', custom_id: 'payses_1' } };
+  const event = recordedEvent('PAYMENT.CAPTURE.COMPLETED');
 
   it.each<Operation>([
     [
@@ -435,7 +433,7 @@ describe('PayPal endpoints used by the provider', () => {
       'capturePayment',
       {
         ...authorizedOrder,
-        'POST /v2/payments/authorizations/AUTH1/capture': { body: { id: 'CAP1', status: 'COMPLETED' } },
+        'POST /v2/payments/authorizations/AUTH1/capture': { body: recordedBody('authorize-capture-refund', 'capture') },
       },
       (s) => s.capturePayment({ data: authorization }),
     ],
@@ -443,7 +441,7 @@ describe('PayPal endpoints used by the provider', () => {
       'refundPayment',
       {
         ...capturedOrderRoute(),
-        'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF1', status: 'COMPLETED' } },
+        'POST /v2/payments/captures/CAP1/refund': { body: recordedBody('authorize-capture-refund', 'refund') },
       },
       (s) =>
         s.refundPayment({ amount: 3, data: sessionData({ capture_id: 'CAP1' }), context: { idempotency_key: 'k1' } }),

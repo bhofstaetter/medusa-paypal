@@ -10,8 +10,16 @@ import {
   payPalRefund,
   sessionData,
 } from '../_testing';
+import { recordedBody, recordedReply } from './recorded';
+import { refundOf, refundWithoutBreakdown } from './unrecordable';
 
 const { total_refunded_amount: _cumulative, ...storedBreakdown } = payableBreakdown;
+const recordedRefundAnswer = () => recordedBody<Record<string, unknown>>('authorize-capture-refund', 'refund');
+// A refund PayPal's dashboard made: the recorded refund of the given status without the Medusa marker
+const dashboardRefund = (status: string) => {
+  const { custom_id: _marker, ...refund } = refundOf(status);
+  return refund;
+};
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -19,7 +27,7 @@ describe('refundPayment', () => {
   const captured = sessionData({ capture_id: 'CAP1' });
   const refundRoute = {
     ...capturedOrderRoute(),
-    'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF1', status: 'COMPLETED' } },
+    'POST /v2/payments/captures/CAP1/refund': { body: recordedRefundAnswer() },
   };
 
   it('refunds partially with distinct request ids per refund', async () => {
@@ -41,7 +49,7 @@ describe('refundPayment', () => {
   });
 
   it.each(['FAILED', 'CANCELLED'])('throws when PayPal answers with a %s refund', async (status) => {
-    mockPayPal({ ...capturedOrderRoute(), 'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF1', status } } });
+    mockPayPal({ ...capturedOrderRoute(), 'POST /v2/payments/captures/CAP1/refund': { body: refundOf(status) } });
     const { service } = createService();
 
     await expect(
@@ -52,7 +60,7 @@ describe('refundPayment', () => {
   it('accepts a PENDING refund', async () => {
     mockPayPal({
       ...capturedOrderRoute(),
-      'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF1', status: 'PENDING' } },
+      'POST /v2/payments/captures/CAP1/refund': { body: refundOf('PENDING') },
     });
     const { service } = createService();
 
@@ -98,7 +106,7 @@ describe('refundPayment', () => {
   it('refuses a refund above the rest at PayPal as not allowed and advises to refund at most the rest', async () => {
     mockPayPal({
       ...capturedOrderRoute(),
-      'POST /v2/payments/captures/CAP1/refund': { status: 422, body: recordedRefundAmountExceeded },
+      'POST /v2/payments/captures/CAP1/refund': recordedReply('authorize-capture-refund', 'refund too much'),
     });
     const { service } = createService();
 
@@ -107,7 +115,7 @@ describe('refundPayment', () => {
     ).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
       message:
-        'PayPal refund failed: 422 REFUND_AMOUNT_EXCEEDED (debug id f9253235bbe27); PayPal refunded nothing of 116.01 EUR: the amount exceeds what is left to refund on capture CAP1 at PayPal; refund at most the rest, with a new idempotency key if the request carried one',
+        'PayPal refund failed: 422 REFUND_AMOUNT_EXCEEDED (debug id debug17); PayPal refunded nothing of 116.01 EUR: the amount exceeds what is left to refund on capture CAP1 at PayPal; refund at most the rest, with a new idempotency key if the request carried one',
     });
   });
 
@@ -129,27 +137,6 @@ describe('refundPayment', () => {
     });
   });
 });
-
-const recordedRefundAmountExceeded = {
-  name: 'UNPROCESSABLE_ENTITY',
-  message: 'The requested action could not be performed, semantically incorrect, or failed business validation.',
-  debug_id: 'f9253235bbe27',
-  details: [
-    {
-      issue: 'REFUND_AMOUNT_EXCEEDED',
-      field: '/amount/value',
-      value: '116.01',
-      description: 'The refund amount must be less than or equal to the capture amount that has not yet been refunded.',
-      location: 'body',
-    },
-  ],
-  links: [
-    {
-      href: 'https://developer.paypal.com/docs/api/payments/v2/#error-REFUND_AMOUNT_EXCEEDED',
-      rel: 'information_link',
-    },
-  ],
-};
 
 const getRefund = (refund: unknown, ...heldAtPayPal: object[]) => ({
   ...capturedOrderRoute(...heldAtPayPal),
@@ -197,8 +184,8 @@ describe('refundPayment recording a refund made in PayPal', () => {
     ['no capture link', payPalRefund({ links: [] }), 'capture CAP1'],
     ['a different amount', payPalRefund({ amount: { currency_code: 'EUR', value: '2.00' } }), 'differs'],
     ['a different currency', payPalRefund({ amount: { currency_code: 'USD', value: '3.00' } }), 'differs'],
-    ['status PENDING', payPalRefund({ status: 'PENDING' }), 'PENDING'],
-    ['status FAILED', payPalRefund({ status: 'FAILED' }), 'FAILED'],
+    ['status PENDING', dashboardRefund('PENDING'), 'PENDING'],
+    ['status FAILED', dashboardRefund('FAILED'), 'FAILED'],
   ])('refuses a refund with %s and sends no refund request', async (_name, refund, message) => {
     const calls = mockPayPal(getRefund(refund));
 
@@ -242,7 +229,7 @@ describe('refundPayment recording a refund made in PayPal', () => {
   it('sends a refund request for a key that carries no PayPal refund id', async () => {
     const calls = mockPayPal({
       ...capturedOrderRoute(),
-      'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF9', status: 'COMPLETED' } },
+      'POST /v2/payments/captures/CAP1/refund': { body: { ...recordedRefundAnswer(), id: 'REF9' } },
     });
     const { service } = createService();
 
@@ -254,12 +241,12 @@ describe('refundPayment recording a refund made in PayPal', () => {
 
     expect({ methods: calls.map((call) => call.method), data: result.data }).toEqual({
       methods: ['GET', 'POST'],
-      data: { ...captured, paypal_refund_ids: ['REF9'] },
+      data: { ...captured, paypal_refund_ids: ['REF9'], seller_payable_breakdowns: { REF9: storedBreakdown } },
     });
   });
 
   it('names the PayPal operation when the refund cannot be read', async () => {
-    mockPayPal({ 'GET /v2/payments/refunds/REF1': { status: 404, body: errorBody('RESOURCE_NOT_FOUND') } });
+    mockPayPal({ 'GET /v2/payments/refunds/REF1': recordedReply('order-created', 'get order unknown') });
 
     await expect(record()).rejects.toThrow('PayPal get refund failed: 404');
   });
@@ -293,7 +280,7 @@ describe('refund fees', () => {
     mockPayPal({
       ...capturedOrderRoute(),
       'POST /v2/payments/captures/CAP1/refund': {
-        body: { id: 'REF7', status: 'COMPLETED', seller_payable_breakdown: payableBreakdown },
+        body: { ...recordedRefundAnswer(), id: 'REF7' },
       },
     });
     const { service } = createService();
@@ -307,17 +294,19 @@ describe('refund fees', () => {
     });
   });
 
+  const cumulativeBreakdown = {
+    ...payableBreakdown,
+    total_refunded_amount: { currency_code: 'EUR', value: '40.00' },
+  };
+
   it('does not store total_refunded_amount, which PayPal reports cumulatively at query time', async () => {
     mockPayPal({
       ...capturedOrderRoute(),
       'POST /v2/payments/captures/CAP1/refund': {
         body: {
+          ...recordedRefundAnswer(),
           id: 'REF7',
-          status: 'COMPLETED',
-          seller_payable_breakdown: {
-            ...payableBreakdown,
-            total_refunded_amount: { currency_code: 'EUR', value: '40.00' },
-          },
+          seller_payable_breakdown: cumulativeBreakdown,
         },
       },
     });
@@ -329,7 +318,7 @@ describe('refund fees', () => {
   });
 
   it('stores the breakdown of a refund made in PayPal and keeps the earlier ones', async () => {
-    mockPayPal(getRefund(payPalRefund({ seller_payable_breakdown: payableBreakdown })));
+    mockPayPal(getRefund(payPalRefund()));
     const { service } = createService();
     const earlier = { REF0: { gross_amount: { currency_code: 'EUR', value: '1.00' } } };
 
@@ -348,7 +337,7 @@ describe('refund fees', () => {
   it('keeps the breakdowns of earlier refunds when PayPal sends none for this one', async () => {
     mockPayPal({
       ...capturedOrderRoute(),
-      'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF7', status: 'COMPLETED' } },
+      'POST /v2/payments/captures/CAP1/refund': { body: { ...refundWithoutBreakdown(), id: 'REF7' } },
     });
     const { service } = createService();
 
@@ -363,7 +352,7 @@ describe('refund fees', () => {
   it('ignores a stored breakdown list that is no object', async () => {
     mockPayPal({
       ...capturedOrderRoute(),
-      'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF7', status: 'COMPLETED' } },
+      'POST /v2/payments/captures/CAP1/refund': { body: { ...refundWithoutBreakdown(), id: 'REF7' } },
     });
     const { service } = createService();
 
@@ -377,7 +366,7 @@ describe('refundPayment of a Medusa refund', () => {
   it('stores the PayPal refund id', async () => {
     mockPayPal({
       ...capturedOrderRoute(),
-      'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF7', status: 'COMPLETED' } },
+      'POST /v2/payments/captures/CAP1/refund': { body: { ...recordedRefundAnswer(), id: 'REF7' } },
     });
     const { service } = createService();
 

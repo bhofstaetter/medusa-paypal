@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
 import { PayPalClient } from '../client';
 import PayPalProviderService from '../service';
-import { recordedBody, recordedOrder, recordedReply } from './recorded';
+import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers());
@@ -402,7 +402,9 @@ describe('path ids', () => {
   });
 
   it('accepts a payment id of 64 characters', async () => {
-    const { apiRequests } = stubPayPal({ api: [json(order('COMPLETED')), json({ id: 'REF1', status: 'COMPLETED' })] });
+    const { apiRequests } = stubPayPal({
+      api: [json(order('COMPLETED')), json(recordedBody('authorize-capture-refund', 'refund'))],
+    });
 
     await refundOf('A'.repeat(64));
 
@@ -436,10 +438,7 @@ const abortTimeouts = () => {
 const unavailable = (retryAfter: string) => () =>
   json(errorBody('SERVICE_UNAVAILABLE'), 503, { 'Retry-After': retryAfter });
 describe('call limits of the provider clients', () => {
-  const event = {
-    event_type: 'PAYMENT.CAPTURE.COMPLETED',
-    resource: { id: 'CAP1', custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } },
-  };
+  const event = recordedEvent('PAYMENT.CAPTURE.COMPLETED');
   const signedWebhook = () =>
     createService().service.getWebhookActionAndData({
       data: event,

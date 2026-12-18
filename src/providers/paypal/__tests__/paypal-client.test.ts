@@ -2,9 +2,9 @@ import { errorHandler } from '@medusajs/framework/http';
 import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { capturedOrderRoute, createService, mockPayPal, order, sessionData } from '../_testing';
+import { authorizationAged, capturedOrderRoute, createService, mockPayPal, order, sessionData } from '../_testing';
 import { PayPalClient } from '../client';
-import { recordedBody, recordedReply } from './recorded';
+import { recordedBody, recordedEvent, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers());
@@ -100,7 +100,7 @@ describe('path ids', () => {
 
   it('rejects an authorization id with an invalid format without sending a request', async () => {
     const calls = stubPayPal({
-      body: JSON.stringify(order('COMPLETED', { authorizations: [{ id: 'AUTH1?x=1', status: 'CREATED' }] })),
+      body: JSON.stringify(order('COMPLETED', { authorizations: [authorizationAged('AUTH1?x=1', 0)] })),
     });
     const { service } = createService();
 
@@ -205,10 +205,7 @@ describe('retries', () => {
   it('retries the webhook signature check', async () => {
     const calls = stubPayPal({ status: 503 }, { body: JSON.stringify(VERIFIED) });
     const { service } = createService();
-    const event = {
-      event_type: 'PAYMENT.CAPTURE.COMPLETED',
-      resource: { id: 'CAP1', custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } },
-    };
+    const event = recordedEvent('PAYMENT.CAPTURE.COMPLETED');
 
     const result = service.getWebhookActionAndData({
       data: event,
@@ -237,7 +234,7 @@ describe('retries', () => {
         attempts += 1;
         return attempts === 1
           ? recordedReply('order-created', 'authorize in progress')
-          : { status: 201, body: { id: 'REF1', status: 'COMPLETED' } };
+          : { status: 201, body: recordedBody('authorize-capture-refund', 'refund') };
       },
     });
     const result = refund();

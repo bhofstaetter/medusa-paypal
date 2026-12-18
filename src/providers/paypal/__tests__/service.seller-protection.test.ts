@@ -111,10 +111,11 @@ describe('initiatePayment seller protection', () => {
     async (paypalCheckout) => {
       const body = await sentOrder(paypalCheckout);
 
+      const plainUnit = { custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '210.00' } };
       expect(body).toEqual({
         intent: 'AUTHORIZE',
         payment_source: { paypal: { experience_context: { shipping_preference: 'NO_SHIPPING' } } },
-        purchase_units: [{ custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '210.00' } }],
+        purchase_units: [plainUnit],
       });
     },
   );

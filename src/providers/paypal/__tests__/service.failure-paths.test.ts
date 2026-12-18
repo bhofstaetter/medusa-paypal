@@ -11,7 +11,7 @@ import {
   sessionData,
 } from '../_testing';
 import { recordedBody, recordedOrder, recordedReply } from './recorded';
-import { errorBody } from './unrecordable';
+import { authorizationOf, captureOf, errorBody } from './unrecordable';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T12:00:00Z') }));
 afterEach(() => {
@@ -34,7 +34,7 @@ describe('request headers', () => {
     const calls = mockPayPal({
       ...getOrder(order('APPROVED')),
       'POST /v2/checkout/orders/ORDER1/authorize': { body: order('COMPLETED', authorizedPayments) },
-      'POST /v2/payments/captures/CAP1/refund': { body: { id: 'REF1', status: 'COMPLETED' } },
+      'POST /v2/payments/captures/CAP1/refund': { body: recordedBody('authorize-capture-refund', 'refund') },
     });
     const { service } = createService();
     await service.authorizePayment({ data: sessionData() });
@@ -50,7 +50,7 @@ describe('request headers', () => {
   it('asks PayPal for the representation on capture', async () => {
     const calls = mockPayPal({
       ...getOrder(order('COMPLETED', authorizedPayments)),
-      'POST /v2/payments/authorizations/AUTH1/capture': { body: { id: 'CAP1', status: 'COMPLETED' } },
+      'POST /v2/payments/authorizations/AUTH1/capture': { body: recordedBody('authorize-capture-refund', 'capture') },
     });
     const { service } = createService();
 
@@ -128,7 +128,7 @@ const reauthorize = (reply: { status?: number; body?: unknown }) => ({
 
 describe('reauthorization failures', () => {
   it('refuses a reauthorization that PayPal did not create', async () => {
-    mockPayPal({ ...aged(), ...reauthorize({ status: 201, body: { id: 'AUTH2', status: 'PENDING' } }) });
+    mockPayPal({ ...aged(), ...reauthorize({ status: 201, body: { ...authorizationOf('PENDING'), id: 'AUTH2' } }) });
     const { service } = createService();
 
     await expect(service.capturePayment({ data: authorized })).rejects.toMatchObject({
@@ -155,10 +155,7 @@ describe('reauthorization failures', () => {
     mockPayPal({
       ...aged(),
       ...reauthorize({ status: 422, body: errorBody('UNPROCESSABLE_ENTITY', 'AUTH_CURRENCY_MISMATCH') }),
-      'POST /v2/payments/authorizations/AUTH1/capture': {
-        status: 422,
-        body: errorBody('UNPROCESSABLE_ENTITY', 'AUTHORIZATION_EXPIRED'),
-      },
+      'POST /v2/payments/authorizations/AUTH1/capture': recordedReply('authorize-capture-refund', 'capture expired'),
     });
     const { service } = createService();
 
@@ -226,7 +223,7 @@ describe('refundPayment', () => {
 
 describe('cancelPayment', () => {
   it('names the capture that blocks the cancellation', async () => {
-    mockPayPal(getOrder(order('COMPLETED', { captures: [{ id: 'CAP9', status: 'PENDING' }] })));
+    mockPayPal(getOrder(order('COMPLETED', { captures: [{ ...captureOf('PENDING'), id: 'CAP9' }] })));
     const { service } = createService();
 
     const cancel = service.cancelPayment({ data: sessionData(), context: { idempotency_key: 'pay_1' } });
@@ -256,10 +253,7 @@ describe('cancelPayment', () => {
   it('rethrows the void error when the authorization cannot be looked up either and raises a void-failed alarm', async () => {
     mockPayPal({
       ...getOrder(order('COMPLETED', authorizedPayments)),
-      'POST /v2/payments/authorizations/AUTH1/void': {
-        status: 422,
-        body: errorBody('UNPROCESSABLE_ENTITY', 'AUTHORIZATION_EXPIRED'),
-      },
+      'POST /v2/payments/authorizations/AUTH1/void': recordedReply('void-authorization', 'void again'),
       'GET /v2/payments/authorizations/AUTH1': notFound,
     });
     const { service, emitted } = createService();
