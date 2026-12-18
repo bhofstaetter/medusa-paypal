@@ -214,6 +214,7 @@ PAYPAL_WEBHOOK_ID=<ID of the webhook>
 | understand an alert or a log line                                  | [Alerts](docs/alerts.md)                   |
 | fix a problem: money without order, no mails, outage, restore      | [Troubleshooting](docs/troubleshooting.md) |
 | go live, run routine tasks, update, shut down                      | [Operations](docs/operations.md)           |
+| see what changed and what to do when updating                      | [Release notes](docs/release-notes.md)     |
 | copy working code: `medusa-config.ts`, checkout, payment link page | [Examples](examples/)                      |
 
 ## License

@@ -148,7 +148,8 @@ With manual capture, the open authorizations add one call per payment not yet ca
 ## Update
 
 - This package version runs from Medusa 2.23 and is tested only with 2.23.2
-  ([compatibility](../README.md#compatibility)). The changes per version are in the
+  ([compatibility](../README.md#compatibility)). What to do when updating, and the changes per version, are in the
+  [release notes](release-notes.md); the commit list is in the
   [GitHub releases](https://github.com/bhofstaetter/medusa-paypal/releases).
 - Several protections depend on Medusa internals of the tested version: the lists of guarded admin and store routes and
   of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion and payment
