@@ -1,15 +1,21 @@
+import type { IEventBusModuleService } from '@medusajs/framework/types';
+import { Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
+import { authorizationOf } from '../src/providers/paypal/__tests__/unrecordable';
 import {
   PAYPAL_ORDER_ID,
+  SIGNED_HEADERS,
   completeCart,
+  eventually,
   createCart,
   fakePayPal,
   loginAsAdmin,
   paymentOfCart,
   seedStore,
   startPayPalSession,
+  webhookEvent,
 } from './helpers';
 
 // Read by examples/backend/medusa-config.ts when the runner loads it: PayPal orders get intent AUTHORIZE
@@ -46,6 +52,39 @@ medusaIntegrationTestRunner({
       expect(after.captured_at).toEqual(expect.any(Date));
       expect(after.data).toMatchObject({ authorization_id: 'AUTH1', capture_id: 'CAP1', paypal_refund_ids: ['REF1'] });
       expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([30]);
+    });
+
+    it('alerts when the authorization of a placed order is voided at PayPal', async () => {
+      const store = await seedStore(getContainer());
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
+        paypal.state.status = 'COMPLETED';
+        paypal.state.payments = { authorizations: [paypal.authorization()] };
+        return { status: 201, body: paypal.orderBody() };
+      };
+      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      const alerts: unknown[] = [];
+      getContainer()
+        .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
+        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+          subscriberId: 'test-paypal-alert-void',
+        });
+      // The merchant voids the authorization in PayPal; the order stays COMPLETED there, as recorded
+      const voided = { ...authorizationOf('VOIDED'), amount: paypal.amount(), custom_id: paypal.state.unit?.custom_id };
+      paypal.state.payments = { authorizations: [voided] };
+
+      const hook = await api.post(
+        '/hooks/payment/pp_paypal_paypal',
+        webhookEvent('WH-1', 'PAYMENT.AUTHORIZATION.VOIDED', voided),
+        { headers: SIGNED_HEADERS },
+      );
+
+      expect(hook.status).toBe(200);
+      const [alert] = await eventually(async () => (alerts.length > 0 ? alerts : undefined));
+      expect(alert).toMatchObject({ kind: 'authorization-lost-at-paypal', ids: { authorization_id: 'AUTH1' } });
     });
   },
 });

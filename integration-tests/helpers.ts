@@ -242,6 +242,11 @@ function refundAnswer(call: Call) {
   };
 }
 
+// A recorded webhook event of this type carrying the resource as PayPal holds it for this checkout
+export function webhookEvent(id: string, eventType: string, resource: object) {
+  return { ...recordedEvent(eventType), id, resource };
+}
+
 // PayPal as seen by one checkout: recorded answers carrying the session and amount of Medusa's create request; the test
 // moves the order's state. The recorded fee breakdowns stay those of the recorded 10.50 EUR payment.
 export function fakePayPal() {
@@ -303,10 +308,8 @@ export function fakePayPal() {
     body: { ...recordedBody<object>('authorize-capture-refund', 'capture'), amount: amount() },
   });
   // A recorded webhook event of this type about this checkout's capture
-  const captureEvent = (id: string, eventType = 'PAYMENT.CAPTURE.COMPLETED') => {
-    const event = recordedEvent(eventType);
-    return { ...event, id, resource: { ...event.resource, ...capture(), id: 'CAP1' } };
-  };
+  const captureEvent = (id: string, eventType = 'PAYMENT.CAPTURE.COMPLETED') =>
+    webhookEvent(id, eventType, { ...recordedEvent(eventType).resource, ...capture(), id: 'CAP1' });
   return {
     state,
     routes,
