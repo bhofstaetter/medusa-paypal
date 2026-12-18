@@ -148,14 +148,16 @@ Without the conditional entry, the backend does not start with an empty client I
 
 ## Provider options
 
-| Option            | Required | Default   | Meaning                                               |
-| ----------------- | -------- | --------- | ----------------------------------------------------- |
-| `client_id`       | yes      | –         | Client ID of the REST app                             |
-| `client_secret`   | yes      | –         | Secret of the REST app                                |
-| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check         |
-| `environment`     | no       | `sandbox` | `sandbox` or `production`                             |
-| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                 |
-| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds |
+| Option            | Required | Default   | Meaning                                                                 |
+| ----------------- | -------- | --------- | ----------------------------------------------------------------------- |
+| `client_id`       | yes      | –         | Client ID of the REST app                                               |
+| `client_secret`   | yes      | –         | Secret of the REST app                                                  |
+| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check                           |
+| `environment`     | no       | `sandbox` | `sandbox` or `production`                                               |
+| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                                   |
+| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds                   |
+| `brand_name`      | no       | none      | Shop name PayPal shows the buyer instead of the account's business name |
+| `soft_descriptor` | no       | none      | Text after your account's descriptor on the buyer's card statement      |
 
 `retrievePayment` returns the plugin's payment data (session and PayPal order ID, intent, amount, currency, live order
 status, authorization and capture ID) and by default no buyer data. Medusa itself does not call it. To add parts of the
@@ -168,6 +170,12 @@ options: {
   // retrieve_fields: ['payer.email_address', 'purchase_units.shipping', 'payment_source'],
 },
 ```
+
+`brand_name` and `soft_descriptor` go into every new PayPal order, also those of payment links; orders created before a
+change keep their values. PayPal shows the brand name on its payment page and returns it in the order under
+`purchase_units[].payee.display_data.brand_name`. The statement shows `PAYPAL *`, the descriptor from the account's
+payment receiving preferences and then the soft descriptor, cut at 22 characters in total. Without the options the order
+request is the same as before.
 
 Missing or invalid values:
 
@@ -182,6 +190,11 @@ Missing or invalid values:
   stops with
   `PayPal option "retrieve_fields" must be a list of dot paths into the PayPal order, such as "payer.email_address"`,
   followed by the first invalid entry.
+- `brand_name` empty, longer than 127 characters or with a line break: the start stops with
+  `PayPal option "brand_name" must be 1 to 127 characters on one line`.
+- `soft_descriptor` empty, longer than 22 characters (PayPal cuts the rest off) or with other characters than PayPal
+  lists: the start stops with
+  `PayPal option "soft_descriptor" must be 1 to 22 characters of A-Z, a-z, 0-9, space, dash, period and asterisk`.
 
 ## Environment variables
 
@@ -197,7 +210,13 @@ Missing or invalid values:
 | `SHOP_NOTIFICATION_LOCALE`                 | plugin  | Language of alerts and mails ([Languages](#languages))   |
 | `REDIS_URL` (any name)                     | config  | Medusa's Redis modules, from two backend processes on    |
 
-Values take effect after a restart. Missing or invalid values:
+Values take effect after a restart. `brand_name` and `soft_descriptor` go into every new PayPal order, also those of
+payment links; orders created before a change keep their values. PayPal shows the brand name on its payment page and
+returns it in the order under `purchase_units[].payee.display_data.brand_name`. The statement shows `PAYPAL *`, the
+descriptor from the account's payment receiving preferences and then the soft descriptor, cut at 22 characters in total.
+Without the options the order request is the same as before.
+
+Missing or invalid values:
 
 - `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`: see the options `client_id`, `client_secret`.
 - `PAYPAL_WEBHOOK_ID`: see the option `webhook_id`.

@@ -1,0 +1,272 @@
+{
+  "scenario": "order-created-branded",
+  "exchanges": [
+    {
+      "name": "create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING",
+                "brand_name": "Muster Shop"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "soft_descriptor": "MUSTER SHOP"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ",
+                "display_data": {
+                  "brand_name": "Muster Shop"
+                }
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "MUSTER SHOP"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ",
+                "display_data": {
+                  "brand_name": "Muster Shop"
+                }
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "MUSTER SHOP"
+            }
+          ],
+          "create_time": "2026-01-01T00:00:00Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "create order long soft descriptor",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create-long",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "soft_descriptor": "MUSTER SHOP ORDER 1234567890"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "CAPTURE",
+          "status": "CREATED",
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "MUSTER SHOP ORDER 1234"
+            }
+          ],
+          "create_time": "2026-01-01T00:00:02Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER2",
+              "rel": "approve",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2/capture",
+              "rel": "capture",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order long soft descriptor",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER2",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "CAPTURE",
+          "status": "CREATED",
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "MUSTER SHOP ORDER 1234"
+            }
+          ],
+          "create_time": "2026-01-01T00:00:02Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER2",
+              "rel": "approve",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2/capture",
+              "rel": "capture",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

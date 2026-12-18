@@ -122,3 +122,35 @@ it('order-created-with-details', async () => {
     await step('get order updated', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
   });
 });
+
+// The order body with the options brand_name and soft_descriptor, and what PayPal makes of a soft descriptor
+// longer than the 22 characters its answer schema allows
+it('order-created-branded', async () => {
+  await recordScenario('order-created-branded', async ({ client, sessionId, step }) => {
+    const service = sandboxService({ auto_capture: true, brand_name: 'Muster Shop', soft_descriptor: 'MUSTER SHOP' });
+    const session_id = sessionId('payses_1');
+    const { id } = await step('create order', () =>
+      service.initiatePayment({ amount: 10.5, currency_code: 'eur', data: { session_id } }),
+    );
+    await step('get order', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
+    const long = await step('create order long soft descriptor', () =>
+      client.request<{ id: string }>('create order', 'POST', '/v2/checkout/orders', {
+        body: {
+          intent: 'CAPTURE',
+          purchase_units: [
+            {
+              custom_id: session_id,
+              amount: { currency_code: 'EUR', value: '10.50' },
+              soft_descriptor: 'MUSTER SHOP ORDER 1234567890',
+            },
+          ],
+        },
+        requestId: `${session_id}-create-long`,
+        representation: true,
+      }),
+    );
+    await step('get order long soft descriptor', () =>
+      client.request('get order', 'GET', `/v2/checkout/orders/${long.id}`),
+    );
+  });
+});

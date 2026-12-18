@@ -48,3 +48,35 @@ describe('validateOptions', () => {
     );
   });
 });
+
+describe('validateOptions brand_name', () => {
+  const message = 'PayPal option "brand_name" must be 1 to 127 characters on one line';
+
+  it.each([undefined, 'Muster Shop GmbH', 'ä'.repeat(127), '🛒'.repeat(127)])('accepts %j', (brand_name) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).not.toThrow();
+  });
+
+  it.each(['', 'a'.repeat(128), '🛒'.repeat(128), 'Muster\nShop', 'Muster\rShop', 5, null])(
+    'refuses %j',
+    (brand_name) => {
+      expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).toThrow(
+        expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+      );
+    },
+  );
+});
+
+describe('validateOptions soft_descriptor', () => {
+  const message =
+    'PayPal option "soft_descriptor" must be 1 to 22 characters of A-Z, a-z, 0-9, space, dash, period and asterisk';
+
+  it.each([undefined, 'MUSTER SHOP', 'Shop-1.*', 'a'.repeat(22)])('accepts %j', (soft_descriptor) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, soft_descriptor })).not.toThrow();
+  });
+
+  it.each(['', 'a'.repeat(23), 'Café', 'Shop & Co', 'Shop_1', 'Shop\n', 5, null])('refuses %j', (soft_descriptor) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, soft_descriptor })).toThrow(
+      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+    );
+  });
+});

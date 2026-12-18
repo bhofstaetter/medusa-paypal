@@ -81,6 +81,8 @@ type Options = {
   environment?: PayPalEnvironment;
   auto_capture?: boolean;
   retrieve_fields?: string[];
+  brand_name?: string;
+  soft_descriptor?: string;
 };
 
 // The payment module's own service for its sessions, from the module container every provider receives
@@ -101,7 +103,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
   private readonly logger: Logger;
   private readonly eventBus: IEventBusModuleService;
   private readonly moduleContainer: InjectedDependencies;
-  private readonly settings: Required<Omit<Options, 'retrieve_fields'>>;
+  private readonly settings: Options & Required<Pick<Options, 'environment' | 'auto_capture'>>;
   private readonly retrievedFields: ReturnType<typeof selectionOf>;
   private readonly client: PayPalClient;
   private readonly moneyClient: PayPalClient;
@@ -137,11 +139,17 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const details = checkoutDetailsOf(input.data);
     const shipping = details && shippingOf(details);
     const lines = details && orderLinesOf(details, currencyCode, amount);
+    const { brand_name, soft_descriptor } = this.settings;
     const order = await this.client.request<PayPalOrder>('create order', 'POST', '/v2/checkout/orders', {
       body: {
         intent,
         payment_source: {
-          paypal: { experience_context: { shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING' } },
+          paypal: {
+            experience_context: {
+              shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
+              ...(brand_name && { brand_name }),
+            },
+          },
         },
         purchase_units: [
           {
@@ -149,6 +157,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
             amount: { currency_code: currencyCode, value: amount, ...(lines && { breakdown: lines.breakdown }) },
             ...(lines && { items: lines.items }),
             ...(shipping && { shipping }),
+            ...(soft_descriptor && { soft_descriptor }),
           },
         ],
       },

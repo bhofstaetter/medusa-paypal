@@ -53,6 +53,8 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
 type ServiceOptions = {
   auto_capture?: boolean;
   retrieve_fields?: string[] | undefined;
+  brand_name?: string;
+  soft_descriptor?: string;
   failingEventBus?: boolean;
   // Sessions Medusa's database does not hold, e.g. deleted by another backend process
   missingSessions?: string[];

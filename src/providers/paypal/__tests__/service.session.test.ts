@@ -45,12 +45,33 @@ describe('initiatePayment', () => {
       },
     });
     const unit = { custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } };
-    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({
-      intent: 'AUTHORIZE',
-      payment_source: { paypal: { experience_context: { shipping_preference: 'NO_SHIPPING' } } },
-      purchase_units: [unit],
-    });
+    expect(calls[0]?.body).toBe(
+      JSON.stringify({
+        intent: 'AUTHORIZE',
+        payment_source: { paypal: { experience_context: { shipping_preference: 'NO_SHIPPING' } } },
+        purchase_units: [unit],
+      }),
+    );
     expect(calls[0]?.headers['paypal-request-id']).toBe('payses_1-create');
+  });
+
+  it('sends brand_name and soft_descriptor when they are configured', async () => {
+    const calls = mockPayPal({ 'POST /v2/checkout/orders': recordedReply('order-created-branded', 'create order') });
+    const { service } = createService({ brand_name: 'Muster Shop', soft_descriptor: 'MUSTER SHOP' });
+
+    await service.initiatePayment({ amount: 10.5, currency_code: 'eur', data: { session_id: 'payses_1' } });
+
+    expect(calls[0]?.body).toBe(
+      JSON.stringify({
+        intent: 'CAPTURE',
+        payment_source: {
+          paypal: { experience_context: { shipping_preference: 'NO_SHIPPING', brand_name: 'Muster Shop' } },
+        },
+        purchase_units: [
+          { custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' }, soft_descriptor: 'MUSTER SHOP' },
+        ],
+      }),
+    );
   });
 
   it('overwrites forged settlement ids and drops foreign keys', async () => {

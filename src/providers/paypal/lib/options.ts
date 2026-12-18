@@ -6,7 +6,22 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `PayPal option "${name}" is required`);
     }
   }
-  const { environment, auto_capture, retrieve_fields } = options;
+  const { environment, auto_capture, retrieve_fields, brand_name, soft_descriptor } = options;
+  if (brand_name !== undefined && !(typeof brand_name === 'string' && BRAND_NAME.test(brand_name))) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      'PayPal option "brand_name" must be 1 to 127 characters on one line',
+    );
+  }
+  if (
+    soft_descriptor !== undefined &&
+    !(typeof soft_descriptor === 'string' && SOFT_DESCRIPTOR.test(soft_descriptor))
+  ) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      'PayPal option "soft_descriptor" must be 1 to 22 characters of A-Z, a-z, 0-9, space, dash, period and asterisk',
+    );
+  }
   if (auto_capture !== undefined && typeof auto_capture !== 'boolean') {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
@@ -34,6 +49,11 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
   }
 }
 
+// checkout_orders_v2.json paypal_wallet_experience_context.brand_name: minLength 1, maxLength 127, pattern ^.*$
+const BRAND_NAME = /^.{1,127}$/u;
+// checkout_orders_v2.json purchase_unit.soft_descriptor: PayPal cuts the request field to the 22 characters
+// of its answer schema, which lists these as the supported characters
+const SOFT_DESCRIPTOR = /^[A-Za-z0-9 .*-]{1,22}$/;
 const PATH = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 const FORBIDDEN_SEGMENTS = new Set(['constructor', 'prototype']);
 
