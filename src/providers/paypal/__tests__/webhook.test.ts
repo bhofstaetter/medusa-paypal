@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { deletedSessionAlertOf, orderIdOf, reconcileRequestOf } from '../lib/webhook';
+import {
+  deletedSessionAlertOf,
+  orderIdOf,
+  reconcileRequestOf,
+  webhookAlertLogOf,
+  webhookAlertOf,
+} from '../lib/webhook';
 import type { WebhookEvent } from '../lib/webhook';
 import { recordedBody, recordedEvent } from './recorded';
 
@@ -87,5 +93,17 @@ describe('deletedSessionAlertOf', () => {
       ids: { session_id: 'payses_1', resource_id: resourceId },
       amount,
     });
+  });
+});
+
+describe('a dispute PayPal opened on a captured order', () => {
+  // The real event names the session only in its disputed transaction (recording dispute-hold)
+  const dispute = recordedBody<WebhookEvent>('dispute-hold', 'event CUSTOMER.DISPUTE.CREATED');
+
+  it('names the session in the alert and in the log', () => {
+    expect([webhookAlertOf(dispute).ids, webhookAlertLogOf(dispute)]).toEqual([
+      { resource_id: 'PP-D-1', custom_id: 'payses_1', capture_id: 'CAP1' },
+      '[paypal] ALERT webhook {"event_type":"CUSTOMER.DISPUTE.CREATED","resource_id":"PP-D-1","custom_id":"payses_1"}',
+    ]);
   });
 });

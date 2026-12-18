@@ -12,7 +12,8 @@ type Resource = {
   amount?: Partial<PayPalAmount>;
   // Legacy dispute events (RISK.DISPUTE.CREATED) write currency instead of currency_code
   dispute_amount?: Partial<PayPalAmount> & { currency?: string };
-  disputed_transactions?: { seller_transaction_id?: string }[];
+  // a dispute names the session only in custom of its disputed transaction
+  disputed_transactions?: { seller_transaction_id?: string; custom?: string }[];
   status?: string;
   links?: { href: string; rel: string }[];
   // Legacy (v1) refund events name the refunded capture as sale_id instead of a link up
@@ -118,7 +119,7 @@ export function webhookAlertLogOf(event: WebhookEvent): string {
   return `[paypal] ALERT webhook ${JSON.stringify({
     event_type: event.event_type,
     resource_id: resource?.id ?? resource?.dispute_id,
-    custom_id: resource?.custom_id,
+    custom_id: resource?.custom_id ?? resource?.disputed_transactions?.[0]?.custom,
     amount: resource?.amount,
   })}`;
 }
@@ -150,7 +151,7 @@ export function webhookAlertOf(event: WebhookEvent): PayPalAlert {
     reference: resource?.id ?? event.id ?? '',
     ids: {
       resource_id: resource?.id ?? resource?.dispute_id,
-      custom_id: resource?.custom_id,
+      custom_id: resource?.custom_id ?? resource?.disputed_transactions?.[0]?.custom,
       capture_id: resource?.disputed_transactions?.[0]?.seller_transaction_id,
     },
     amount: resource?.amount ?? disputeAmountOf(resource?.dispute_amount),
