@@ -39,7 +39,8 @@ async function alertNotPermitted(container: MedusaContainer, logger: Logger, err
 
 class NotPermitted extends Error {}
 
-async function searchWindow(logger: Logger, client: PayPalClient, start: Date, end: Date) {
+// Shared by the hourly run and the admin status page, which reads the last minute to prove the permission
+export function searchPage(client: PayPalClient, start: Date, end: Date, page: number) {
   const window = new URLSearchParams({
     start_date: rfc3339(start),
     end_date: rfc3339(end),
@@ -47,20 +48,24 @@ async function searchWindow(logger: Logger, client: PayPalClient, start: Date, e
     balance_affecting_records_only: 'N',
     page_size: '500',
   });
+  return client.request<SearchPage>('transaction search', 'GET', `/v1/reporting/transactions?${window}&page=${page}`);
+}
+
+// How PayPal refuses an app without the Transaction Search permission
+export const isSearchNotPermitted = (error: unknown): error is PayPalApiError =>
+  error instanceof PayPalApiError && error.httpStatus === 403;
+
+async function searchWindow(logger: Logger, client: PayPalClient, start: Date, end: Date) {
   const transactions: TransactionInfo[] = [];
   let totalPages = 1;
   for (let page = 1; page <= totalPages; page++) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- pages sequentially, to spare PayPal rate limits
-      const body = await client.request<SearchPage>(
-        'transaction search',
-        'GET',
-        `/v1/reporting/transactions?${window}&page=${page}`,
-      );
+      const body = await searchPage(client, start, end, page);
       transactions.push(...(body.transaction_details ?? []).flatMap(({ transaction_info }) => transaction_info ?? []));
       totalPages = body.total_pages ?? 1;
     } catch (error) {
-      if (error instanceof PayPalApiError && error.httpStatus === 403) {
+      if (isSearchNotPermitted(error)) {
         throw new NotPermitted(errorMessageOf(error), { cause: error });
       }
       // A failed page does not hide the later ones; the next runs read it again

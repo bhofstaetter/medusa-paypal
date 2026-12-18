@@ -23,6 +23,20 @@ const MISSING_KIND = 'webhook-events-missing';
 // Once a day, in the run of this UTC hour
 const CHECK_HOUR = 0;
 
+// The webhook's URL and the required events it does not send; shared by the daily check and the admin status page
+export async function webhookSubscriptionOf(client: PayPalClient, webhookId: string) {
+  const { url, event_types = [] } = await client.request<{ url?: string; event_types?: { name: string }[] }>(
+    'get webhook',
+    'GET',
+    `/v1/notifications/webhooks/${pathId('webhook', webhookId)}`,
+  );
+  const subscribed = new Set(event_types.map(({ name }) => name));
+  return {
+    url,
+    missing: subscribed.has('*') ? [] : REQUIRED_WEBHOOK_EVENTS.filter((name) => !subscribed.has(name)),
+  };
+}
+
 export async function checkWebhookSubscription(container: MedusaContainer, client: PayPalClient, now: Date) {
   if (now.getUTCHours() !== CHECK_HOUR) {
     return;
@@ -32,19 +46,13 @@ export async function checkWebhookSubscription(container: MedusaContainer, clien
   if (!webhookId) {
     return;
   }
-  let subscribed: Set<string>;
+  let missing: string[];
   try {
-    const { event_types = [] } = await client.request<{ event_types?: { name: string }[] }>(
-      'get webhook',
-      'GET',
-      `/v1/notifications/webhooks/${pathId('webhook', webhookId)}`,
-    );
-    subscribed = new Set(event_types.map(({ name }) => name));
+    ({ missing } = await webhookSubscriptionOf(client, webhookId));
   } catch (error) {
     logger.error(`[paypal] webhook check failed: ${errorMessageOf(error)}`);
     return;
   }
-  const missing = subscribed.has('*') ? [] : REQUIRED_WEBHOOK_EVENTS.filter((name) => !subscribed.has(name));
   if (missing.length === 0) {
     return;
   }
