@@ -20,7 +20,10 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
       `PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: ${DISABLEABLE_FUNDING.join(', ')}`,
     );
   }
-  if (brand_name !== undefined && !(typeof brand_name === 'string' && BRAND_NAME.test(brand_name))) {
+  if (
+    brand_name !== undefined &&
+    !(typeof brand_name === 'string' && brand_name.length <= 127 && BRAND_NAME.test(brand_name))
+  ) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
       'PayPal option "brand_name" must be 1 to 127 characters on one line',
@@ -80,7 +83,9 @@ const DISABLEABLE_FUNDING: unknown[] = [
   'venmo',
 ];
 // checkout_orders_v2.json paypal_wallet_experience_context.brand_name: minLength 1, maxLength 127, pattern ^.*$
-const BRAND_NAME = /^.{1,127}$/u;
+// Stricter than that on purpose, as a refusal by PayPal would fail every order: no control characters, and the
+// length counts UTF-16 units, so an emoji counts twice
+const BRAND_NAME = /^\P{Cc}+$/u;
 // checkout_orders_v2.json purchase_unit.soft_descriptor: PayPal cuts the request field to the 22 characters
 // of its answer schema, which lists these as the supported characters
 const SOFT_DESCRIPTOR = /^[A-Za-z0-9 .*-]{1,22}$/;

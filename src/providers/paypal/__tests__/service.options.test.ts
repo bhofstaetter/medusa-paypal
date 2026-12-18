@@ -52,18 +52,27 @@ describe('validateOptions', () => {
 describe('validateOptions brand_name', () => {
   const message = 'PayPal option "brand_name" must be 1 to 127 characters on one line';
 
-  it.each([undefined, 'Muster Shop GmbH', 'ä'.repeat(127), '🛒'.repeat(127)])('accepts %j', (brand_name) => {
+  it.each([undefined, 'Muster Shop GmbH', 'ä'.repeat(127), '🛒'.repeat(63)])('accepts %j', (brand_name) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).not.toThrow();
   });
 
-  it.each(['', 'a'.repeat(128), '🛒'.repeat(128), 'Muster\nShop', 'Muster\rShop', 5, null])(
-    'refuses %j',
-    (brand_name) => {
-      expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).toThrow(
-        expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
-      );
-    },
-  );
+  // An emoji counts as two characters, as PayPal may count them; control characters are refused
+  it.each([
+    '',
+    'a'.repeat(128),
+    '🛒'.repeat(64),
+    'Muster\nShop',
+    'Muster\rShop',
+    'Muster\tShop',
+    'a\u0000b',
+    'a\u0085b',
+    5,
+    null,
+  ])('refuses %j', (brand_name) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).toThrow(
+      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+    );
+  });
 });
 
 describe('validateOptions soft_descriptor', () => {
