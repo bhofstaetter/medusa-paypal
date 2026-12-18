@@ -26,7 +26,7 @@ it('void-authorization', async () => {
     const authorizationPath = `/v2/payments/authorizations/${authorizationId}`;
     await step('void', () => voidAuthorization(client, session_id, authorizationId));
     await step('get authorization voided', () => client.request('get authorization', 'GET', authorizationPath));
-    await step('get order voided', () => client.request('get order', 'GET', orderPath));
+    await step('get order after void', () => client.request('get order', 'GET', orderPath));
     await step('void again', () =>
       settled(client.request('void', 'POST', `${authorizationPath}/void`, { requestId: `${session_id}-void-again` })),
     );

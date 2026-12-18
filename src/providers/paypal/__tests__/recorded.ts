@@ -68,12 +68,11 @@ const ORDERS = {
   PAYER_ACTION_REQUIRED: ['order-created', 'get order'],
   APPROVED: ['authorize-capture-refund', 'get order approved'],
   COMPLETED: ['authorize-capture-refund', 'get order captured'],
-  VOIDED: ['void-authorization', 'get order voided'],
 } as const;
 const AUTHORIZATIONS = {
   CREATED: ['authorize-capture-refund', 'get order authorized'],
   CAPTURED: ['authorize-capture-refund', 'get order captured'],
-  VOIDED: ['void-authorization', 'get order voided'],
+  VOIDED: ['void-authorization', 'get order after void'],
 } as const;
 const CAPTURES = {
   COMPLETED: ['authorize-capture-refund', 'get order captured'],

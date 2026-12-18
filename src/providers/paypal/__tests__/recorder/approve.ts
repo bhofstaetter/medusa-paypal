@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -86,6 +86,10 @@ export async function approveAsBuyer(orderId: string, isApproved?: () => Promise
       ({ clicked, done } = await nextStep(page, clicked, isApproved));
     }
     await context.storageState({ path: STATE_FILE }).catch(() => {});
+    // Login cookies of the sandbox buyer: readable by this user only
+    if (existsSync(STATE_FILE)) {
+      chmodSync(STATE_FILE, 0o600);
+    }
     return clicked;
   } finally {
     await browser.close();

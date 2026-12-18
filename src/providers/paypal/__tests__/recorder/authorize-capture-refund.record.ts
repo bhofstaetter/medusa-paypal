@@ -43,9 +43,8 @@ it('authorize-capture-refund', async () => {
           ),
         mock ? { mockResponse: { mock_application_codes: mock } } : {},
       );
+    // PayPal-Mock-Response is refused (403, no body) for other reauthorize and capture issues on this account
     await reauthorize('reauthorize too soon');
-    await reauthorize('reauthorize expired', 'AUTHORIZATION_EXPIRED');
-    await reauthorize('reauthorize disputed', 'TRANSACTION_DISPUTED');
     const capture = (name: string, mock?: string) =>
       step(
         name,
@@ -60,8 +59,6 @@ it('authorize-capture-refund', async () => {
         mock ? { mockResponse: { mock_application_codes: mock } } : {},
       );
     await capture('capture expired', 'AUTHORIZATION_EXPIRED');
-    await capture('capture currency mismatch', 'AUTH_CURRENCY_MISMATCH');
-    await capture('capture declined', 'INSTRUMENT_DECLINED');
     const captured = await capture('capture');
     const captureId = captured instanceof Error ? '' : captured.id;
     await capture('capture again');

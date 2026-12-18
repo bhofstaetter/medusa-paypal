@@ -229,7 +229,7 @@ export async function recordEvents(
       scenario.client.request<{ events?: WebhookEvent[] }>(
         'list webhook events',
         'GET',
-        `/v1/notifications/webhooks-events?page_size=300&start_time=${since.toISOString().replace(/\.\d+Z$/, 'Z')}`,
+        `/v1/notifications/webhooks-events?page_size=100&start_time=${since.toISOString().replace(/\.\d+Z$/, 'Z')}`,
       ),
     );
     const found = events.filter(about);

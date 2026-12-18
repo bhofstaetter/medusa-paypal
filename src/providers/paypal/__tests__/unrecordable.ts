@@ -5,14 +5,24 @@ import { MedusaError } from '@medusajs/framework/utils';
 import {
   isRecordedAuthorizationStatus,
   isRecordedCaptureStatus,
+  isRecordedOrderStatus,
   recordedAuthorization,
   recordedCapture,
   recordedEvent,
+  recordedOrder,
   recordedRefund,
   recordedTransaction,
 } from './recorded';
 
 type Payment = Record<string, unknown>;
+
+// Voiding the only authorization leaves the order COMPLETED in the sandbox (void-authorization, F10); VOIDED and SAVED
+// orders need flows the plugin does not start (vaulting, voiding the order itself)
+const ORDER_STATES: Record<string, Payment> = {
+  VOIDED: { status: 'VOIDED' },
+  SAVED: { status: 'SAVED' },
+  SOMETHING_NEW: { status: 'SOMETHING_NEW' },
+};
 
 // PENDING (eCheck, review, receiving preference), DECLINED and FAILED captures need a funding source or a risk decision
 // the sandbox buyer does not offer (F, H case 14: not provokable). status_details as in PayPal's simulator samples.
@@ -56,6 +66,11 @@ function stateOf(states: Record<string, Payment>, kind: string, status: string):
   return state;
 }
 
+export const orderOf = (status: string) =>
+  isRecordedOrderStatus(status)
+    ? recordedOrder(status)
+    : { ...recordedOrder('APPROVED'), ...stateOf(ORDER_STATES, 'order', status) };
+
 export const captureOf = (status: string): Payment =>
   isRecordedCaptureStatus(status)
     ? recordedCapture(status)
@@ -70,7 +85,7 @@ export const refundOf = (status = 'COMPLETED'): Payment =>
   status === 'COMPLETED' ? recordedRefund() : { ...recordedRefund(), ...stateOf(REFUND_STATES, 'refund', status) };
 
 // A genuine signature check needs the transmission headers of a real delivery to a public URL; the sandbox answers
-// FAILURE (recorded in authorize-capture-refund) for anything else
+// FAILURE (recorded in webhook-events-simulated) for anything else
 export const VERIFIED = { verification_status: 'SUCCESS' };
 
 // Transaction Search refused for an app without the permission: the sandbox app has it and the mock header is not

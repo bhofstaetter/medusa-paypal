@@ -1,0 +1,575 @@
+{
+  "scenario": "void-authorization",
+  "exchanges": [
+    {
+      "name": "create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "AUTHORIZE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "authorize",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders/ORDER1/authorize",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-authorize",
+          "prefer": "return=representation"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "payments": {
+                "authorizations": [
+                  {
+                    "status": "CREATED",
+                    "id": "AUTH1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "custom_id": "payses_1",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "expiration_time": "2026-01-30T00:00:11Z",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                        "rel": "capture",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                        "rel": "void",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                        "rel": "reauthorize",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:11Z",
+                    "update_time": "2026-01-01T00:00:11Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:00Z",
+          "update_time": "2026-01-01T00:00:11Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "void",
+      "request": {
+        "method": "POST",
+        "path": "/v2/payments/authorizations/AUTH1/void",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-void-uuid1"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        }
+      }
+    },
+    {
+      "name": "get authorization voided",
+      "request": {
+        "method": "GET",
+        "path": "/v2/payments/authorizations/AUTH1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        },
+        "body": {
+          "id": "AUTH1",
+          "status": "VOIDED",
+          "amount": {
+            "currency_code": "EUR",
+            "value": "10.50"
+          },
+          "custom_id": "payses_1",
+          "seller_protection": {
+            "status": "ELIGIBLE",
+            "dispute_categories": [
+              "ITEM_NOT_RECEIVED",
+              "UNAUTHORIZED_TRANSACTION"
+            ]
+          },
+          "supplementary_data": {
+            "related_ids": {
+              "order_id": "ORDER1"
+            }
+          },
+          "payee": {
+            "email_address": "merchant@example.com",
+            "merchant_id": "MERCHANTAZZZZ"
+          },
+          "expiration_time": "2026-01-30T00:00:11Z",
+          "create_time": "2026-01-01T00:00:11Z",
+          "update_time": "2026-01-01T00:00:12Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+              "rel": "capture",
+              "method": "POST"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+              "rel": "void",
+              "method": "POST"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+              "rel": "reauthorize",
+              "method": "POST"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "up",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order after void",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug5"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "payments": {
+                "authorizations": [
+                  {
+                    "status": "VOIDED",
+                    "id": "AUTH1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "custom_id": "payses_1",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "expiration_time": "2026-01-30T00:00:11Z",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                        "rel": "capture",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                        "rel": "void",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                        "rel": "reauthorize",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:11Z",
+                    "update_time": "2026-01-01T00:00:12Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:11Z",
+          "update_time": "2026-01-01T00:00:12Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "void again",
+      "request": {
+        "method": "POST",
+        "path": "/v2/payments/authorizations/AUTH1/void",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-void-again"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "paypal-debug-id": "debug6"
+        },
+        "body": {
+          "name": "UNPROCESSABLE_ENTITY",
+          "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
+          "debug_id": "debug6",
+          "details": [
+            {
+              "issue": "PREVIOUSLY_VOIDED",
+              "field": "authorization_id",
+              "value": "AUTH1",
+              "description": "Authorization has been previously voided and hence cannot be voided again.",
+              "location": "path"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://developer.paypal.com/docs/api/payments/v2/#error-PREVIOUSLY_VOIDED",
+              "rel": "information_link"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "capture voided",
+      "request": {
+        "method": "POST",
+        "path": "/v2/payments/authorizations/AUTH1/capture",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-capture-AUTH1",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "final_capture": true
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "paypal-debug-id": "debug7"
+        },
+        "body": {
+          "name": "UNPROCESSABLE_ENTITY",
+          "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
+          "debug_id": "debug7",
+          "details": [
+            {
+              "issue": "AUTHORIZATION_VOIDED",
+              "description": "Authorization has been voided."
+            }
+          ],
+          "links": [
+            {
+              "href": "https://developer.paypal.com/docs/api/payments/v2/#error-AUTHORIZATION_VOIDED",
+              "rel": "information_link",
+              "encType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "event PAYMENT.AUTHORIZATION.VOIDED",
+      "request": {
+        "method": "GET",
+        "path": "/v1/notifications/webhooks-events/WH-2",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug8"
+        },
+        "body": {
+          "id": "WH-2",
+          "create_time": "2026-01-01T00:00:16.185Z",
+          "resource_type": "authorization",
+          "event_type": "PAYMENT.AUTHORIZATION.VOIDED",
+          "summary": "A payment authorization was voided.",
+          "resource": {
+            "payee": {
+              "email_address": "merchant@example.com",
+              "merchant_id": "MERCHANTAZZZZ"
+            },
+            "amount": {
+              "currency_code": "EUR",
+              "value": "10.50"
+            },
+            "seller_protection": {
+              "status": "ELIGIBLE",
+              "dispute_categories": [
+                "ITEM_NOT_RECEIVED",
+                "UNAUTHORIZED_TRANSACTION"
+              ]
+            },
+            "supplementary_data": {
+              "related_ids": {
+                "order_id": "ORDER1"
+              }
+            },
+            "update_time": "2026-01-01T00:00:12Z",
+            "create_time": "2026-01-01T00:00:11Z",
+            "custom_id": "payses_1",
+            "expiration_time": "2026-01-30T00:00:11Z",
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                "rel": "self",
+                "method": "GET"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                "rel": "capture",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                "rel": "void",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                "rel": "reauthorize",
+                "method": "POST"
+              },
+              {
+                "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                "rel": "up",
+                "method": "GET"
+              }
+            ],
+            "id": "AUTH1",
+            "status": "VOIDED"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0",
+          "resource_version": "2.0"
+        }
+      }
+    }
+  ]
+}
