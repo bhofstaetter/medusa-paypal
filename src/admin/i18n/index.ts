@@ -27,6 +27,23 @@ const de = {
     refundedFee: 'Erstattete Gebühr ({{refundId}})',
     fundingSource: 'Bezahlt mit',
   },
+  'bhofstaetter-medusa-paypal.PayPalStatus': {
+    title: 'PayPal-Status',
+    loadFailed: 'Der PayPal-Status konnte nicht geladen werden. Bitte lade die Seite neu.',
+    environment: 'Umgebung',
+    credentials: 'Zugangsdaten',
+    webhook: 'Webhook',
+    transactionSearch: 'Transaction Search',
+    lastReconciliation: 'Letzter Abgleich',
+    ok: 'OK',
+    failed: 'Fehler',
+    unknown: 'Unbekannt',
+    webhookUrl: 'URL: {{url}}',
+    missingEvents: 'Fehlende Ereignisse: {{events}}',
+    lastRunAt: 'Gestartet {{at}}',
+    settings: 'Einstellungen',
+    checkedAt: 'Geprüft {{at}}. Neu laden fragt PayPal erst nach 60 Sekunden wieder.',
+  },
 };
 
 const en = {
@@ -56,6 +73,23 @@ const en = {
     net: 'Net',
     refundedFee: 'Refunded fee ({{refundId}})',
     fundingSource: 'Paid with',
+  },
+  'bhofstaetter-medusa-paypal.PayPalStatus': {
+    title: 'PayPal status',
+    loadFailed: 'The PayPal status could not be loaded. Please reload the page.',
+    environment: 'Environment',
+    credentials: 'Credentials',
+    webhook: 'Webhook',
+    transactionSearch: 'Transaction Search',
+    lastReconciliation: 'Last reconciliation',
+    ok: 'OK',
+    failed: 'Failed',
+    unknown: 'Unknown',
+    webhookUrl: 'URL: {{url}}',
+    missingEvents: 'Missing events: {{events}}',
+    lastRunAt: 'Started {{at}}',
+    settings: 'Settings',
+    checkedAt: 'Checked {{at}}. Reloading asks PayPal again only after 60 seconds.',
   },
 } satisfies typeof de;
 
