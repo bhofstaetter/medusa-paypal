@@ -31,13 +31,14 @@ const cacheOf = (container: MedusaContainer) => container.resolve<ICacheService>
 // Written after each hourly run; Medusa's default in-memory cache keeps it per process and only until a restart
 export async function recordReconciliationRun(container: MedusaContainer, at: Date, succeeded: boolean) {
   const run: LastRun = { at: at.toISOString(), succeeded };
-  await cacheOf(container)
-    .set(LAST_RUN_KEY, run, LAST_RUN_TTL_SECONDS)
-    .catch((error: unknown) =>
-      container
-        .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
-        .warn(`[paypal] could not store the last reconciliation run: ${errorMessageOf(error)}`),
-    );
+  // Also resolving the cache may throw (module disabled); the run's own error and lock release come first
+  try {
+    await cacheOf(container).set(LAST_RUN_KEY, run, LAST_RUN_TTL_SECONDS);
+  } catch (error) {
+    container
+      .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+      .warn(`[paypal] could not store the last reconciliation run: ${errorMessageOf(error)}`);
+  }
 }
 
 // Only PayPal's error codes and debug id reach the admin; any other error text stays in the server log

@@ -1,4 +1,4 @@
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 /* oxlint-disable @medusajs/scheduled-job-default-export-required, @medusajs/scheduled-job-config-required -- test file, not a job; Medusa skips __tests__ */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -108,6 +108,27 @@ describe('reconcilePayPalPaymentsJob', () => {
       await reconcilePayPalPaymentsJob(container);
 
       expect(logs).toStrictEqual(['warn [paypal] could not store the last reconciliation run: redis down']);
+    });
+
+    // medusa-config.ts may disable the cache module (modules: { cache: false }); resolving it then throws
+    it('keeps the job’s own error and releases its lock when the cache module is not registered', async () => {
+      vi.useFakeTimers({ now: NOW });
+      const { container, registrations, logs } = setup([], {});
+      const locking = lockingOf();
+      registrations[Modules.LOCKING] = locking;
+      Object.defineProperty(registrations, Modules.CACHE, {
+        get: () => {
+          throw new MedusaError(MedusaError.Types.NOT_FOUND, "Could not resolve 'cache'");
+        },
+      });
+      registrations[ContainerRegistrationKeys.QUERY] = { graph: async () => Promise.reject(new Error('db down')) };
+      mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
+
+      await expect(reconcilePayPalPaymentsJob(container)).rejects.toThrow('db down');
+      expect({ held: [...locking.held], logs }).toStrictEqual({
+        held: [],
+        logs: ["warn [paypal] could not store the last reconciliation run: Could not resolve 'cache'"],
+      });
     });
   });
 });
