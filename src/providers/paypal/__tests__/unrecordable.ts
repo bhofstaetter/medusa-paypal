@@ -126,16 +126,17 @@ export function disputeOutcomeOf(winner: 'BUYER' | 'SELLER') {
 // FAILURE (recorded in webhook-events-simulated) for anything else
 export const VERIFIED = { verification_status: 'SUCCESS' };
 
-// Transaction Search refused for an app without the permission: the sandbox app has it and the mock header is not
-// supported on the reporting API (answers 403 without body)
+// Transaction Search refused for an app without the permission, as PayPal answered an app without the reporting scope
+// (403; seen live, debug id replaced). The recorder's app has the permission and the mock header does not reach the
+// reporting API.
 export const TRANSACTION_SEARCH_NOT_PERMITTED = {
   name: 'NOT_AUTHORIZED',
   message: 'Authorization failed due to insufficient permissions.',
   debug_id: 'debug1',
   details: [
     {
-      issue: 'PERMISSION_DENIED',
-      description: 'You do not have permission to access or perform operations on this resource.',
+      issue: 'NOT_AUTHORIZED',
+      description: 'Authorization failed due to insufficient permissions.',
     },
   ],
 };

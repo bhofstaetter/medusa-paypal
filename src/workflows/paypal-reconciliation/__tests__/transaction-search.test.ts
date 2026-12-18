@@ -270,7 +270,7 @@ describe('PayPal Transaction Search reconciliation', () => {
     expect({ calls: paths(calls), logs, events }).toEqual({
       calls: [searchRoute(1), 'GET /v2/checkout/orders/ORDER1'],
       logs: [
-        'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (PayPal transaction search failed: 403 PERMISSION_DENIED (debug id debug1))',
+        'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (PayPal transaction search failed: 403 NOT_AUTHORIZED (debug id debug1))',
       ],
       events: [{ kind: 'transaction-search-not-permitted', reference: '2026-01-10', ids: {} }],
     });
