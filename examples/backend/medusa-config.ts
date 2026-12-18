@@ -16,6 +16,7 @@ module.exports = defineConfig({
             options: { redisUrl, jobOptions: { backoff: { type: 'fixed', delay: 60_000 } } },
           },
           { resolve: '@medusajs/medusa/workflow-engine-redis', options: { redis: { redisUrl } } },
+          { resolve: '@medusajs/medusa/cache-redis', options: { redisUrl } },
           {
             resolve: '@medusajs/medusa/locking',
             options: {
