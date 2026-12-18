@@ -10,9 +10,9 @@ import { payPalStatusOf } from '../index';
 import { REQUIRED_WEBHOOK_EVENTS } from '../lib/webhook-subscription';
 
 const WEBHOOK = 'GET /v1/notifications/webhooks/wh';
-// One day up to now, with the parameters of the hourly search
+// One day up to now and a single row: enough to prove the permission
 const PROBE =
-  'GET /v1/reporting/transactions?start_date=2026-01-09T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=1';
+  'GET /v1/reporting/transactions?start_date=2026-01-09T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=1&page=1';
 const SETTINGS = {
   client_id: 'id',
   webhook_id: 'wh',

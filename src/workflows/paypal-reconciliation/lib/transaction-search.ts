@@ -40,13 +40,13 @@ async function alertNotPermitted(container: MedusaContainer, logger: Logger, err
 class NotPermitted extends Error {}
 
 // Shared by the hourly run and the admin status page, which reads the last day to prove the permission
-export function searchPage(client: PayPalClient, start: Date, end: Date, page: number) {
+export function searchPage(client: PayPalClient, start: Date, end: Date, page: number, pageSize = 500) {
   const window = new URLSearchParams({
     start_date: rfc3339(start),
     end_date: rfc3339(end),
     fields: 'transaction_info',
     balance_affecting_records_only: 'N',
-    page_size: '500',
+    page_size: String(pageSize),
   });
   return client.request<SearchPage>('transaction search', 'GET', `/v1/reporting/transactions?${window}&page=${page}`);
 }
