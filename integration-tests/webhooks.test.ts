@@ -1,9 +1,10 @@
-import type { Logger } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
+import type { IEventBusModuleService, Logger } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import { recordedReply } from '../src/providers/paypal/__tests__/recorded';
+import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
+import { recordedBody, recordedReply } from '../src/providers/paypal/__tests__/recorded';
 import { refundOf } from '../src/providers/paypal/__tests__/unrecordable';
 import {
   PAYPAL_ORDER_ID,
@@ -19,6 +20,10 @@ import {
   webhookEvent,
 } from './helpers';
 import type { Store } from './helpers';
+
+type Payment = Record<string, unknown> & { status?: string; status_details?: object };
+type DisputedUnit = { payments: { captures: [Payment]; refunds: [Payment] } };
+type DisputedOrder = { purchase_units: [DisputedUnit] };
 
 const HOOK = '/hooks/payment/pp_paypal_paypal';
 
@@ -136,6 +141,37 @@ medusaIntegrationTestRunner({
       });
       expect(payment.refunds.map((booked: { amount: unknown }) => Number(booked.amount))).toEqual([30]);
       expect(paypal.calls.filter((call) => call.method === 'POST' && call.path.includes('/refund'))).toEqual([]);
+    });
+
+    it('reports neither a missing capture nor a refund while the buyer disputes the payment', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      // PayPal's view of the order after the buyer opened a dispute (recording dispute-hold), for this checkout
+      const [unit] = recordedBody<DisputedOrder>('dispute-hold', 'get order after dispute').purchase_units;
+      const [complaint] = unit.payments.captures;
+      const [hold] = unit.payments.refunds;
+      paypal.state.payments = {
+        captures: [{ ...paypal.capture(), status: complaint.status, status_details: complaint.status_details }],
+        refunds: [{ ...hold, custom_id: paypal.state.unit?.custom_id, amount: paypal.amount() }],
+      };
+      const alerts: unknown[] = [];
+      getContainer()
+        .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
+        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+          subscriberId: 'test-paypal-alert-dispute',
+        });
+      const orderReads = () => paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}`);
+      const readsBefore = orderReads().length;
+
+      await reconcilePayPalPaymentsJob(getContainer());
+
+      expect(orderReads().length).toBeGreaterThan(readsBefore);
+      expect(alerts).toEqual([]);
+      expect((await paymentOfCart(getContainer(), cartId)).refunds).toEqual([]);
     });
   },
 });

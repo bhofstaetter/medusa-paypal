@@ -2,6 +2,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { capturedOrderRoute, createService, mockPayPal, order, payPalRefund, sessionData } from '../_testing';
+import { recordedBody } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,6 +18,21 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
   };
   const refund = (data = captured) =>
     createService().service.refundPayment({ amount: 3, data, context: { idempotency_key: 'refund_1' } });
+
+  it('does not take the money PayPal holds for a dispute for a refund Medusa has not booked', async () => {
+    // The disputed order as recorded: PayPal lists its hold as a PENDING refund carrying the session id
+    const calls = mockPayPal({
+      'GET /v2/checkout/orders/ORDER1': { body: recordedBody('dispute-hold', 'get order after dispute') },
+      ...refundRoute,
+    });
+
+    await refund(sessionData({ capture_id: 'CAP1', currency_code: 'GBP', amount: '50.00' }));
+
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'GET /v2/checkout/orders/ORDER1',
+      'POST /v2/payments/captures/CAP1/refund',
+    ]);
+  });
 
   it.each(['COMPLETED', 'PENDING'])(
     'refuses a new refund while PayPal holds a %s refund Medusa has not booked',

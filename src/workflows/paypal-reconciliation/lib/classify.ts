@@ -1,4 +1,4 @@
-import { isMedusaRefund, recordedRefundIdOf } from '../../../providers/paypal/client';
+import { isDisputeHold, isDisputedCapture, isMedusaRefund, recordedRefundIdOf } from '../../../providers/paypal/client';
 import type { FindingKind, PayPalOrderState, PayPalRefund, SessionState } from './types';
 
 export const HEAL_AFTER_MS = 60 * 60 * 1000;
@@ -21,13 +21,14 @@ export function paypalFactsOf(order: PayPalOrderState) {
     activeAuthorization: authorizations.find((authorization) => ACTIVE_AUTHORIZATIONS.has(authorization.status)),
     deadAuthorization: authorizations.some((authorization) => DEAD_AUTHORIZATIONS.has(authorization.status)),
     holdingCapture: captures.find((capture) => HOLDING_CAPTURES.has(capture.status)),
-    settledCapture: captures.find((capture) => SETTLED_CAPTURES.has(capture.status)),
+    // a disputed capture is money that was captured and that PayPal holds until the dispute ends
+    settledCapture: captures.find((capture) => SETTLED_CAPTURES.has(capture.status) || isDisputedCapture(capture)),
     paidCapture: captures.find((capture) => PAID_CAPTURES.has(capture.status)),
     pendingPayment:
       captures.find((capture) => capture.status === 'PENDING') ??
       authorizations.find((authorization) => authorization.status === 'PENDING'),
     refundedAmount: refunds
-      .filter((refund) => !FAILED_REFUNDS.has(refund.status ?? ''))
+      .filter((refund) => !FAILED_REFUNDS.has(refund.status ?? '') && !isDisputeHold(refund, captures))
       .reduce((total, refund) => total + Number(refund.amount?.value ?? 0), 0),
   };
 }

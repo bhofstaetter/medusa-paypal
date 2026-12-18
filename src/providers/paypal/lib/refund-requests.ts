@@ -6,6 +6,7 @@ import type { PayPalClient } from './paypal-client';
 import {
   assertRecordable,
   bookedRefundValuesOf,
+  isDisputeHold,
   isMedusaRefund,
   medusaRefundCustomIdOf,
   medusaRefundKeyOf,
@@ -17,7 +18,14 @@ import { requireString } from './session-data';
 
 const VOID_REFUND_STATUSES = new Set(['FAILED', 'CANCELLED']);
 
-type OrderRefunds = { purchase_units?: { payments?: { refunds?: PayPalRefundDetails[] } }[] };
+type OrderRefunds = {
+  purchase_units?: {
+    payments?: {
+      captures?: { status?: string; status_details?: { reason?: string } }[];
+      refunds?: PayPalRefundDetails[];
+    };
+  }[];
+};
 
 const isVoid = (refund: PayPalRefundDetails) => VOID_REFUND_STATUSES.has(refund.status ?? '');
 
@@ -29,7 +37,9 @@ const centsOf = (refunds: PayPalRefundDetails[]) =>
 async function bookingGapOf(client: PayPalClient, data: Record<string, unknown>) {
   const orderId = pathId('order', requireString(data, 'paypal_order_id'));
   const order = await client.request<OrderRefunds>('get order', 'GET', `/v2/checkout/orders/${orderId}`);
-  const refunds = order.purchase_units?.[0]?.payments?.refunds ?? [];
+  const payments = order.purchase_units?.[0]?.payments;
+  const captures = payments?.captures ?? [];
+  const refunds = (payments?.refunds ?? []).filter((refund) => !isDisputeHold(refund, captures));
   const knownIds = refundIdsOf(data);
   const bookedValues = bookedRefundValuesOf(data);
   const known = refunds.filter((refund) => knownIds.includes(refund.id));

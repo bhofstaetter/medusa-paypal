@@ -20,6 +20,18 @@ export function isMedusaRefund(refund: { custom_id?: string }): boolean {
   return refund.custom_id === MEDUSA_REFUND_MARKER || refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX) === true;
 }
 
+// PayPal keeps a capture PENDING with one of these reasons while the buyer disputes it
+const DISPUTE_REASONS = new Set(['BUYER_COMPLAINT', 'CHARGEBACK']);
+
+export const isDisputedCapture = (capture: { status?: string; status_details?: { reason?: string } }) =>
+  capture.status === 'PENDING' && DISPUTE_REASONS.has(capture.status_details?.reason ?? '');
+
+// While a capture is disputed PayPal lists the money it holds back as a PENDING refund Medusa did not make; it is not a refund
+export const isDisputeHold = (
+  refund: { status?: string; custom_id?: string },
+  captures: { status?: string; status_details?: { reason?: string } }[],
+) => refund.status === 'PENDING' && !isMedusaRefund(refund) && captures.some(isDisputedCapture);
+
 export function medusaRefundKeyOf(refund: { custom_id?: string }): string | undefined {
   return refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX)
     ? refund.custom_id.slice(MEDUSA_REFUND_PREFIX.length)

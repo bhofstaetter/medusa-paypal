@@ -175,6 +175,11 @@ after a few failed logins, so the recorder submits the password at most once per
 event list (`GET /v1/notifications/webhooks-events`), events the sandbox cannot cause from PayPal's simulator. Creating
 orders sends webhooks to the URL of `PAYPAL_WEBHOOK_ID`; use a webhook no running shop depends on.
 
+A dispute cannot be opened through the API. For the `dispute-hold` recording, open one as the sandbox buyer in PayPal's
+resolution center on an order the plugin captured, then run `pnpm fixtures:record dispute-hold` with
+`PAYPAL_DISPUTED_ORDER_ID` (that order) and `PAYPAL_DISPUTE_EVENT_ID` (its `CUSTOMER.DISPUTE.CREATED` event) set;
+without them the scenario is skipped.
+
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
 release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
 `refactor:` release nothing. Every push or merge to `main` runs the release workflow, which publishes the next version

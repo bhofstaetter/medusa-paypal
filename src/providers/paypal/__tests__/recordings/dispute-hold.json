@@ -1,0 +1,325 @@
+{
+  "scenario": "dispute-hold",
+  "exchanges": [
+    {
+      "name": "get order after dispute",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "GBP",
+                "value": "50.00",
+                "breakdown": {
+                  "item_total": {
+                    "currency_code": "GBP",
+                    "value": "42.00"
+                  },
+                  "shipping": {
+                    "currency_code": "GBP",
+                    "value": "8.00"
+                  },
+                  "tax_total": {
+                    "currency_code": "GBP",
+                    "value": "0.00"
+                  },
+                  "discount": {
+                    "currency_code": "GBP",
+                    "value": "0.00"
+                  }
+                }
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "items": [
+                {
+                  "name": "John Doe",
+                  "unit_amount": {
+                    "currency_code": "GBP",
+                    "value": "42.00"
+                  },
+                  "quantity": "1"
+                }
+              ],
+              "shipping": {
+                "name": {
+                  "full_name": "John Doe"
+                },
+                "address": {
+                  "address_line_1": "Street 1",
+                  "admin_area_2": "City",
+                  "postal_code": "12345",
+                  "country_code": "IM"
+                }
+              },
+              "payments": {
+                "captures": [
+                  {
+                    "id": "CAP1",
+                    "status": "PENDING",
+                    "status_details": {
+                      "reason": "BUYER_COMPLAINT"
+                    },
+                    "amount": {
+                      "currency_code": "GBP",
+                      "value": "50.00"
+                    },
+                    "final_capture": true,
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "custom_id": "payses_1",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+                        "rel": "refund",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:00Z",
+                    "update_time": "2026-01-01T00:14:05Z"
+                  }
+                ],
+                "refunds": [
+                  {
+                    "id": "REF1",
+                    "amount": {
+                      "currency_code": "GBP",
+                      "value": "48.85"
+                    },
+                    "seller_payable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "GBP",
+                        "value": "48.85"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "GBP",
+                        "value": "0.00"
+                      },
+                      "platform_fees": [
+                        {
+                          "amount": {
+                            "currency_code": "GBP",
+                            "value": "0.00"
+                          }
+                        }
+                      ],
+                      "net_amount": {
+                        "currency_code": "GBP",
+                        "value": "48.85"
+                      },
+                      "net_amount_breakdown": [
+                        {
+                          "payable_amount": {
+                            "currency_code": "EUR",
+                            "value": "58.64"
+                          },
+                          "converted_amount": {
+                            "currency_code": "GBP",
+                            "value": "48.85"
+                          },
+                          "exchange_rate": {
+                            "source_currency": "EUR",
+                            "target_currency": "GBP",
+                            "value": "0.83312"
+                          }
+                        }
+                      ],
+                      "total_refunded_amount": {
+                        "currency_code": "GBP",
+                        "value": "0.00"
+                      }
+                    },
+                    "custom_id": "payses_1",
+                    "status": "PENDING",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REF1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:14:05+00:00",
+                    "update_time": "2026-01-01T00:14:05+00:00"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:00Z",
+          "update_time": "2026-01-01T00:14:05Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "event CUSTOMER.DISPUTE.CREATED",
+      "request": {
+        "method": "GET",
+        "path": "/v1/notifications/webhooks-events/WH-2",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "WH-2",
+          "create_time": "2026-01-01T00:14:05.500Z",
+          "resource_type": "dispute",
+          "event_type": "CUSTOMER.DISPUTE.CREATED",
+          "summary": "A new dispute opened with case # PP-D-1",
+          "resource": {
+            "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+            "dispute_channel": "INTERNAL",
+            "create_time": "2026-01-01T00:10:57.639Z",
+            "dispute_id": "PP-D-1",
+            "dispute_life_cycle_stage": "INQUIRY",
+            "refund_details": {
+              "allowed_refund_amount": {
+                "currency_code": "GBP",
+                "value": "50.00"
+              }
+            },
+            "offer": {
+              "buyer_requested_amount": {
+                "currency_code": "GBP",
+                "value": "50.00"
+              }
+            },
+            "disputed_transactions": [
+              {
+                "buyer_transaction_id": "ID1",
+                "seller_transaction_id": "CAP1",
+                "transaction_status": "COMPLETED",
+                "custom": "payses_1",
+                "seller": {
+                  "merchant_id": "MERCHANTAZZZZ",
+                  "name": "John Doe"
+                },
+                "items": [
+                  {
+                    "item_name": "e2e-Produkt 1",
+                    "item_description": "e2e-Produkt 1",
+                    "item_quantity": "1",
+                    "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+                    "item_type": "PRODUCT"
+                  }
+                ],
+                "seller_protection_eligible": true,
+                "seller_protection_type": "EXPANDED_SELLER_PROTECTION"
+              }
+            ],
+            "update_time": "2026-01-01T00:13:55.819Z",
+            "messages": [
+              {
+                "posted_by": "BUYER",
+                "time_posted": "2026-01-01T00:10:57.639Z",
+                "content": "Sandbox test dispute (group M): item never arrived."
+              }
+            ],
+            "links": [
+              {
+                "href": "https://api.sandbox.paypal.com/v1/customer/disputes/PP-D-1",
+                "rel": "self",
+                "method": "GET",
+                "encType": "application/json"
+              }
+            ],
+            "dispute_amount": {
+              "currency_code": "GBP",
+              "value": "50.00"
+            },
+            "status": "UNDER_REVIEW"
+          },
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2",
+              "rel": "self",
+              "method": "GET",
+              "encType": "application/json"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v1/notifications/webhooks-events/WH-2/resend",
+              "rel": "resend",
+              "method": "POST",
+              "encType": "application/json"
+            }
+          ],
+          "event_version": "1.0"
+        }
+      }
+    }
+  ]
+}

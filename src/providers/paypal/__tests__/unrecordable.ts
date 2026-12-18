@@ -8,6 +8,7 @@ import {
   isRecordedCaptureStatus,
   isRecordedOrderStatus,
   recordedAuthorization,
+  recordedBody,
   recordedCapture,
   recordedEvent,
   recordedOrder,
@@ -98,6 +99,27 @@ export function captureWithoutBreakdown(): Payment {
 export function refundWithoutBreakdown(): Payment {
   const { seller_payable_breakdown: _fees, ...refund } = refundOf();
   return refund;
+}
+
+type DisputedOrder = { purchase_units: { payments: { captures: Payment[]; refunds: Payment[] } }[] };
+
+// How a dispute ends cannot be recorded on request. Both ends start from the recorded disputed order (dispute-hold).
+// In the buyer's favour, as seen live after the merchant accepted the claim: the capture is REFUNDED, the hold FAILED
+// and a new refund of the whole capture COMPLETED. In the seller's favour (unobserved) PayPal cancels the hold and the
+// capture completes again.
+export function disputeOutcomeOf(winner: 'BUYER' | 'SELLER') {
+  const [unit] = recordedBody<DisputedOrder>('dispute-hold', 'get order after dispute').purchase_units;
+  const [{ status_details: _complaint, ...capture } = {}] = unit?.payments.captures ?? [];
+  const [hold = {}] = unit?.payments.refunds ?? [];
+  return winner === 'BUYER'
+    ? {
+        captures: [{ ...capture, status: 'REFUNDED' }],
+        refunds: [
+          { ...hold, status: 'FAILED' },
+          { ...hold, id: 'REF2', status: 'COMPLETED', amount: capture.amount },
+        ],
+      }
+    : { captures: [{ ...capture, status: 'COMPLETED' }], refunds: [{ ...hold, status: 'CANCELLED' }] };
 }
 
 // A genuine signature check needs the transmission headers of a real delivery to a public URL; the sandbox answers

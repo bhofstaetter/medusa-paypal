@@ -2,7 +2,13 @@ type PayPalMoney = { currency_code: string; value: string };
 
 type PayPalAuthorization = { id: string; status: string; create_time?: string; expiration_time?: string };
 
-type PayPalCapture = { id: string; status: string; amount?: PayPalMoney; create_time?: string };
+type PayPalCapture = {
+  id: string;
+  status: string;
+  status_details?: { reason?: string };
+  amount?: PayPalMoney;
+  create_time?: string;
+};
 
 export type PayPalRefund = { id: string; status?: string; amount?: PayPalMoney; custom_id?: string };
 
