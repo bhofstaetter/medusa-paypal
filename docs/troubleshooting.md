@@ -253,7 +253,7 @@ This applies to an outage, restart or crash of the backend.
 | Capture, refund in the admin      | Error `PayPal <action> failed: …`, possibly with a PayPal debug ID                                                               |
 | Cancel in manual-capture mode     | Order canceled, alert `void-failed`                                                                                              |
 | Abandoning a payment-link payment | 409, PayPal did not answer the check; try again later                                                                            |
-| Incoming webhook                  | `[paypal] Webhook processing failed: …` (warn); the event is dropped, resend it                                                  |
+| Incoming webhook                  | `[paypal] Webhook processing failed: …` (warn); [failed webhooks](operations.md#failed-webhooks)                                 |
 | Reconciliation                    | `[paypal] reconciliation failed for session …` per session, `[paypal] transaction-search failed for page …`; later runs catch up |
 
 ## After a database restore

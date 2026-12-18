@@ -91,6 +91,25 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
   breakdown for it.
 - PayPal's own reports remain authoritative, because Medusa does not record disputes and reversals.
 
+## Failed webhooks
+
+Medusa answers every webhook with 200 and processes it about 5 s later, so PayPal does not send it again by itself.
+
+- **PayPal's signature check unreachable** (network error, timeout, `5xx`, `429`): the plugin logs
+  `[paypal] Webhook processing failed: …; Medusa retries the event on its Redis event bus, …` (warn) and hands the error
+  to Medusa. With the [Redis](setup.md#redis) event bus, Medusa runs the event up to 3 times, with the wait of
+  `jobOptions.backoff` in between (60 s in the example; without a backoff at once). One run spends at most 60 s on
+  PayPal calls. Nothing is recorded or alerted before the check, so a retry records nothing twice. Without Redis there
+  is no retry; Medusa logs `An error occurred while processing payment.webhook_received` (error).
+- **Not retried:** a signature PayPal does not confirm (`[paypal] Webhook rejected`), missing signature headers
+  (`[paypal] Webhook dropped`), a body that is not JSON, and a check PayPal refuses, for example for wrong credentials
+  (`[paypal] Webhook processing failed: …; resend the event in PayPal`). They would fail again.
+
+What to do: for every `[paypal] Webhook processing failed` line, check about 3 minutes later whether the event took
+effect ([check](troubleshooting.md#resend-a-webhook), step 4); if not, fix the cause and
+[resend it](troubleshooting.md#resend-a-webhook). Reconciliation reports lost payment events after 1 hour, but nothing
+replaces a lost dispute, reversal or pending event: resend those in any case.
+
 ## Reconciliation load
 
 The hourly job reads PayPal in proportion to what changed, not to the number of orders

@@ -271,7 +271,8 @@ Only in the log, with no feed entry:
 - `[paypal] Webhook rejected: PayPal did not confirm the signature; …` (error):
   [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 - `[paypal] Webhook processing failed: …` (warn): webhook not processed, for example during a PayPal outage. The line
-  names the event; [resend it](troubleshooting.md#resend-a-webhook).
+  names the event. If it says `Medusa retries the event`, Redis runs it again
+  ([failed webhooks](operations.md#failed-webhooks)); otherwise [resend it](troubleshooting.md#resend-a-webhook).
 - `[paypal] Webhook dropped: no PayPal signature headers; …` (warn): scanners send these too. If the line names a PayPal
   event type, a reverse proxy strips the `paypal-*` headers.
 - `[paypal] Alert event failed: …` (warn) and `[paypal] could not emit alert …` (error): no feed entry, no mail.
