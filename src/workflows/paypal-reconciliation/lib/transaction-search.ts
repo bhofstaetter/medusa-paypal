@@ -39,7 +39,7 @@ async function alertNotPermitted(container: MedusaContainer, logger: Logger, err
 
 class NotPermitted extends Error {}
 
-// Shared by the hourly run and the admin status page, which reads the last minute to prove the permission
+// Shared by the hourly run and the admin status page, which reads the last day to prove the permission
 export function searchPage(client: PayPalClient, start: Date, end: Date, page: number) {
   const window = new URLSearchParams({
     start_date: rfc3339(start),

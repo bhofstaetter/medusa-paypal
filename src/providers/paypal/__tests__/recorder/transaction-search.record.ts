@@ -61,5 +61,10 @@ it('transaction-search', async () => {
     await step('search end before start', () =>
       settled(client.request('transaction search', 'GET', window(end, 1, new Date(end.getTime() - DAY_MS)))),
     );
+    // PayPal indexes hours late: a window that starts now is refused, which is why the status page probes a day back
+    await step('search not indexed yet', () => {
+      const now = new Date();
+      return settled(client.request('transaction search', 'GET', window(new Date(now.getTime() - 60_000), 1, now)));
+    });
   });
 });

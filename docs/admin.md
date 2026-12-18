@@ -219,8 +219,9 @@ a refusal, for example `PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debu
 answer in time or the token was refused, so the check could not run. Quote the debug ID to PayPal support.
 
 - The client secret is never shown. The client ID is public anyway: the storefront loads PayPal with it.
-- Opening the page asks PayPal for a token, the webhook and one minute of Transaction Search, within 8 seconds per call.
-  The result is kept for 60 seconds; reloading within that time asks PayPal nothing and shows the time of the check.
+- Opening the page asks PayPal for a token, the webhook and the last day of Transaction Search, within 8 seconds per
+  call. The result is kept for 60 seconds; reloading within that time asks PayPal nothing and shows the time of the
+  check.
 - The page raises no alert. The hourly job does that.
 
 **Limits of "Last reconciliation".** The job stores its last run for 7 days in Medusa's cache module. With the default

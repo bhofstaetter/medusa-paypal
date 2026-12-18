@@ -189,7 +189,7 @@
           "account_number": "ACCOUNT1",
           "start_date": "2026-01-01T00:00:00Z",
           "end_date": "2026-01-08T00:00:00Z",
-          "last_refreshed_datetime": "2026-01-08T01:59:59Z",
+          "last_refreshed_datetime": "2026-01-08T15:29:59Z",
           "page": 1,
           "total_items": 8,
           "total_pages": 1,
@@ -234,7 +234,7 @@
           "account_number": "ACCOUNT1",
           "start_date": "2026-01-07T23:59:00Z",
           "end_date": "2026-01-08T00:00:00Z",
-          "last_refreshed_datetime": "2026-01-08T01:59:59Z",
+          "last_refreshed_datetime": "2026-01-08T15:29:59Z",
           "page": 1,
           "total_items": 0,
           "total_pages": 0,
@@ -281,6 +281,29 @@
               "issue": "start_date is later than end_date"
             }
           ],
+          "links": []
+        }
+      }
+    },
+    {
+      "name": "search not indexed yet",
+      "request": {
+        "method": "GET",
+        "path": "/v1/reporting/transactions?start_date=2026-01-08T17%3A18%3A51Z&end_date=2026-01-08T17%3A19%3A51Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        },
+        "body": {
+          "name": "INVALID_REQUEST",
+          "message": "Data for the given start date is not available.",
+          "debug_id": "debug4",
+          "details": [],
           "links": []
         }
       }

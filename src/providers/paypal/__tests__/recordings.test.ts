@@ -14,6 +14,10 @@ const names = recordingNames();
 const SPEC_DEVIATIONS = new Set([
   // PayPal-Mock-Response INTERNAL_SERVER_ERROR answers without debug_id, which the spec marks as required
   "order-created/authorize server error: POST /v2/checkout/orders/{id}/authorize response 500: / must have required property 'debug_id' [#/required]",
+  // The spec lists no 404 for a window PayPal has not indexed yet, only other names and messages
+  'transaction-search/search not indexed yet: GET /v1/reporting/transactions response 404: / must match exactly one schema in oneOf [#/oneOf]',
+  'transaction-search/search not indexed yet: GET /v1/reporting/transactions response 404: /name must be equal to one of the allowed values [#/properties/name/enum]',
+  'transaction-search/search not indexed yet: GET /v1/reporting/transactions response 404: /message must be equal to one of the allowed values [#/properties/message/enum]',
 ]);
 
 describe('recorded PayPal answers', () => {

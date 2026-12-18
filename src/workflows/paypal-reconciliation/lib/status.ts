@@ -16,7 +16,8 @@ const STATUS_TTL_SECONDS = 60;
 const LAST_RUN_KEY = 'paypal:reconciliation:last-run';
 // Medusa's in-memory cache expires by setTimeout, which fires at once beyond 24.8 days
 const LAST_RUN_TTL_SECONDS = 7 * 24 * 60 * 60;
-const SEARCH_PROBE_MS = 60_000;
+// PayPal indexes transactions hours late and refuses a start it has not indexed yet (404 INVALID_REQUEST)
+const SEARCH_PROBE_MS = 24 * 60 * 60 * 1000;
 const OK: Check = { state: 'ok' };
 const NO_TOKEN: Check = { state: 'unknown', reason: 'no PayPal access token' };
 const NO_RUN: Check = {

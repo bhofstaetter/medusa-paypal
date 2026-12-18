@@ -184,7 +184,8 @@ New payment sessions carry the list as `disable_funding` in their payment data, 
 the PayPal JS SDK ([Storefront](storefront.md#component-paypalpayment)), at checkout and on payment-link pages. It only
 hides buttons: the plugin does not refuse or flag a payment made with a listed source. The `payment_source` of PayPal's
 order has no entry for Pay Later, PayPal Credit or SEPA, so the backend cannot tell them from a PayPal payment, and a
-storefront can load the SDK without the list. The PayPal button itself cannot be disabled.
+storefront can load the SDK without the list. The PayPal button itself cannot be disabled. Inside PayPal's own window
+the buyer still sees every way to pay their account offers, Pay Later included (measured in the sandbox).
 
 Missing or invalid values:
 
