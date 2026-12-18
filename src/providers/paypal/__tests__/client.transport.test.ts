@@ -309,6 +309,21 @@ describe('call budget', () => {
     });
   });
 
+  it('ends authenticate within its budget when PayPal does not answer the token request', async () => {
+    vi.useRealTimers();
+    payPalAnsweringOnly([]);
+    const started = Date.now();
+
+    const result = await budgeted()
+      .authenticate()
+      .catch((error: unknown) => error);
+
+    expect({ result, withinBudget: Date.now() - started < BUDGET_MS + 400 }).toEqual({
+      result: expect.objectContaining({ paypalIssues: ['NETWORK_ERROR'] }),
+      withinBudget: true,
+    });
+  });
+
   it.each([
     ['skips a retry that would have less than 1 s of the budget left after the wait', 1999, { httpStatus: 503 }, 1],
     ['retries when 1 s of the budget is left after the wait', 2000, { id: 'ORDER1' }, 2],
