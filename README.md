@@ -152,6 +152,8 @@ Tests never build PayPal answers by hand. They read answers recorded from the Pa
 `recordedCapture('PARTIALLY_REFUNDED')`). States the sandbox cannot produce for an order of ours (a `PENDING` capture, a
 chargeback row, a valid webhook signature) live in `unrecordable.ts`, each with the reason, built on a recorded object.
 A test checks every recording for secrets, emails and account ids, and against PayPal's spec snapshot.
+`handwritten-payloads.test.ts` fails when a PayPal payload (an order with purchase units, a payment list, a webhook
+event, a fee breakdown, a signature answer or a Transaction Search row) is written by hand anywhere else.
 
 To record again, set the sandbox credentials of a REST app and of a sandbox buyer account, then run all scenarios or
 one:
