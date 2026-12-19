@@ -1,0 +1,74 @@
+import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { completeWithOneRetry, MESSAGES } from '../PayPalCheckout';
+import { Route } from '../routes/paypal/return';
+
+const loaderData = vi.hoisted(() => ({ value: undefined as unknown }));
+
+vi.mock('../checkout', () => ({
+  completePayPalCheckout: vi.fn<() => void>(),
+  startPayPalPayment: vi.fn<() => void>(),
+}));
+vi.mock('../PayPalCheckout', async (importActual) => ({
+  ...(await importActual<typeof import('../PayPalCheckout')>()),
+  completeWithOneRetry: vi.fn<(id: string, funding: string | undefined) => Promise<unknown>>(),
+}));
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: object) => ({ ...options, useLoaderData: () => loaderData.value }),
+  redirect: (options: object) => ({ redirected: options }),
+  Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
+}));
+
+const completeMock = vi.mocked(completeWithOneRetry);
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the mocked createFileRoute returns the options themselves
+const { loader, component: ReturnPage } = Route as unknown as {
+  loader: (context: { deps: { token?: string } }) => Promise<unknown>;
+  component: () => React.JSX.Element;
+};
+
+describe('paypal return loader', () => {
+  beforeEach(() => {
+    completeMock.mockResolvedValue({ orderId: 'order_1' });
+  });
+
+  it('redirects to the checkout without a token and completes nothing', async () => {
+    await expect(loader({ deps: {} })).rejects.toEqual({ redirected: { to: '/checkout' } });
+
+    expect(completeMock).not.toHaveBeenCalled();
+  });
+
+  it('completes with the token and returns the result', async () => {
+    await expect(loader({ deps: { token: 'PP-1' } })).resolves.toEqual({ orderId: 'order_1' });
+
+    expect(completeMock).toHaveBeenCalledExactlyOnceWith('PP-1', undefined);
+  });
+
+  it('reports paymentPending when completing keeps failing', async () => {
+    completeMock.mockRejectedValue(new Error('down'));
+
+    await expect(loader({ deps: { token: 'PP-1' } })).resolves.toBe('paymentPending');
+  });
+});
+
+describe('ReturnPage', () => {
+  it('thanks the buyer for the order', () => {
+    loaderData.value = { orderId: 'order_1' };
+
+    render(<ReturnPage />);
+
+    expect(screen.getByText('Danke für deine Bestellung order_1.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(Object.entries(MESSAGES))('shows the %s message', (reason, text) => {
+    loaderData.value = reason;
+
+    render(<ReturnPage />);
+
+    expect(screen.getByRole('alert').textContent).toBe(text);
+    const offersCheckout = ['cartChanged', 'paymentFailed', 'sessionReplaced'].includes(reason);
+    const link = screen.queryByRole('link', { name: 'Zurück zur Kasse' });
+    expect(link?.getAttribute('href') ?? null).toBe(offersCheckout ? '/checkout' : null);
+  });
+});

@@ -29,6 +29,8 @@
     "!examples/*/node_modules",
     "!examples/*/package.json",
     "!examples/**/tsconfig.json",
+    "!examples/**/__tests__",
+    "!examples/**/vitest.config.ts",
     "!examples/storefront/route-types.ts"
   ],
   "type": "commonjs",
@@ -60,7 +62,7 @@
     "build": "medusa plugin:build && pnpm run build:storefront",
     "build:storefront": "tsc -p storefront/tsconfig.build.json && node -e \"fs.writeFileSync('dist/storefront/package.json', JSON.stringify({ type: 'module' }))\"",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/admin/tsconfig.json && tsc --noEmit -p storefront/tsconfig.json && tsc --noEmit -p integration-tests/tsconfig.json && pnpm -r --filter \"./examples/*\" typecheck",
-    "test": "vitest run && vitest run --root storefront",
+    "test": "vitest run && vitest run --root storefront && vitest run --root examples/storefront",
     "test:integration": "pnpm run build && vitest run --config integration-tests/vitest.config.mts",
     "test:mutation": "stryker run",
     "fixtures:record": "vitest run --config src/providers/paypal/__tests__/recorder/vitest.config.mts",
