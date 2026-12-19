@@ -12,14 +12,26 @@ vi.mock('../checkout', () => ({
 
 const startMock = vi.mocked(start);
 const assign = vi.fn<(url: string) => void>();
+const reload = vi.fn<() => void>();
 const onPaid = vi.fn<(orderId: string) => void>();
 
 const clickButton = () => fireEvent.click(screen.getByRole('button', { name: 'Weiter zu PayPal' }));
 
 describe('PayPalRedirect', () => {
   beforeEach(() => {
-    vi.stubGlobal('location', { assign });
+    vi.stubGlobal('location', { assign, reload });
     render(<PayPalRedirect onPaid={onPaid} />);
+  });
+
+  // Back from PayPal can restore this page from the browser's cache, with the button disabled and the buttons holding
+  // the PayPal order the redirect replaced; loading the page again starts both afresh
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('reloads the page when the browser shows it again from its cache (persisted %s)', (persisted, reloads) => {
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+
+    expect(reload.mock.calls).toHaveLength(reloads);
   });
 
   it('sends the buyer to the approve url and keeps the button disabled', async () => {

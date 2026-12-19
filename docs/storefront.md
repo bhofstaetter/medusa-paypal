@@ -213,7 +213,10 @@ Limits:
 
 - Payment links keep the buttons; the payment-link route does not return `approve_url`. The buttons never reach the
   return page: PayPal's popup, or the JS SDK's overlay when the popup is blocked, closes after approval and calls
-  `onApprove` (measured in the sandbox).
+  `onApprove` (measured in the sandbox). PayPal's App Switch to its mobile app could use `return_url`, but it is opt-in
+  (`app_switch_preference` on the order and `appSwitchWhenAvailable` on the buttons,
+  [PayPal docs](https://developer.paypal.com/studio/checkout/standard/customize/app-switch)), and neither the plugin nor
+  `PayPalPayment` sets it.
 - There is one return and cancel URL per backend, not per storefront or sales channel.
 
 ### Redirect example

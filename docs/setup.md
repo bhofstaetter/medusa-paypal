@@ -191,15 +191,16 @@ the buyer still sees every way to pay their account offers, Pay Later included (
 
 `return_url` and `cancel_url` only work together: absolute http or https URLs, written exactly as the URL parser writes
 them (`new URL(url).href`: lowercase scheme and host, an ASCII host, a path such as `https://shop.example/`), without
-user info or `#`. The sandbox refused backslashes, white space and control characters only when an order was created,
-and it took `https://shop.example@evil.example/` and sent the buyer to `evil.example`; the plugin refuses all of these
-at startup. PayPal set no length limit (8000 characters passed). Then every new PayPal order gets the URLs with
-`user_action: PAY_NOW`, and the payment session's data has `approve_url`, PayPal's https link for the buyer. PayPal
-appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the payment-link
-route hands out no `approve_url`, and the buttons never use the URLs: PayPal's popup, or the overlay the JS SDK opens
-when the popup is blocked, closes after approval or cancel and calls `onApprove` or `onCancel` (measured in the sandbox,
-with and without the options). Leave both options out instead of setting them empty: an empty value stops the start.
-Without the options nothing changes and there is no `approve_url`
+user info or `#`, and only with the characters of RFC 3986 (letters, digits, `-._~!$&'()*+,;=:@/?` and `%` with two hex
+digits). The sandbox refused backslashes, white space, control characters, `|`, `^`, `[`, `{` and a broken `%` only when
+an order was created, and it took `https://shop.example@evil.example/` and sent the buyer to `evil.example`; the plugin
+refuses all of these at startup. PayPal set no length limit (8000 characters passed). Then every new PayPal order gets
+the URLs with `user_action: PAY_NOW`, and the payment session's data has `approve_url`, PayPal's https link for the
+buyer. PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
+payment-link route hands out no `approve_url`, and the buttons never use the URLs: PayPal's popup, or the overlay the JS
+SDK opens when the popup is blocked, closes after approval or cancel and calls `onApprove` or `onCancel` (measured in
+the sandbox, with and without the options). Leave both options out instead of setting them empty: an empty value stops
+the start. Without the options nothing changes and there is no `approve_url`
 ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
 Missing or invalid values:

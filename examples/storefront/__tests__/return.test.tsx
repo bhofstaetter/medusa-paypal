@@ -109,7 +109,7 @@ describe('ReturnPage', () => {
       render(<ReturnPage />);
 
       expect(screen.getByRole('alert').textContent).toBe(text);
-      const offersCheckout = ['cartChanged', 'paymentFailed', 'sessionReplaced'].includes(reason);
+      const offersCheckout = ['cartChanged', 'paymentFailed', 'sessionReplaced', 'soldOut'].includes(reason);
       const link = screen.queryByRole('link', { name: 'Zurück zur Kasse' });
       expect(link?.getAttribute('href') ?? null).toBe(offersCheckout ? '/checkout' : null);
     },

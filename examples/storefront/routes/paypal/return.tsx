@@ -31,9 +31,10 @@ function ReturnPage() {
   return (
     <>
       <p role="alert">{RETURN_MESSAGES[result]}</p>
-      {(result === 'cartChanged' || result === 'paymentFailed' || result === 'sessionReplaced') && (
-        <Link to="/checkout">Zurück zur Kasse</Link>
-      )}
+      {(result === 'cartChanged' ||
+        result === 'paymentFailed' ||
+        result === 'sessionReplaced' ||
+        result === 'soldOut') && <Link to="/checkout">Zurück zur Kasse</Link>}
     </>
   );
 }
