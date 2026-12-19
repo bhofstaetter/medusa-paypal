@@ -140,6 +140,7 @@ describe('validateOptions return_url and cancel_url', () => {
     // PayPal's sandbox took these and an 8000 character URL; the spec sets no useful limit
     ['https://xn--bcher-kva.example/%C3%A4', 'https://shop.example/'],
     [`https://shop.example/${'a'.repeat(7980)}`, cancel_url],
+    ["https://shop.example/a!$&()*+,;=:@~'b?a=1&b=%7C", cancel_url],
   ])('accepts %j with %j', (return_url, cancel) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).not.toThrow();
   });
@@ -167,6 +168,13 @@ describe('validateOptions return_url and cancel_url', () => {
     ['https://shop.example/\u0000return', cancel_url],
     ['https://shop.example/\u007freturn', cancel_url],
     ['//evil.example/paypal/return', cancel_url],
+    ['https://shop.example/?q=%', cancel_url],
+    ['https://shop.example/x%zz', cancel_url],
+    ['https://shop.example/a|b', cancel_url],
+    ['https://shop.example/?q=a^b', cancel_url],
+    ['https://shop.example/a[b]', cancel_url],
+    ['https://shop.example/?q={x}', cancel_url],
+    ['https://shop.example/?q=a\\b', cancel_url],
     // PayPal takes these, but the URL parser would send the buyer somewhere else than the text reads
     ['https://shop.example@evil.example/', cancel_url],
     ['https://shop.example/paypal/return', 'https://user:pass@shop.example/checkout'],
