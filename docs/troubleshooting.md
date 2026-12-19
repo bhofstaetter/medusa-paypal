@@ -79,7 +79,7 @@ failed. Other signs:
 
 Fix: set `PAYPAL_WEBHOOK_ID` to the ID of the webhook in the PayPal app, restart the backend and
 [resend the webhooks](#resend-a-webhook). To check, use the test purchase with a closed tab from the
-[quick start](../README.md#quick-start), step 9.
+[quick start](../README.md#quick-start), step 10.
 
 If PayPal shows the deliveries as failed with HTTP 400, the provider is not registered. The log then shows
 `Payment webhook error: Payment provider pp_paypal_paypal is not configured`. Check the payment module entry and

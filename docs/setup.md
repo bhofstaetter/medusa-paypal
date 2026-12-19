@@ -122,10 +122,63 @@ rejects the payment session with `PayPal does not support currency "<code>"`.
 
 ### `medusa-config.ts`
 
-The package is a plugin and a payment provider. Register both. The plugin reads no plugin options. Example with a
-conditional payment module, so that the backend starts without PayPal if `PAYPAL_CLIENT_ID` is empty:
-[`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts). Keep `projectConfig` as it is; for Redis
-see [Redis](#redis).
+The package is a plugin and a payment provider. Register both. The plugin reads no plugin options. It creates no tables
+of its own and ships no migrations, so it needs no database migration. The smallest entry, with your own
+`projectConfig`:
+
+```ts
+import { flagOf } from '@bhofstaetter/medusa-paypal/env-flag';
+import { defineConfig, loadEnv } from '@medusajs/framework/utils';
+
+loadEnv(process.env.NODE_ENV || 'development', process.cwd());
+
+module.exports = defineConfig({
+  // keep the projectConfig of your project; this one is from create-medusa-app's starter
+  projectConfig: {
+    databaseUrl: process.env.DATABASE_URL,
+    http: {
+      storeCors: process.env.STORE_CORS!,
+      adminCors: process.env.ADMIN_CORS!,
+      authCors: process.env.AUTH_CORS!,
+      jwtSecret: process.env.JWT_SECRET,
+      cookieSecret: process.env.COOKIE_SECRET,
+    },
+  },
+  plugins: [{ resolve: '@bhofstaetter/medusa-paypal', options: {} }],
+  modules: [
+    {
+      resolve: '@medusajs/medusa/payment',
+      options: {
+        providers: [
+          {
+            resolve: '@bhofstaetter/medusa-paypal/providers/paypal',
+            id: 'paypal',
+            options: {
+              client_id: process.env.PAYPAL_CLIENT_ID,
+              client_secret: process.env.PAYPAL_CLIENT_SECRET,
+              webhook_id: process.env.PAYPAL_WEBHOOK_ID,
+              environment: process.env.PAYPAL_ENVIRONMENT,
+              auto_capture: flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true,
+            },
+          },
+        ],
+      },
+    },
+  ],
+});
+```
+
+Alerts and mails also need notification providers ([Email](#email)). The example
+[`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts) adds three things and has no
+`projectConfig`, so copy its parts, not the whole file:
+
+- The payment module only if `PAYPAL_CLIENT_ID` is set, so that the backend starts without PayPal (see "Without PayPal"
+  below).
+- Medusa's Redis modules if `REDIS_URL` is set ([Redis](#redis)).
+- `notification-local` for the channels `feed` and `email`, `email` only outside `NODE_ENV=production`
+  ([Email](#email)). Its one comment is German: in production, the channel `email` needs a real provider.
+
+Rules for the entry:
 
 - Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another
   id, every cart change, payment-link check and reconciliation run fails with
@@ -153,6 +206,9 @@ see [Redis](#redis).
   });
   ```
 
+  The type of such a check is exported as `CompleteCartValidation` from the same entry point: a function with the
+  arguments of a `completeCartWorkflow.hooks.validate` handler.
+
 **Without PayPal** (conditional entry, empty `PAYPAL_CLIENT_ID`, so no provider entry) the plugin stays loaded:
 
 - Reconciliation does nothing.
@@ -167,19 +223,19 @@ Without the conditional entry, the backend does not start with an empty client I
 
 ### Provider options
 
-| Option            | Required | Default   | Meaning                                                                 |
-| ----------------- | -------- | --------- | ----------------------------------------------------------------------- |
-| `client_id`       | yes      | –         | Client ID of the REST app                                               |
-| `client_secret`   | yes      | –         | Secret of the REST app                                                  |
-| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check                           |
-| `environment`     | no       | `sandbox` | `sandbox` or `production`                                               |
-| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                                   |
-| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds                   |
-| `brand_name`      | no       | none      | Shop name PayPal shows the buyer instead of the account's business name |
-| `soft_descriptor` | no       | none      | Text after your account's descriptor on the buyer's card statement      |
-| `disable_funding` | no       | none      | Funding sources whose buttons the storefront hides                      |
-| `return_url`      | no       | none      | Page PayPal sends the buyer to after approval (checkout by redirect)    |
-| `cancel_url`      | no       | none      | Page PayPal sends the buyer to on cancel (checkout by redirect)         |
+| Option            | Required | Default   | Meaning                                                                            |
+| ----------------- | -------- | --------- | ---------------------------------------------------------------------------------- |
+| `client_id`       | yes      | –         | Client ID of the REST app                                                          |
+| `client_secret`   | yes      | –         | Secret of the REST app                                                             |
+| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check                                      |
+| `environment`     | no       | `sandbox` | `sandbox` or `production`                                                          |
+| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                                              |
+| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds                              |
+| `brand_name`      | no       | none      | Shop name PayPal shows the buyer instead of the account's business name            |
+| `soft_descriptor` | no       | none      | Text after your account's descriptor on the buyer's card statement                 |
+| `disable_funding` | no       | none      | Funding sources whose buttons the storefront hides                                 |
+| `return_url`      | no       | none      | Page PayPal sends the buyer to after approval (checkout by redirect); not in 0.3.0 |
+| `cancel_url`      | no       | none      | Page PayPal sends the buyer to on cancel (checkout by redirect); not in 0.3.0      |
 
 `retrievePayment` returns the plugin's payment data (session and PayPal order ID, intent, amount, currency, live order
 status, authorization and capture ID) and by default no buyer data. Medusa itself does not call it. To add parts of the
@@ -208,21 +264,21 @@ order has no entry for Pay Later, PayPal Credit or SEPA, so the backend cannot t
 storefront can load the SDK without the list. The PayPal button itself cannot be disabled. Inside PayPal's own window
 the buyer still saw Pay Later with `paylater` disabled, next to bank account and card (measured in the sandbox).
 
-`return_url` and `cancel_url` only work together: absolute http or https URLs, written exactly as the URL parser writes
-them (`new URL(url).href`: lowercase scheme and host, an ASCII host, a path such as `https://shop.example/`), without
-user info or `#`, and only with the characters of RFC 3986 (letters, digits, `-._~!$&'()*+,;=:@/?` and `%` with two hex
-digits). The plugin refuses any other value at startup. The sandbox refused backslashes, white space, control
-characters, `|`, `^`, `{`, `[` in the path and a broken `%` only when an order was created, and it took
-`https://shop.example@evil.example/` and sent the buyer to `evil.example`. It took URLs of 8000 characters; the plugin
-sets no length limit. Then every new PayPal order gets the URLs with `user_action: PAY_NOW`, and the payment session's
-data has `approve_url`, PayPal's https link for the buyer. PayPal appends `token` (and `PayerID` on return) to the URLs.
-Orders of payment links carry them too, but the payment-link route hands out no `approve_url`, and the buttons never use
-the URLs: after approval PayPal's popup, or the overlay the JS SDK opens when the popup is blocked, closes and
-`onApprove` runs; after cancel the popup closes and the page stays (measured in the sandbox, with and without the
-options). Keep `token` and `PayerID` out of the URLs' own query, as PayPal appends them. Use https in production: http
-is accepted for a local shop, but it exposes the PayPal order id of the return. Leave both options out instead of
-setting them empty: an empty value stops the start. Without the options nothing changes and there is no `approve_url`
-([Checkout by redirect](storefront.md#checkout-by-redirect)).
+`return_url` and `cancel_url` are not in 0.3.0; see [Release notes](release-notes.md#unreleased). They only work
+together: absolute http or https URLs, written exactly as the URL parser writes them (`new URL(url).href`: lowercase
+scheme and host, an ASCII host, a path such as `https://shop.example/`), without user info or `#`, and only with the
+characters of RFC 3986 (letters, digits, `-._~!$&'()*+,;=:@/?` and `%` with two hex digits). The plugin refuses any
+other value at startup. The sandbox refused backslashes, white space, control characters, `|`, `^`, `{`, `[` in the path
+and a broken `%` only when an order was created, and it took `https://shop.example@evil.example/` and sent the buyer to
+`evil.example`. It took URLs of 8000 characters; the plugin sets no length limit. Then every new PayPal order gets the
+URLs with `user_action: PAY_NOW`, and the payment session's data has `approve_url`, PayPal's https link for the buyer.
+PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
+payment-link route hands out no `approve_url`, and the buttons never use the URLs: after approval PayPal's popup, or the
+overlay the JS SDK opens when the popup is blocked, closes and `onApprove` runs; after cancel the popup closes and the
+page stays (measured in the sandbox, with and without the options). Keep `token` and `PayerID` out of the URLs' own
+query, as PayPal appends them. Use https in production: http is accepted for a local shop, but it exposes the PayPal
+order id of the return. Leave both options out instead of setting them empty: an empty value stops the start. Without
+the options nothing changes and there is no `approve_url` ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
 Missing or invalid values:
 
@@ -302,10 +358,15 @@ PAYPAL_WEBHOOK_ID=<ID of the webhook>
 PAYPAL_AUTO_CAPTURE=
 PAYPAL_RECONCILIATION_AUTO_VOID=
 SHOP_NOTIFICATION_LOCALE=
-STOREFRONT_URL=https://shop.example
-SHOP_ALERT_EMAIL=alerts@shop.example
-REDIS_URL=redis://localhost:6379
+# Optional; remove the # only for what you use
+# STOREFRONT_URL=https://shop.example
+# SHOP_ALERT_EMAIL=alerts@shop.example
+# Only if Redis runs: with the example medusa-config.ts, a set REDIS_URL registers Medusa's Redis modules
+# REDIS_URL=redis://localhost:6379
 ```
+
+Keep `REDIS_URL` commented out unless Redis runs: with the example `medusa-config.ts`, any value registers Medusa's
+event bus, workflow engine, cache and locking modules for Redis ([Redis](#redis)).
 
 Storefront. The names come from the [storefront example](storefront.md#checkout); the plugin reads none of them.
 
@@ -360,8 +421,9 @@ storefront sets it ([storefront](storefront.md#payment-link-page)); otherwise `S
 
 The two admin widgets and the PayPal status page follow the admin user's language: German or English, otherwise English.
 To add a language, translate the namespaces `bhofstaetter-medusa-paypal.OrderPaymentLink`,
-`bhofstaetter-medusa-paypal.OrderPaypalFees` and `bhofstaetter-medusa-paypal.PayPalStatus` (keys in the package's
-`src/admin/i18n/index.ts`) in the shop's `src/admin/i18n`
+`bhofstaetter-medusa-paypal.OrderPaypalFees` and `bhofstaetter-medusa-paypal.PayPalStatus` (keys in
+[`src/admin/i18n/index.ts`](../src/admin/i18n/index.ts) of the repository; the npm package has them only compiled into
+`.medusa/server/src/admin/index.js`) in the shop's `src/admin/i18n`
 ([Medusa: admin translations](https://docs.medusajs.com/learn/fundamentals/admin/translations)). The widgets need the
 peer dependency `react-i18next` (`^18.0.1`).
 

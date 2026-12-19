@@ -16,8 +16,9 @@ reconciliation with PayPal and alerts for what needs a person.
 **Checkout**
 
 - PayPal's buttons in the storefront through the React component `PayPalPayment`.
-- Checkout by redirect (not yet released): the buyer pays on PayPal's page and comes back to your `return_url`, without
-  PayPal's JavaScript buttons. The examples have the button and the return page.
+- Checkout by redirect (not in 0.3.0; see [Release notes](docs/release-notes.md#unreleased)): the buyer pays on PayPal's
+  page and comes back to your `return_url`, without PayPal's JavaScript buttons. The examples have the button and the
+  return page.
 - Payment links: if an order edit raises the total, you create a link in the admin to pay the difference with PayPal.
   The plugin mails it to the order's email address if an email provider is set up.
 - Capture at checkout (default), or authorize at checkout and capture later in the admin, for example after shipping
@@ -114,6 +115,13 @@ All limits: [Reference](docs/reference.md#limits). Requirements that may surpris
 | >= 0.2.0        | `^2.23.0`         | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
 | 0.1.x           | `^2.23.0`         | Medusa 2.23.2 | 26+                   |
 
+The peer range lets a package manager install the plugin next to any Medusa 2 version from 2.23.0 on. Only 2.23.2 is
+tested; newer versions are not. A new project from `create-medusa-app` gets the newest Medusa, which can be newer than
+the tested one. Before you use the plugin with a version other than 2.23.2, run the sandbox tests from
+[Update](docs/operations.md#update) and read which Medusa internals the plugin depends on. To start on the tested
+version instead, set every `@medusajs/*` package of the project except `@medusajs/ui` to `2.23.2`;
+`create-medusa-app --version 2.23.2` does this for the packages of its starter.
+
 ## Requirements
 
 - A PayPal business account with a REST app that has "Transaction Search" enabled.
@@ -121,13 +129,13 @@ All limits: [Reference](docs/reference.md#limits). Requirements that may surpris
 
 The plugin needs these parts but does not bring them:
 
-| You provide                                                  | Used for                                      | Example or details                                              |
-| ------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------- |
-| Notification providers for feed, email                       | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                                    |
-| Order confirmation                                           | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)          |
-| Storefront checkout page                                     | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                         |
-| Storefront page of `return_url` (optional, not yet released) | Return from PayPal in checkout by redirect    | [Checkout by redirect](docs/storefront.md#checkout-by-redirect) |
-| Storefront page `/pay/<id>`                                  | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page)       |
+| You provide                                              | Used for                                      | Example or details                                              |
+| -------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
+| Notification providers for feed, email                   | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                                    |
+| Order confirmation                                       | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)          |
+| Storefront checkout page                                 | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                         |
+| Storefront page of `return_url` (optional, not in 0.3.0) | Return from PayPal in checkout by redirect    | [Checkout by redirect](docs/storefront.md#checkout-by-redirect) |
+| Storefront page `/pay/<id>`                              | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page)       |
 
 - Without a feed provider, only the feed entry fails. The alert mail still goes out.
 - Without an email provider, the mail fails with a [log line](docs/alerts.md#log-lines).
@@ -135,9 +143,12 @@ The plugin needs these parts but does not bring them:
 **Storefront.** `PayPalPayment` needs no particular router. On a restart it first calls your `onRestart` so the
 storefront reloads its data, for example `router.invalidate()` with TanStack Router. The
 [examples](examples/storefront/) are TanStack Start code. To copy them, also install `@medusajs/js-sdk`,
-`@tanstack/react-router`, `@tanstack/react-start`, `react-dom` and `zod`; `examples/storefront/package.json` has the
-tested versions (replace its `workspace:*` with the published version). With another React framework, write the server
-calls yourself from [Storefront](docs/storefront.md).
+`@medusajs/types` (the SDK's type declarations import it), `@tanstack/react-router`, `@tanstack/react-start`, `react`,
+`react-dom` and `zod`. Their texts for buyers are German; replace them, see
+[Storefront](docs/storefront.md#checkout-example). The tested versions are in
+[`examples/storefront/package.json`](examples/storefront/package.json) of the repository (the npm package ships the
+examples without it); replace its `workspace:*` with the published version. With another React framework, write the
+server calls yourself from [Storefront](docs/storefront.md).
 
 ## Installation
 
@@ -145,12 +156,15 @@ calls yourself from [Storefront](docs/storefront.md).
 # Backend
 pnpm add @bhofstaetter/medusa-paypal
 # Storefront (only for the PayPalPayment component)
-pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js@^10.6.1
+pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js@^10.6.1 react react-dom
 ```
 
+The commands use pnpm; with npm or yarn, use their own add command. The plugin creates no tables of its own and ships no
+migrations, so it needs no database migration.
+
 Peer dependencies and their ranges are in `package.json`. The backend uses all peers except `@paypal/react-paypal-js`,
-including `react-i18next` for the widgets. The storefront uses only `react` and `@paypal/react-paypal-js`. Entry points:
-[Reference](docs/reference.md#package-entry-points).
+including `react-i18next` for the widgets. The storefront uses only `react` and `@paypal/react-paypal-js`, which needs
+`react-dom` as its own peer. Entry points: [Reference](docs/reference.md#package-entry-points).
 
 **pnpm in a storefront-only project.** By default pnpm installs all peers, including the backend ones. Then `pnpm add`
 stops with `ERR_PNPM_IGNORED_BUILDS` (build scripts of `@medusajs/telemetry`, `msgpackr-extract`, `protobufjs` and
@@ -162,15 +176,32 @@ autoInstallPeers: false
 
 pnpm then warns about missing backend peers. This is expected.
 
+**pnpm and build scripts in the backend.** pnpm 12 stops `pnpm install` and `pnpm add` with `ERR_PNPM_IGNORED_BUILDS`
+while a dependency's build script is neither allowed nor denied. pnpm still installs the packages. In a Medusa backend
+the scripts come from Medusa's own dependencies; the plugin adds none. With Medusa 2.25.0 they were
+`@medusajs/telemetry`, `esbuild`, `msgpackr-extract` and `protobufjs`, in the `create-medusa-app` starter also
+`@swc/core` and `unrs-resolver`. pnpm 10 only warns. Decide each with `pnpm approve-builds`, or list them under
+`allowBuilds` in `pnpm-workspace.yaml`. The repository's own `pnpm-workspace.yaml` decides these four like this, and its
+integration tests run the example backend with it:
+
+```yaml
+allowBuilds:
+  '@medusajs/telemetry': false
+  esbuild: true
+  msgpackr-extract: true
+  protobufjs: false
+```
+
 ## Quick start
 
 1. **Install the package** ([Installation](#installation)). In `medusa-config.ts`, add the plugin to `plugins` and the
-   provider to the payment module. Keep your own `projectConfig` ([`medusa-config.ts`](docs/setup.md#medusa-configts)).
+   provider to the payment module, as in the snippet in [`medusa-config.ts`](docs/setup.md#medusa-configts). Keep your
+   own `projectConfig`. For alerts and mails, also register notification providers ([Email](docs/setup.md#email)).
 2. **Create a PayPal REST app** in the sandbox and enable "Transaction Search" in its features. Note the client ID and
    secret ([PayPal app](docs/setup.md#paypal-app)).
 3. **Add a webhook to the app** with the URL `https://<public backend URL>/hooks/payment/paypal_paypal` and the events
-   from [Webhook](docs/setup.md#webhook). Note the webhook ID. Without a public URL, see
-   [Local development](#local-development).
+   from [Webhook](docs/setup.md#webhook). `paypal_paypal` follows from the provider entry's `id: 'paypal'`. Note the
+   webhook ID. Without a public URL, see [Local development](#local-development).
 4. **Fill in the backend `.env`.** At least:
 
    ```sh
@@ -200,23 +231,28 @@ pnpm then warns about missing backend peers. This is expected.
    and payment link page ([Storefront](docs/storefront.md)).
 8. **Get a sandbox buyer:** a personal account from the sandbox accounts in the PayPal developer dashboard. Log in with
    it at checkout.
-9. **Buy something small.** Then check:
-   - The order is in the admin. The widget "PayPal fees" in the order's side column shows gross, fee and net. If the
-     widget is missing, check that the plugin is in `plugins` of `medusa-config.ts` and restart `medusa develop`.
-   - Buy again and close the tab after approving. The order must appear once PayPal's webhook has arrived (Medusa
-     handles it 5 seconds later). A wrong webhook ID shows as the log line `[paypal] Webhook rejected`.
-   - After the next full hour, the feed has no alert about the test purchases, and the log no line
-     `[paypal] ALERT transaction-search-not-permitted`.
-   - Alert mails: [No alert mails](docs/troubleshooting.md#no-alert-mails).
+9. **Check the connection:** open Settings → PayPal in the admin. Credentials, Webhook and Transaction Search should
+   show OK ([PayPal status page](docs/admin.md#paypal-status-page)). Failed names the reason.
+10. **Buy something small.** Then check:
+
+    - The order is in the admin. The widget "PayPal fees" in the order's side column shows gross, fee and net. If the
+      widget is missing, check that the plugin is in `plugins` of `medusa-config.ts` and restart `medusa develop`.
+    - Buy again and close the tab after approving. The order must appear once PayPal's webhook has arrived (Medusa
+      handles it 5 seconds later). A wrong webhook ID shows as the log line `[paypal] Webhook rejected`.
+    - After the next full hour, the feed has no alert about the test purchases, and the log no line
+      `[paypal] ALERT transaction-search-not-permitted`.
+    - Alert mails: [No alert mails](docs/troubleshooting.md#no-alert-mails).
 
 ### Local development
 
 Webhooks need a public URL. You have two options:
 
-- **Tunnel** (ngrok or similar): point the sandbox webhook at the tunnel URL and use the real webhook ID. Everything
-  works as in production.
-- **Placeholder ID:** any non-empty `PAYPAL_WEBHOOK_ID` lets the backend start. The signature check then rejects every
-  webhook.
+- **Tunnel** (ngrok or similar) to the backend's port: 9000 unless you start `medusa develop` with `-p` or set `PORT`.
+  Use `https://<tunnel URL>/hooks/payment/paypal_paypal` as the URL of the sandbox webhook and the real webhook ID.
+  Everything works as in production. When the tunnel URL changes, change the webhook's URL at PayPal; if you create a
+  new webhook instead, put its ID into `PAYPAL_WEBHOOK_ID` and restart.
+- **Placeholder ID:** skip step 3 and set any non-empty `PAYPAL_WEBHOOK_ID`; it lets the backend start. The signature
+  check then rejects every webhook, and the status page shows Webhook as Failed.
   - Works: purchase with the tab open, capture and refund in the admin, payment links, reconciliation and its alerts.
   - Does not work: order after a closed tab, recording `PENDING` payments, all webhook alerts, the immediate
     reconciliation after a refund or void made in PayPal (PayPal lists them in Transaction Search up to 3 hours late).

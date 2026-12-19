@@ -1,7 +1,8 @@
 # Storefront
 
 For developers who build the storefront side: the checkout with the `PayPalPayment` component and the payment link page
-`/pay/<id>`. It lists the store routes, their responses and what the page should do with each.
+`/pay/<id>`. It lists the store routes, their responses and what the page should do with each. Payment collection,
+payment session, PayPal order and order are explained in [Terms](admin.md#terms).
 
 ## Before you start
 
@@ -28,8 +29,11 @@ await medusa().store.cart.update(cartId, { locale: 'de-DE' });
 
 - The storefront talks to Medusa's store API with the header `x-publishable-api-key`, as usual. The Medusa JS SDK sets
   it.
-- Run the PayPal-related calls on the storefront server. They need the publishable key and the cart ID, and they
-  evaluate error texts. The examples use TanStack Start server functions; any server endpoint works.
+- The PayPal-related calls need no secret: the publishable key, the cart ID and, on the payment link page, the link's
+  token. Neither the plugin's store routes nor the cart and payment-collection routes used here need a customer login.
+  So the calls can run in the browser; then the backend's `projectConfig.http.storeCors` (`STORE_CORS` in Medusa's
+  starter) must contain the storefront's origin. The examples run them on the storefront server with TanStack Start
+  server functions; any server endpoint works.
 - All store API amounts (`amount`, `total`) are decimals in the major currency unit, not cents. 12.50 € is `12.5`.
 - Errors come as JSON `{ "type": "<Medusa error type>", "message": "…" }`, some with an extra `code`. The Medusa JS SDK
   passes on only status and `message`, so the examples evaluate status and text.
@@ -89,11 +93,13 @@ the PayPal order: `start` returns the order ID that the backend created with the
 ## Checkout
 
 1. **Create the payment session:** `POST /store/payment-collections/:id/payment-sessions` with
-   `{ provider_id: 'pp_paypal_paypal' }`. In the JS SDK: `store.payment.initiatePaymentSession(cart, …)`. The backend
-   drops any `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at
-   most one per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from
-   `start`; `data.approve_url` is returned too if present ([Checkout by redirect](#checkout-by-redirect)). If the answer
-   is 400 `PayPal already holds a payment for this cart …`, return `null` and show that
+   `{ provider_id: 'pp_paypal_paypal' }`. `:id` is the cart's `payment_collection.id`. A cart without one gets it from
+   `POST /store/payment-collections` with `{ cart_id }`, which returns the cart's collection and creates it if needed.
+   The JS SDK's `store.payment.initiatePaymentSession(cart, …)` does both, as the example does. The backend drops any
+   `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at most one
+   per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from `start`;
+   `data.approve_url` is returned too if present ([Checkout by redirect](#checkout-by-redirect)). If the answer is 400
+   `PayPal already holds a payment for this cart …`, return `null` and show that
    [PayPal holds money](#paypal-holds-money).
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
@@ -105,15 +111,15 @@ the PayPal order: `start` returns the order ID that the backend created with the
 
 Responses of `POST /store/carts/:id/complete`:
 
-| Response                                                     | Meaning                                | Storefront does               |
-| ------------------------------------------------------------ | -------------------------------------- | ----------------------------- |
-| 200 `type: 'order'`                                          | Order created                          | Go to the order page          |
-| 200 `type: 'cart'`                                           | Payment not authorized, no order       | Treat as declined, see below  |
-| 400 `Not enough stock available …`                           | Sold out                               | Let the buyer change the cart |
-| 400 `… does not match the cart total …`                      | Amount or currency changed after start | Notice, `restart()`           |
-| 400 `… the shipping address changed after PayPal approval …` | Address changed after approval         | Notice, `restart()`           |
-| other 400, 422                                               | Declined                               | Read the session, see below   |
-| network error, 409, 500                                      | Outcome unclear                        | Retry once, then throw        |
+| Response                                                     | Meaning                                | Storefront does                         |
+| ------------------------------------------------------------ | -------------------------------------- | --------------------------------------- |
+| 200 `type: 'order'`                                          | Order created                          | Go to the order page                    |
+| 200 `type: 'cart'`                                           | Payment not authorized, no order       | Treat as declined, see below            |
+| 400 `Not enough stock available …`                           | Sold out                               | Let the buyer change the cart           |
+| 400 `… does not match the cart total …`                      | Amount or currency changed after start | Notice, `restart()`                     |
+| 400 `… the shipping address changed after PayPal approval …` | Address changed after approval         | Notice, `restart()`                     |
+| other 400, 422                                               | Declined                               | Read the session, see below             |
+| network error, 409, 500                                      | Outcome unclear                        | Retry once, then throw from `onApprove` |
 
 - **Sold out or changed:** read the session first, as for a decline. If PayPal holds money, follow
   [PayPal holds money](#paypal-holds-money) instead of the row.
@@ -126,7 +132,8 @@ Responses of `POST /store/carts/:id/complete`:
   - `status` is `pending` and `data.payment_requested_at` is set (not `null`): the backend asked PayPal for the money
     and PayPal's answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well.
   - Otherwise PayPal declined and nothing was charged. Show a notice and call `restart()`.
-- **Outcome unclear.** After throwing, the component calls `onCompletionUnconfirmed`.
+- **Outcome unclear.** Retry the completion once inside `onApprove` (the example's `completeWithOneRetry`); if that
+  fails too, throw from `onApprove`. The component then calls `onCompletionUnconfirmed`.
 
 An order that a webhook creates later does not appear by itself; the backend offers no polling. In the example, the
 checkout page shows the order on the next load if the cart was completed in the meantime. A second `complete` on a
@@ -172,7 +179,10 @@ Changes before the buyer has approved cost no PayPal call. If PayPal does not an
 
 ### Checkout example
 
-TanStack Start, minimal and type-checked, shipped in `examples/storefront`:
+TanStack Start, minimal and type-checked, shipped in `examples/storefront`. Its texts for buyers are German: the notice
+texts in `PayPalCheckout.tsx`, `PayPalRedirect.tsx`, `PaymentLink.tsx` and the routes, the button label, and
+`PAYPAL_PAYMENT_MESSAGES_DE` for the component. `medusa.ts` throws `<name> fehlt` ("missing") for a missing variable.
+Replace them with your shop's texts.
 
 - [`checkout.ts`](../examples/storefront/checkout.ts): server functions that create the session, complete the cart and
   evaluate responses
@@ -182,11 +192,16 @@ TanStack Start, minimal and type-checked, shipped in `examples/storefront`:
 
 ## Checkout by redirect
 
+Not in 0.3.0; see [Release notes](release-notes.md#unreleased).
+
 Use it if you do not want the PayPal buttons on your page: the buyer leaves for PayPal and comes back to your shop.
 
 Set `return_url` and `cancel_url` in the provider options, both absolute http or https URLs
 ([Setup](setup.md#provider-options)). Then every new PayPal order carries them, and the payment session's data has
-`approve_url`, PayPal's link for the buyer. The plugin hands it out only as an https URL; follow nothing else.
+`approve_url`, PayPal's link for the buyer. The plugin puts it into the data only if its scheme is `https:`. Check it
+again before you send the browser there: parse it with `new URL()` and redirect only if `protocol` is `https:`;
+otherwise show an error. The example's `checkout.ts` does this with `z.url({ protocol: /^https$/ })`: another value
+makes `startPayPalPayment` throw, and `PayPalRedirect.tsx` shows its error text instead of redirecting.
 
 1. Create the payment session as in [Checkout](#checkout) and send the browser to `data.approve_url`. Without the
    options there is no `approve_url`.

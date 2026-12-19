@@ -179,7 +179,7 @@ skipped (`[paypal] reconciliation skipped`).
       `/store/payment-links/*` and `/hooks/payment/*`. Each of these calls can trigger PayPal calls.
 - [ ] The reverse proxy waits long enough for `POST /store/carts/:id/complete` and
       `POST /store/payment-links/:id/complete` ([PayPal calls](reference.md#timeouts-and-retries)).
-- [ ] The test purchases from the [quick start](../README.md#quick-start), step 9. Plus a partial refund in the admin
+- [ ] The test purchases from the [quick start](../README.md#quick-start), step 10. Plus a partial refund in the admin
       that arrives in PayPal.
 
 ## Update

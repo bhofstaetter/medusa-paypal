@@ -19,7 +19,8 @@ The docs and examples use these exports:
 
 - `flagOf` in [`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts)
   ([`medusa-config.ts`](setup.md#medusa-configts)).
-- `addCompleteCartValidation` and its type `CompleteCartValidation` ([`medusa-config.ts`](setup.md#medusa-configts)).
+- `addCompleteCartValidation` and its type `CompleteCartValidation`, the type of the check you pass
+  ([`medusa-config.ts`](setup.md#medusa-configts), below the `addCompleteCartValidation` snippet).
 - `PAYPAL_PROVIDER_ID`: the string `pp_paypal_paypal`.
 - `PayPalPayment`, `PAYPAL_PAYMENT_MESSAGES_DE` and `PayPalPaymentMessages`
   ([Component `PayPalPayment`](storefront.md#component-paypalpayment)).
@@ -333,8 +334,8 @@ The reasons for recording by hand are: `it does not belong to capture <id>`,
 
 ## Limits
 
-What the plugin does not do. Each point holds for this version; a search of `src/` and `storefront/` finds no code for
-it.
+What the plugin does not do. Each point holds for this version; a search of the repository's `src/` and `storefront/`
+(the sources of the package's compiled files) finds no code for it.
 
 - **Only PayPal's buttons and checkout by redirect.** No card fields or hosted fields of PayPal's advanced card
   processing, no Apple Pay, no Google Pay, no Fastlane. Card, SEPA or Pay Later appear only as buttons PayPal itself
