@@ -8,9 +8,15 @@ For developers who build the storefront side: the checkout with the `PayPalPayme
 - **Cart:** finish it before you create the payment session: items, email, shipping address and shipping method. Medusa
   completes a cart without a shipping method only if no item needs shipping. After the buyer approves, total and
   shipping address must not change ([What the backend checks](#what-the-backend-checks)).
+- **Cart changes after the payment session:** when the cart total or its currency changes, Medusa deletes the cart's
+  payment sessions, also the PayPal one. Create a new payment session before you show the buttons again.
 - **Cart ID:** the storefront keeps it. The examples read it from the cookie `cart_id`; that is the storefront's choice.
 - **Environment:** `MEDUSA_BACKEND_URL`, `MEDUSA_PUBLISHABLE_KEY` and `PAYPAL_CLIENT_ID`
   ([template](setup.md#env-templates)).
+- **Build:** `@bhofstaetter/medusa-paypal/storefront` is an ES module only (`"type": "module"`, export conditions
+  `types` and `default`). The component uses React hooks, and the built file has no `"use client"` directive. A
+  framework that needs this directive for client components needs a file of your own that has it and renders
+  `PayPalPayment`.
 - **Language:** send `locale` in the body of create or update cart. The order takes it over, and the payment link mail
   uses it ([Languages](setup.md#languages)):
 
@@ -31,9 +37,9 @@ await medusa().store.cart.update(cartId, { locale: 'de-DE' });
 ## Component `PayPalPayment`
 
 `PayPalPayment` loads the PayPal JS SDK with client ID, currency and intent, and shows every button PayPal offers the
-buyer (for example PayPal, SEPA direct debit, card); all of them pay the order the server created. A capture can end
+buyer (for example PayPal, SEPA direct debit, card); all of them pay the order the backend created. A capture can end
 `PENDING`: the plugin places the order once PayPal confirms the payment ([Admin](admin.md)). The browser never creates
-the PayPal order: `start` returns the order ID that the server created with the payment session. Import it from
+the PayPal order: `start` returns the order ID that the backend created with the payment session. Import it from
 `@bhofstaetter/medusa-paypal/storefront`. The component needs no particular router.
 
 | Prop                      | Type                             | Required | Called or used                                                        |
@@ -76,6 +82,9 @@ the PayPal order: `start` returns the order ID that the server created with the 
   `<PayPalPayment messages={PAYPAL_PAYMENT_MESSAGES_DE} … />`.
 - You cannot pass further SDK options such as locale or style; payment methods come from the backend (`disableFunding`
   above). The component sets no locale.
+- The component renders unstyled elements: its texts as `<p>`, errors as `<p role="alert">`, the retry button as
+  `<button type="button">`, without a wrapping element. It takes no `className` or `style`; style it through the
+  surrounding element.
 
 ## Checkout
 
@@ -112,7 +121,7 @@ Responses of `POST /store/carts/:id/complete`:
   - `data.paypal_order_id` differs from the approved one: the payment was restarted in another window. Show a notice;
     nothing was charged.
   - `status` is `authorized` or `captured`, or `status` is `pending` and `data.status` is none of `CREATED`, `SAVED`,
-    `APPROVED`, `PAYER_ACTION_REQUIRED`: PayPal holds money or is still reviewing it (`PENDING`). Show the
+    `APPROVED`, `PAYER_ACTION_REQUIRED`: PayPal holds money or has not completed the payment yet (`PENDING`). Show the
     `onCompletionUnconfirmed` text: do not pay again.
   - `status` is `pending` and `data.payment_requested_at` is set (not `null`): the backend asked PayPal for the money
     and PayPal's answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well.
@@ -150,12 +159,14 @@ Changes before the buyer has approved cost no PayPal call. If PayPal does not an
 
 ### What the backend checks
 
-- Amount, items and shipping address of the PayPal order come from the cart on the server, never from the browser.
+- Amount, items and shipping address of the PayPal order come from the cart in the backend, never from the browser.
 - The shipping address goes to PayPal as a fixed address if it is complete and within PayPal's length limits. For AR,
   BR, CN, CA, IN, ID, JP, MX, TH and US, complete includes the state. Otherwise the order goes without an address. Each
   capture reports in `seller_protection` whether PayPal's Seller Protection applies; its policy decides the rest. In the
   sandbox, captures of orders without an address were `ELIGIBLE` too.
-- Items go to PayPal only if they add up exactly to the total.
+- Items go to PayPal only if they add up exactly to the total. Each item has its title, cut to 127 characters (UTF-16
+  units), its quantity and its unit price. The breakdown has item total, shipping, tax (if the cart has a tax total) and
+  discount. Otherwise the PayPal order has only the total, without items and breakdown.
 - Before the order is created, the plugin checks amount, currency and shipping address against the state at payment
   start. Only then does the provider capture or authorize.
 
@@ -166,7 +177,7 @@ TanStack Start, minimal and type-checked, shipped in `examples/storefront`:
 - [`checkout.ts`](../examples/storefront/checkout.ts): server functions that create the session, complete the cart and
   evaluate responses
 - [`PayPalCheckout.tsx`](../examples/storefront/PayPalCheckout.tsx): component with notice texts
-- [`routes/checkout.tsx`](../examples/storefront/routes/checkout.tsx): mounting, client ID from the server
+- [`routes/checkout.tsx`](../examples/storefront/routes/checkout.tsx): mounting, client ID from the storefront server
 - [`medusa.ts`](../examples/storefront/medusa.ts): the Medusa JS SDK
 
 ## Checkout by redirect
@@ -181,10 +192,10 @@ Set `return_url` and `cancel_url` in the provider options, both absolute http or
    options there is no `approve_url`.
 2. After approval PayPal sends the browser to `return_url` with `token=<PayPal order id>` and `PayerID=<id>` in the
    query. Read them with a URL parser.
-3. On that page, compare `token` with `data.paypal_order_id` of the cart's PayPal session. If they differ, complete
-   nothing, also not for a cart that is completed already or has no PayPal session: the buyer approved another payment
-   than the cart's current one (the example answers `sessionReplaced`). Otherwise run the same completion as `onApprove`
-   of the buttons: `POST /store/carts/:id/complete`.
+3. On that page, compare `token` with `data.paypal_order_id` of the cart's PayPal payment session. If they differ,
+   complete nothing, also not for a cart that is completed already or has no PayPal payment session: the buyer approved
+   another payment than the cart's current one (the example answers `sessionReplaced`). Otherwise run the same
+   completion as `onApprove` of the buttons: `POST /store/carts/:id/complete`.
 4. If the buyer cancels, PayPal sends the browser to `cancel_url` with `token=<PayPal order id>` appended. The PayPal
    order stays `PAYER_ACTION_REQUIRED` (measured in the sandbox), and nothing is charged: the backend authorizes or
    captures only on completion or after PayPal's approval webhook. Point `cancel_url` at your checkout page.
@@ -217,7 +228,7 @@ Limits:
   return page: PayPal's popup, or the JS SDK's overlay when the popup is blocked, closes after approval and calls
   `onApprove` (measured in the sandbox). Neither the plugin nor `PayPalPayment` turns on PayPal's App Switch to its
   mobile app (`appSwitchWhenAvailable` on the buttons,
-  [PayPal docs](https://developer.paypal.com/studio/checkout/standard/customize/app-switch)).
+  [PayPal docs](https://developer.paypal.com/studio/checkout/standard/integrate)).
 - There is one return and cancel URL per backend, not per storefront or sales channel.
 
 ### Redirect example
@@ -237,6 +248,9 @@ storefront must have this page, or links lead nowhere.
 
 The payment link mail uses the language of the order ([Before you start](#before-you-start)). Without it, or for a
 language the plugin does not ship, the mail uses `SHOP_NOTIFICATION_LOCALE`.
+
+The token is 32 random bytes in base64url. The backend stores it as plain text in `metadata.payment_link_token` of the
+payment collection and compares it in constant time. How long it is valid: [Payment links](admin.md#payment-links).
 
 The token is in the URL fragment, which the browser never sends to a server. So:
 

@@ -1,6 +1,6 @@
 # Release notes
 
-Newest version first.
+For everyone who updates the plugin: what changed in each version and what to do when updating. Newest version first.
 
 ## Unreleased
 

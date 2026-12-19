@@ -69,8 +69,8 @@ with `PayPal already holds a payment for this cart …`.
 
 A wrong `PAYPAL_WEBHOOK_ID` causes no error at startup and no alert. The log shows `[paypal] Webhook rejected: …` for
 each webhook. If the PayPal app does not know the ID, the daily webhook check at 00:00 UTC also logs
-`[paypal] webhook check failed: …`, and the PayPal page in the admin settings shows the webhook check as failed. Other
-signs:
+`[paypal] webhook check failed: …`, and the [PayPal status page](admin.md#paypal-status-page) shows the webhook check as
+failed. Other signs:
 
 - Buyers who close the tab after approval get no order. Nothing was charged, and nothing is reported.
 - If cart completion breaks off after the capture, the webhook cannot repair it. Reconciliation reports the case after 1
@@ -120,9 +120,9 @@ If PayPal shows the deliveries as failed with HTTP 400, the provider is not regi
 
 5. Does reconciliation run at all? Without the PayPal provider in `medusa-config.ts` it does nothing. An open case
    writes a line every time its session is read ([log lines](alerts.md#log-lines)); how often that is, see
-   [Reconciliation](alerts.md#reconciliation). Without open cases the log shows nothing. The PayPal page in the admin
-   settings shows the last run under "Last reconciliation", if the job runs in the same backend process or the processes
-   share a cache.
+   [Reconciliation](alerts.md#reconciliation). Without open cases the log shows nothing. The
+   [PayPal status page](admin.md#paypal-status-page) shows the last run under "Last reconciliation", if the job runs in
+   the same backend process or the processes share a cache.
 6. Search the log for `[paypal] Alert event failed` and `[paypal] could not emit alert`: the alert was not emitted, so
    there is neither feed entry (notification behind the bell in the admin) nor mail. A reconciliation alert comes again
    the next time the session is read. For a webhook alert, [resend the webhook](#resend-a-webhook).
@@ -223,7 +223,9 @@ The plugin has no reminder and no deadline.
   - Paid another way, for example by bank transfer: mark the collection as paid in Medusa. The link then shows the
     payment as paid and answers a payment attempt with 409. Medusa allows this only while the collection's status is
     `not_paid` (otherwise `Can only mark 'not_paid' payment collection as paid`). A declined or unfinished PayPal
-    attempt leaves that status; an authorized PayPal payment changes it.
+    attempt leaves that status; an authorized PayPal payment changes it. If the plugin is working on the collection's
+    payment at that moment, for example completing a payment through the link, marking as paid waits up to 30 seconds
+    for it.
   - The extra amount is dropped: lower the total with another order edit. How Medusa adjusts the open collection is not
     tested. Check the open payment widget afterwards.
   - The whole order is dropped: cancel the order. This also refunds the main payment.
@@ -262,7 +264,7 @@ This applies to an outage, restart or crash of the backend.
 | Checkout                          | No payment session; the component shows an error with a retry button                                                             |
 | Cart with a paid payment session  | Changes fail with 500; the cart stays unchanged                                                                                  |
 | Cart whose charge got no answer   | The same, while `data.payment_requested_at` is set                                                                               |
-| Capture, refund in the admin      | Error `PayPal <action> failed: …`, possibly with a PayPal debug ID                                                               |
+| Capture, refund in the admin      | Error `PayPal <call> failed: 0 NETWORK_ERROR` or another [PayPal error](reference.md#paypal-errors), possibly with a debug ID    |
 | Cancel in manual-capture mode     | Order canceled, alert `void-failed`                                                                                              |
 | Abandoning a payment-link payment | 409, PayPal did not answer the check; try again later                                                                            |
 | Incoming webhook                  | `[paypal] Webhook processing failed: …` (warn); [failed webhooks](operations.md#failed-webhooks)                                 |

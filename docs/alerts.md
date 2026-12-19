@@ -75,14 +75,10 @@ they reference.
 A finding that stays open is read again: hourly while its PayPal transaction changed in the last 7 days, then daily up
 to about 187 days, and by the weekly check up to 180 days. The alert itself comes once ([Alert kinds](#alert-kinds)).
 
-**Load.** The number of PayPal calls depends on what changed, not on how many orders exist. A shop with 50,000 PayPal
-orders a month (about 70 an hour, 300,000 captured payments in 180 days) needs per run about 49 pages of Transaction
-Search (one row per order: 24 for the last 7 days, 25 for the daily slice) and 2,700 order reads (sessions of the last 6
-hours, this hour's share of the weekly check and sessions changed at PayPal). In the sandbox an order read took 0.8
-seconds and a page of Transaction Search 1.1 seconds (median; 1.1 and 1.7 seconds for the slowest tenth). At 8 order
-reads in parallel, a run then takes about 5½ minutes (7½ minutes for the slowest tenth). Once a day, at 00:00 UTC, the
-run also reads the webhook subscription ([setup](setup.md#webhook)). Runs never overlap: while one is still going, the
-next logs `[paypal] reconciliation skipped: the previous run is still going` on level `warn` and does nothing.
+**Load.** The number of PayPal calls depends on what changed, not on how many orders exist; calls and run time per run
+are in [Reconciliation load](operations.md#reconciliation-load). Once a day, at 00:00 UTC, the run also reads the
+webhook subscription ([setup](setup.md#webhook)). Runs never overlap: while one is still going, the next logs
+`[paypal] reconciliation skipped: the previous run is still going` on level `warn` and does nothing.
 
 - Findings without an order, `payment-not-recorded` and `capture-without-order-transaction` wait more than 1 hour, so
   that webhooks can arrive first.
@@ -294,9 +290,9 @@ Only in the log, with no feed entry:
 - `[paypal] Webhook … ignored: payment session … was declined and deleted` (info): harmless.
 - `[paypal] could not record funding source "…" of payment session …` or `… of cart …` (warn): the admin does not show
   which PayPal payment method the buyer used. The payment is not affected.
-- `[paypal] could not store the last reconciliation run: …` (warn): the PayPal page in the admin settings does not show
-  this run.
-- `[paypal] status check failed: …` (error): the PayPal page in the admin settings shows
+- `[paypal] could not store the last reconciliation run: …` (warn): the
+  [PayPal status page](admin.md#paypal-status-page) does not show this run.
+- `[paypal] status check failed: …` (error): the [PayPal status page](admin.md#paypal-status-page) shows
   `unexpected error, see the server log`; this line names the error.
 - `[shop] SHOP_ALERT_EMAIL is not set, …` (warn): a mail alert went only to the feed.
 - `[shop] SHOP_NOTIFICATION_LOCALE "<tag>" is not supported (de, en), …` (warn): [Languages](setup.md#languages).

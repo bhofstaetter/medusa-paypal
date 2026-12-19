@@ -5,19 +5,20 @@ cancel, use payment links, read fees, handle disputes and read the PayPal status
 
 ## Terms
 
-| Term                                     | Meaning                                                                                               |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Authorization                            | PayPal reserves the amount on the buyer's account but does not charge it.                             |
-| Capture (admin button "Capture payment") | PayPal charges the amount.                                                                            |
-| Void                                     | Releases an authorization. No money moves.                                                            |
-| `PENDING`                                | PayPal accepted a capture or authorization but has not completed it yet, for example during a review. |
-| Payment collection                       | What is to be paid for a cart or order. An order can have several.                                    |
-| Payment session                          | One payment attempt in a collection, linked to one PayPal order. ID `payses_…`.                       |
-| Main payment                             | The payment from the checkout, as opposed to a payment through a payment link.                        |
-| Reconciliation                           | The hourly job that compares Medusa with PayPal ([details](alerts.md#reconciliation)).                |
-| Feed                                     | The notifications behind the bell in the Medusa admin.                                                |
-| Order                                    | The Medusa order.                                                                                     |
-| PayPal order                             | PayPal's object for one payment session. It is not a Medusa order.                                    |
+| Term                                     | Meaning                                                                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Authorization                            | PayPal reserves the amount on the buyer's account but does not charge it.                                  |
+| Capture (admin button "Capture payment") | PayPal charges the amount.                                                                                 |
+| Void                                     | Releases an authorization. No money moves.                                                                 |
+| `PENDING`                                | PayPal accepted a capture or authorization but has not completed it yet, for example during a review.      |
+| Payment collection                       | What is to be paid for a cart or order. An order can have several.                                         |
+| Payment session                          | One payment attempt in a collection, linked to one PayPal order. ID `payses_…`.                            |
+| Payment link                             | A link to the storefront page `/pay/<id>` where the customer pays the open amount of an order with PayPal. |
+| Main payment                             | The payment from the checkout, as opposed to a payment through a payment link.                             |
+| Reconciliation                           | The hourly job that compares Medusa with PayPal ([details](alerts.md#reconciliation)).                     |
+| Feed                                     | The notifications behind the bell in the Medusa admin.                                                     |
+| Order                                    | The Medusa order.                                                                                          |
+| PayPal order                             | PayPal's object for one payment session. It is not a Medusa order.                                         |
 
 In PayPal, the payment session ID appears as `custom_id` of the PayPal order.
 
@@ -83,7 +84,9 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
   was refunded. Check, then send again.
 - Medusa refuses more than captured minus refunded. If PayPal refuses, for example during a dispute, the backend answers
   400 `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`. No money moved.
-- The plugin also refunds on canceled orders through this route, although Medusa itself would refuse there.
+- The plugin also refunds on canceled orders through this route, although Medusa itself would refuse there. It records
+  the refund in the order's transactions. Unlike Medusa's own refund, it books no credit line for the part of the refund
+  that exceeds what the order owes the customer.
 - **Do not cancel an order while a refund of the same order is running.** Cancel and admin API workflow runs refund
   without the lock against concurrent refunds. If they overlap with another refund of the same payment, Medusa can lose
   a refund ID. The lock against unrecorded PayPal refunds then blocks further refunds.

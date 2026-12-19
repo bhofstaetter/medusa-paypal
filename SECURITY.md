@@ -1,5 +1,7 @@
 # Security policy
 
+For anyone who found a security problem in this package: how to report it and what is in scope.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue for a security problem. Report it privately through GitHub:

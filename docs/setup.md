@@ -1,16 +1,24 @@
 # Setup
 
-For developers who add the plugin to a Medusa backend. It covers the PayPal app, `medusa-config.ts`, every option and
-environment variable, email, Redis, the order confirmation and how the plugin changes the rest of the shop.
+For whoever connects a shop to PayPal: part 1 is done at PayPal, part 2 in the Medusa backend (`medusa-config.ts`,
+options, environment variables, email, Redis, the order confirmation and the effects on the rest of the shop).
 
-## PayPal app
+Where to start:
+
+- Operators, without code: [At PayPal](#at-paypal): app, webhook, Transaction Search, account settings and currencies.
+- Developers: [In the backend](#in-the-backend), then [Storefront](storefront.md). The admin API, events, payment data
+  and error messages are in [Reference](reference.md).
+
+## At PayPal
+
+### PayPal app
 
 Create one REST app per environment in the PayPal developer dashboard. Client ID, secret and webhook ID must come from
 the same app: PayPal sends an app's events only to that app's webhooks
 ([PayPal docs](https://developer.paypal.com/api/rest/webhooks/)). The app needs the feature
 [Transaction Search](#transaction-search).
 
-## Webhook
+### Webhook
 
 Add a webhook to the app with the URL `https://<public backend URL>/hooks/payment/paypal_paypal`. The plugin checks the
 signature of every delivered event with one call to PayPal, so subscribe only to the events you need.
@@ -69,7 +77,7 @@ Other `CUSTOMER.DISPUTE.*` events are optional too. Pick them from the list in t
 The plugin drops every other event after the signature check. A wrong webhook ID shows only in the log:
 [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 
-## Transaction Search
+### Transaction Search
 
 **Required.** Reconciliation learns from PayPal's Transaction Search what changed at PayPal, so that it does not have to
 read every PayPal order every hour ([Reconciliation](alerts.md#reconciliation)).
@@ -93,7 +101,7 @@ know, it changes nothing at PayPal and only reports it (`authorization-without-s
 since it cannot tell a deleted session of this shop from a session of another one. So several shops can share one PayPal
 account; each needs its own app for its webhooks (see [Webhook](#webhook)).
 
-## PayPal account settings
+### PayPal account settings
 
 - **Currencies:** Check the payment receiving preferences in the PayPal account for every shop currency. A payment in a
   currency the account does not hold stays pending until you accept it in the account, unless the preferences accept it
@@ -104,13 +112,15 @@ account; each needs its own app for its webhooks (see [Webhook](#webhook)).
 - **User rights:** Let staff refund in Medusa, not in the PayPal account. A refund made in PayPal reaches Medusa only
   through the webhook `PAYMENT.CAPTURE.REFUNDED` or reconciliation.
 
-## Supported currencies
+### Supported currencies
 
 With 2 decimal places: AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, ILS, MXN, MYR, NOK, NZD, PHP, PLN, SEK, SGD,
 THB, USD. Without decimal places: HUF, JPY, TWD. Amounts are rounded half up. For any other currency the provider
 rejects the payment session with `PayPal does not support currency "<code>"`.
 
-## `medusa-config.ts`
+## In the backend
+
+### `medusa-config.ts`
 
 The package is a plugin and a payment provider. Register both. The plugin reads no plugin options. Example with a
 conditional payment module, so that the backend starts without PayPal if `PAYPAL_CLIENT_ID` is empty:
@@ -128,11 +138,12 @@ see [Redis](#redis).
   - Required for `auto_capture`: pass `flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true`, as in
     the example. The provider accepts only a boolean; a string such as `"false"` stops the start.
   - Optional for `PAYPAL_RECONCILIATION_AUTO_VOID`: the plugin reads it itself. Calling `flagOf` on it in
-    `medusa-config.ts` makes a typo stop the start instead of failing the hourly job.
+    `medusa-config.ts` makes a typo stop the start instead of failing reconciliation.
 - The plugin uses `completeCartWorkflow.hooks.validate`, and Medusa allows only one handler per hook: a second one stops
   the start with `Cannot define multiple hook handlers`. Add your own check to the plugin's handler instead, for example
   in `src/workflows/hooks/complete-cart.ts` of the shop. It runs after the PayPal check, with the same input and context
-  as a hook handler; throw to refuse the completion.
+  as a hook handler; throw to refuse the completion. You can call `addCompleteCartValidation` several times; the checks
+  run in the order you added them, and the first one that throws refuses the completion.
 
   ```ts
   import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
@@ -154,7 +165,7 @@ see [Redis](#redis).
 
 Without the conditional entry, the backend does not start with an empty client ID.
 
-## Provider options
+### Provider options
 
 | Option            | Required | Default   | Meaning                                                                 |
 | ----------------- | -------- | --------- | ----------------------------------------------------------------------- |
@@ -237,7 +248,7 @@ Missing or invalid values:
   spelling, or has user info or a `#`: the start stops with
   `PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"`.
 
-## Environment variables
+### Environment variables
 
 | Variable                                   | Read by | Purpose                                                  |
 | ------------------------------------------ | ------- | -------------------------------------------------------- |
@@ -266,7 +277,8 @@ Missing or invalid values:
   [Reconciliation](alerts.md#reconciliation). Set `false` only after a database restore
   ([After a database restore](troubleshooting.md#after-a-database-restore)).
 - `PAYPAL_RECONCILIATION_AUTO_VOID` accepts only empty, `true` or `false`. Any other value stops the start if you added
-  the `flagOf` check in `medusa-config.ts`. Without the check, reconciliation fails every hour.
+  the `flagOf` check in `medusa-config.ts`. Without the check, every hourly run fails, and so does every reconciliation
+  that a webhook starts.
 - `STOREFRONT_URL` missing or not an absolute `http(s)` URL: `POST /admin/payment-links` answers 400
   `STOREFRONT_URL must be an absolute http(s) URL`.
 - `SHOP_ALERT_EMAIL` empty: alerts go only to the feed (the notifications behind the bell in the admin), with a warning
@@ -275,7 +287,7 @@ Missing or invalid values:
   once per process `[shop] SHOP_NOTIFICATION_LOCALE "<tag>" is not supported (de, en), notifications go out in English`.
   It never stops the start.
 
-## `.env` templates
+### `.env` templates
 
 Backend, next to Medusa's own variables:
 
@@ -304,7 +316,7 @@ MEDUSA_PUBLISHABLE_KEY=<publishable key from the Medusa admin>
 PAYPAL_CLIENT_ID=<client ID of the REST app>
 ```
 
-## Email
+### Email
 
 The plugin sends plain text through Medusa's notification module on the channel `email`:
 
@@ -323,6 +335,9 @@ the mail in any language:
 
 Feed entries go to the channel `feed` with `template: 'admin-ui'` and `data: { title, description }`.
 
+To handle alerts or new payment links in your own code, for example to open a ticket, subscribe to the events
+`paypal.alert` and `payment_link.created` ([Events](reference.md#events)).
+
 Any email provider fits that sends `data.subject` as subject and `data.text` as text. How to write one:
 [Medusa: create a notification module provider](https://docs.medusajs.com/resources/references/notification-provider-module).
 
@@ -336,7 +351,7 @@ payment link token, would only land in the log. The example `medusa-config.ts` t
 
 Stored notifications contain the text, for the payment link mail including the token.
 
-## Languages
+### Languages
 
 Alerts in feed and mail use `SHOP_NOTIFICATION_LOCALE`. The value is a BCP-47 tag such as `de-AT`; only the language
 part counts. The plugin ships `de` and `en`; anything else means English
@@ -353,7 +368,7 @@ peer dependency `react-i18next` (`^18.0.1`).
 Not translated: when the backend refuses to abandon a payment-link payment, the widget shows the backend's reason. These
 reasons are English, whatever the admin language. Error messages of the provider, for example on capture, are English.
 
-## Order confirmation
+### Order confirmation
 
 The plugin sends no order confirmation. If you send it on `order.placed`, you need a fallback. If the backend stops
 during cart completion, the order is created but `order.placed` never fires. When the webhook later records the payment,
@@ -368,7 +383,7 @@ checkout payments: collections of a cart, no payment links, no canceled orders.
 In manual-capture mode, `payment.captured` fires only when someone captures the payment, in the admin or in PayPal. The
 confirmation through `order.placed` is not affected.
 
-## Redis
+### Redis
 
 Without Redis, locks and events work only inside one process. This affects cart completion, payment links, refunds and
 cleanup of old sessions. Accepted webhooks stay only in memory and are lost on restart. Without Redis, run exactly one
@@ -400,28 +415,7 @@ const redisUrl = process.env.REDIS_URL;
 },
 ```
 
-## Admin API of the plugin
-
-These routes need an admin login. The payment-link widget and the PayPal status page use them, and your own tools may
-too. The refund route replaces Medusa's route of the same path.
-
-| Method and path                          | Input          | Response                                                                      |
-| ---------------------------------------- | -------------- | ----------------------------------------------------------------------------- |
-| `POST /admin/payment-links`              | `{ order_id }` | `{ payment_link: { payment_collection_id, amount, currency_code, url } }`     |
-| `GET /admin/payment-links?order_id=<id>` | –              | `{ stuck_payment: { payment_collection_id, amount, currency_code } \| null }` |
-| `POST /admin/payment-links/:id/abandon`  | –              | `{ payment_collection_id }`                                                   |
-| `POST /admin/payments/:id/refund`        | as in Medusa   | as in Medusa                                                                  |
-| `GET /admin/paypal/status`               | –              | read-only checks and settings ([status page](admin.md#paypal-status-page))    |
-
-- `POST /admin/payment-links` answers 404 if there is no open collection, and 400 if `STOREFRONT_URL` is invalid. In the
-  400 case the collection is already marked as a payment link and no mail goes out. Fix the variable, restart and call
-  again; the link keeps its token.
-- `POST /admin/payment-links/:id/abandon` answers 409 with a reason if nothing was changed.
-- `POST /admin/payments/:id/refund` also works on canceled orders and blocks concurrent refunds of the same payment.
-
-The store routes for the payment link page: [Payment link page](storefront.md#payment-link-page).
-
-## Effects on the rest of the shop
+### Effects on the rest of the shop
 
 Some middlewares apply to every payment provider, even without the PayPal provider:
 
@@ -430,6 +424,9 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 - `POST /admin/workflows-executions/:workflow_id/run` answers 400 for workflows that can void an authorization or create
   a collection:
   `The workflow <id> can cancel a PayPal authorization or open a payment collection outside the payment link; use the dedicated admin route instead`.
+  The workflow IDs are `create-or-update-order-payment-collection`, `create-order-payment-collection`,
+  `confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
+  `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit` and `cancel-payment-collection`.
 - `POST /store/payment-collections/:id/payment-sessions` answers 400 for a collection with a payment link, whatever the
   provider, and for PayPal on an order collection without link. Other providers can pay order collections without link
   through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.
@@ -443,3 +440,5 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 - The widget for open payments offers a PayPal link for the open collection of any order, whatever the provider.
 - PayPal access comes from the single provider entry. Several shops with different configuration in one process do not
   work.
+
+The plugin's own admin routes: [Admin API of the plugin](reference.md#admin-api-of-the-plugin).

@@ -55,6 +55,9 @@ data.
   `[paypal] reconciliation skipped`.
 - **For disputes:** answer in the PayPal account within PayPal's deadlines.
 - **Monthly, accounting:** fees per payment through the admin API. See below.
+- **Monitoring (for developers):** `GET /admin/paypal/status` returns the checks of the
+  [PayPal status page](admin.md#paypal-status-page) as JSON, for an uptime check
+  ([Reference](reference.md#get-adminpaypalstatus)).
 
 ### Fees for accounting (for developers)
 
@@ -124,7 +127,7 @@ The hourly job reads PayPal in proportion to recent payments and changes, not to
 | Recent sessions     | one per session created in the last 6 hours                                                              |
 | Open authorizations | one per authorized, uncaptured payment up to 30 days old                                                 |
 | Changes in Medusa   | one per payment captured, canceled or refunded in Medusa in the last 6 hours                             |
-| Canceled orders     | one per PayPal session of an order canceled in the last 24 hours                                         |
+| Canceled orders     | one per PayPal payment session of an order canceled in the last 24 hours                                 |
 | Changes at PayPal   | one per session with a transaction Medusa does not show yet, one per authorization of an unknown session |
 | Weekly check        | one per session in the old windows created in this hour of the week (1/168)                              |
 | Webhook check       | one, once a day at 00:00 UTC                                                                             |
@@ -136,11 +139,16 @@ Outside the hourly job, each webhook for a change Medusa does not book (for exam
 PayPal order of its session once or twice.
 
 Transaction Search pages are read one after another, sessions 8 at a time; the client retries PayPal's `429` and `5xx`
-and honors `Retry-After`. Example: 50,000 PayPal orders a month need about 2,730 calls per run (49 pages of Transaction
-Search, 2,678 order reads); at the sandbox's median of 0.8 s per order read and 1.1 s per page that is about 5½ minutes
-(7½ minutes for the slowest tenth of the calls). With manual capture, the open authorizations add one call per payment
-not yet captured. A run holds the lock `paypal-reconciliation` through Medusa's locking module for at most 1 hour; a run
-that starts while it is held is skipped (`[paypal] reconciliation skipped`).
+and honors `Retry-After` ([PayPal calls](reference.md#timeouts-and-retries)).
+
+Example: a shop with 50,000 PayPal orders a month (about 70 an hour, 300,000 captured payments in 180 days) needs about
+2,730 calls per run. Of these, 49 are pages of Transaction Search (one row per order: 24 pages for the last 7 days, 25
+for the daily slice) and 2,678 are order reads (sessions of the last 6 hours, this hour's share of the weekly check and
+sessions changed at PayPal). In the sandbox an order read took 0.8 s and a page 1.1 s (median; 1.1 s and 1.7 s for the
+slowest tenth of the calls). At 8 order reads in parallel, a run then takes about 5½ minutes (7½ minutes for the slowest
+tenth). With manual capture, the open authorizations add one call per payment not yet captured. A run holds the lock
+`paypal-reconciliation` through Medusa's locking module for at most 1 hour; a run that starts while it is held is
+skipped (`[paypal] reconciliation skipped`).
 
 ## Checklist before the first live purchase
 
@@ -169,6 +177,8 @@ that starts while it is held is skipped (`[paypal] reconciliation skipped`).
       `payment_link.created`).
 - [ ] Rate limit at the reverse proxy for `POST` on `/store/carts/*`, `/store/payment-collections/*/payment-sessions`,
       `/store/payment-links/*` and `/hooks/payment/*`. Each of these calls can trigger PayPal calls.
+- [ ] The reverse proxy waits long enough for `POST /store/carts/:id/complete` and
+      `POST /store/payment-links/:id/complete` ([PayPal calls](reference.md#timeouts-and-retries)).
 - [ ] The test purchases from the [quick start](../README.md#quick-start), step 9. Plus a partial refund in the admin
       that arrives in PayPal.
 

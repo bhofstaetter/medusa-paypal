@@ -63,7 +63,7 @@ The plugin needs these parts but does not bring them:
 # Backend
 pnpm add @bhofstaetter/medusa-paypal
 # Storefront (only for the PayPalPayment component)
-pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js
+pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js@^10.6.1
 ```
 
 Peer dependencies and their ranges are in `package.json`. The backend uses all peers except `@paypal/react-paypal-js`,
@@ -132,65 +132,8 @@ Webhooks need a public URL. You have two options:
 
 Medusa's `notification-local` with `channels: ['feed', 'email']` writes mails to the log ([Email](docs/setup.md#email)).
 
-To work on the plugin itself, use the Node version from `.node-version` (CI also runs 22 and 24) and the pnpm version
-from `packageManager`, then run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database
-or Docker is needed.
-
-`pnpm run test:integration` builds the plugin and runs checkout, webhook, payment link and reconciliation flows
-(`integration-tests/`) against a real Medusa app, the example backend, with only PayPal's HTTP API stubbed. It needs a
-Postgres server; the runner creates and drops its own databases. Connection settings come from `DB_HOST`, `DB_PORT`,
-`DB_USERNAME` and `DB_PASSWORD` (defaults `localhost`, `5432`, `postgres`, no password), for example:
-
-```bash
-docker run -d --name medusa-paypal-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5432:5432 postgres:17
-DB_PASSWORD=postgres pnpm run test:integration
-```
-
-With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine and locking, as several backend
-processes would.
-
-#### Recorded PayPal answers
-
-Tests read PayPal answers recorded from the PayPal sandbox in `src/providers/paypal/__tests__/recordings/*.json` through
-`recorded.ts` (by recording and step, or by state such as `recordedCapture('PARTIALLY_REFUNDED')`). States the sandbox
-cannot produce for an order of ours (a `PENDING` capture, a chargeback row, a valid webhook signature) live in
-`unrecordable.ts`, the only file with hand-written PayPal answers, each with the reason, most built on a recorded
-object. A test checks every recording for secrets, emails and account ids, and against PayPal's spec snapshot.
-`handwritten-payloads.test.ts` fails when a PayPal payload (an order with purchase units, a payment list, a webhook
-event, a fee breakdown, a signature answer or a Transaction Search row) is written by hand in any other test file under
-`src/` or `integration-tests/`.
-
-To record again, set the sandbox credentials of a REST app and of a sandbox buyer account, then run all scenarios or
-one:
-
-```bash
-export PAYPAL_CLIENT_ID=... PAYPAL_CLIENT_SECRET=... PAYPAL_WEBHOOK_ID=... # webhook of that app
-export PAYPAL_BUYER_EMAIL=... PAYPAL_BUYER_PASSWORD=... # sandbox personal account, approves the orders
-pnpm exec playwright install chromium # once
-pnpm fixtures:record                  # all scenarios
-pnpm fixtures:record capture-order    # scenario files whose name contains "capture-order"
-```
-
-Each scenario (`src/providers/paypal/__tests__/recorder/*.record.ts`) runs the plugin's own client and provider against
-the sandbox, approves orders as the buyer in a headless browser and rewrites its recording. Ids, people and accounts are
-replaced by fixed placeholders and most times are moved to a fixed date, so `git diff` of the recordings afterwards
-shows only what PayPal changed; a test that fails then points to a change of PayPal's API. The buyer's login is kept in
-`~/.cache/medusa-paypal-recorder/buyer-state.json` (`PAYPAL_BUYER_STATE`); the sandbox locks the buyer's login after too
-many attempts ("maximum number of attempts reached"), so each scenario submits the password at most once. Webhook events
-come from the app's event list (`GET /v1/notifications/webhooks-events`), events the sandbox cannot cause from PayPal's
-simulator. PayPal posts the events the scenarios cause to every webhook URL of the app
-([PayPal docs](https://developer.paypal.com/api/rest/webhooks/)); use an app whose webhooks no running shop depends on.
-
-Opening a dispute through the API needs the scope `DISPUTE_CREATE`, which only PayPal can enable
-([PayPal docs](https://developer.paypal.com/platforms/disputes/integrate-disputes)). For the `dispute-hold` recording,
-open one as the sandbox buyer in PayPal's Resolution Center on an order the plugin captured, then run
-`pnpm fixtures:record dispute-hold` with `PAYPAL_DISPUTED_ORDER_ID` (that order) and `PAYPAL_DISPUTE_EVENT_ID` (its
-`CUSTOMER.DISPUTE.CREATED` event) set; without `PAYPAL_DISPUTED_ORDER_ID` the scenario is skipped.
-
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix:` or `perf:` makes a patch
-release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major one; `chore:`, `docs:`, `ci:`, `test:` and
-`refactor:` release nothing. Every push or merge to `main` runs the release workflow, which publishes the next version
-to npm after the owner's approval and creates the GitHub release with notes from these messages.
+To work on the plugin itself (checks, tests, recorded PayPal answers, releases), see
+[Contributing](docs/contributing.md).
 
 ## Configuration
 
@@ -223,6 +166,8 @@ PAYPAL_WEBHOOK_ID=<ID of the webhook>
 | fix a problem: money without order, no mails, outage, restore      | [Troubleshooting](docs/troubleshooting.md) |
 | go live, run routine tasks, update, shut down                      | [Operations](docs/operations.md)           |
 | see what changed and what to do when updating                      | [Release notes](docs/release-notes.md)     |
+| look up exports, admin API, events, payment data, error messages   | [Reference](docs/reference.md)             |
+| work on the plugin itself: checks, tests, releases                 | [Contributing](docs/contributing.md)       |
 | copy working code: `medusa-config.ts`, checkout, payment link page | [Examples](examples/)                      |
 
 ## Security
