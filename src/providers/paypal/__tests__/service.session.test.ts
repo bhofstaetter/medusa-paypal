@@ -110,6 +110,24 @@ describe('initiatePayment', () => {
     );
   });
 
+  it('hands out no approval link when PayPal answers without a payer-action link', async () => {
+    mockPayPal({
+      'POST /v2/checkout/orders': recordedReply('order-created', 'create order without payment source'),
+    });
+    const { service } = createService({
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
+    });
+
+    const result = await service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    expect(result.data).not.toHaveProperty('approve_url');
+  });
+
   it('hands out no approval link without the return URL, as PayPal would strand the buyer on its page', async () => {
     mockPayPal(createOrder);
 
