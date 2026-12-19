@@ -61,14 +61,29 @@ describe('ReturnPage', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each(Object.entries(MESSAGES))('shows the %s message', (reason, text) => {
-    loaderData.value = reason;
+  // Measured in the sandbox: without the cart cookie PayPal's approval webhook still places the order, 10-12 s later
+  it('tells a buyer whose cart is not in this browser not to pay again', () => {
+    loaderData.value = 'cartExpired';
 
     render(<ReturnPage />);
 
-    expect(screen.getByRole('alert').textContent).toBe(text);
-    const offersCheckout = ['cartChanged', 'paymentFailed', 'sessionReplaced'].includes(reason);
-    const link = screen.queryByRole('link', { name: 'Zurück zur Kasse' });
-    expect(link?.getAttribute('href') ?? null).toBe(offersCheckout ? '/checkout' : null);
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Wir finden deinen Warenkorb in diesem Browser nicht. Falls du bei PayPal bezahlt hast, legen wir deine Bestellung in wenigen Sekunden selbst an. Bitte bezahle nicht erneut; melde dich bei uns, falls du keine Bestätigung bekommst.',
+    );
+    expect(screen.queryByRole('link')).toBeNull();
   });
+
+  it.each(Object.entries(MESSAGES).filter(([reason]) => reason !== 'cartExpired'))(
+    'shows the %s message',
+    (reason, text) => {
+      loaderData.value = reason;
+
+      render(<ReturnPage />);
+
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      const offersCheckout = ['cartChanged', 'paymentFailed', 'sessionReplaced'].includes(reason);
+      const link = screen.queryByRole('link', { name: 'Zurück zur Kasse' });
+      expect(link?.getAttribute('href') ?? null).toBe(offersCheckout ? '/checkout' : null);
+    },
+  );
 });

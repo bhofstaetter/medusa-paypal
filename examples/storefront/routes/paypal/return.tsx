@@ -4,6 +4,10 @@ import { z } from 'zod';
 import type { completePayPalCheckout } from '../../checkout';
 import { completeWithOneRetry, MESSAGES } from '../../PayPalCheckout';
 
+// Another browser or a lost cookie: PayPal's approval webhook still places the order (sandbox: 10-12 s)
+const CART_NOT_IN_BROWSER =
+  'Wir finden deinen Warenkorb in diesem Browser nicht. Falls du bei PayPal bezahlt hast, legen wir deine Bestellung in wenigen Sekunden selbst an. Bitte bezahle nicht erneut; melde dich bei uns, falls du keine Bestätigung bekommst.';
+
 export const Route = createFileRoute('/paypal/return')({
   validateSearch: z.object({ token: z.string().optional() }),
   loaderDeps: ({ search }) => ({ token: search.token }),
@@ -21,7 +25,7 @@ function ReturnPage() {
   if (typeof result === 'object') return <p>Danke für deine Bestellung {result.orderId}.</p>;
   return (
     <>
-      <p role="alert">{MESSAGES[result]}</p>
+      <p role="alert">{result === 'cartExpired' ? CART_NOT_IN_BROWSER : MESSAGES[result]}</p>
       {(result === 'cartChanged' || result === 'paymentFailed' || result === 'sessionReplaced') && (
         <Link to="/checkout">Zurück zur Kasse</Link>
       )}
