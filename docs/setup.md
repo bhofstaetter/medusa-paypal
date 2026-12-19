@@ -189,11 +189,17 @@ order has no entry for Pay Later, PayPal Credit or SEPA, so the backend cannot t
 storefront can load the SDK without the list. The PayPal button itself cannot be disabled. Inside PayPal's own window
 the buyer still sees every way to pay their account offers, Pay Later included (measured in the sandbox).
 
-`return_url` and `cancel_url` only work together: absolute http or https URLs without `#`. Then every new PayPal order
-of a checkout gets them with `user_action: PAY_NOW`, and the payment session's data has `approve_url`, PayPal's link for
-the buyer. PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
-payment-link route hands out no `approve_url`, so link pages keep the buttons. Leave both options out instead of setting
-them empty: an empty value stops the start. Without the options nothing changes and there is no `approve_url`
+`return_url` and `cancel_url` only work together: absolute http or https URLs, written exactly as the URL parser writes
+them (`new URL(url).href`: lowercase scheme and host, an ASCII host, a path such as `https://shop.example/`), without
+user info or `#`. The sandbox refused backslashes, white space and control characters only when an order was created,
+and it took `https://shop.example@evil.example/` and sent the buyer to `evil.example`; the plugin refuses all of these
+at startup. PayPal set no length limit (8000 characters passed). Then every new PayPal order gets the URLs with
+`user_action: PAY_NOW`, and the payment session's data has `approve_url`, PayPal's https link for the buyer. PayPal
+appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the payment-link
+route hands out no `approve_url`, and the buttons never use the URLs: PayPal's popup, or the overlay the JS SDK opens
+when the popup is blocked, closes after approval or cancel and calls `onApprove` or `onCancel` (measured in the sandbox,
+with and without the options). Leave both options out instead of setting them empty: an empty value stops the start.
+Without the options nothing changes and there is no `approve_url`
 ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
 Missing or invalid values:
@@ -216,9 +222,9 @@ Missing or invalid values:
   `PayPal option "soft_descriptor" must be 1 to 22 characters of A-Z, a-z, 0-9, space, dash, period and asterisk`.
 - `disable_funding` not a list, empty, or with a value outside the list above: the start stops with
   `PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: card, …`.
-- Only one of `return_url` and `cancel_url`, or a value that is not an absolute http or https URL or has a `#`: the
-  start stops with
-  `PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs without "#"`.
+- Only one of `return_url` and `cancel_url`, or a value that is not an absolute http or https URL in the parser's own
+  spelling, or has user info or a `#`: the start stops with
+  `PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"`.
 
 ## Environment variables
 
