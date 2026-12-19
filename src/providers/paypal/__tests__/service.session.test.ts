@@ -136,9 +136,9 @@ describe('initiatePayment', () => {
     'checkoutnow?token=ORDER1',
   ])('hands out no approval link when the payer-action link is %j', async (href) => {
     const reply = recordedReply('order-created-redirect', 'create order');
-    const links = (reply.body as { links: { rel: string; href: string }[] }).links;
-    for (const link of links) if (link.rel === 'payer-action') link.href = href;
-    mockPayPal({ 'POST /v2/checkout/orders': reply });
+    const body = recordedBody<{ links: { rel: string; href: string }[] }>('order-created-redirect', 'create order');
+    for (const link of body.links) if (link.rel === 'payer-action') link.href = href;
+    mockPayPal({ 'POST /v2/checkout/orders': { ...reply, body } });
     const { service } = createService({
       return_url: 'https://shop.example/paypal/return',
       cancel_url: 'https://shop.example/checkout',
