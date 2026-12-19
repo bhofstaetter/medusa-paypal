@@ -2,6 +2,19 @@
 
 Newest version first.
 
+## Unreleased
+
+### When updating from 0.3
+
+- Nothing is required. To use checkout by redirect, set `return_url` and `cancel_url` and add the redirect button and
+  return page ([Checkout by redirect](storefront.md#checkout-by-redirect)).
+
+### New
+
+- Checkout by redirect: provider options `return_url` and `cancel_url` send the buyer to PayPal's page and back, as an
+  alternative to the buttons. The payment session's data then has `approve_url`. Limits: payment links keep the buttons,
+  and there is one return and cancel URL per backend ([Checkout by redirect](storefront.md#checkout-by-redirect)).
+
 ## 0.3.0
 
 ### When updating from 0.2

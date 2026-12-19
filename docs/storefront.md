@@ -80,7 +80,8 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
    `{ provider_id: 'pp_paypal_paypal' }`. In the JS SDK: `store.payment.initiatePaymentSession(cart, …)`. The backend
    drops any `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at
    most one per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from
-   `start`. If the answer is 400 `PayPal already holds a payment for this cart …`, return `null` and show that
+   `start`; `data.approve_url` is returned too if present ([Checkout by redirect](#checkout-by-redirect)). If the answer
+   is 400 `PayPal already holds a payment for this cart …`, return `null` and show that
    [PayPal holds money](#paypal-holds-money).
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
@@ -164,6 +165,56 @@ TanStack Start, minimal and type-checked, shipped in `examples/storefront`:
 - [`PayPalCheckout.tsx`](../examples/storefront/PayPalCheckout.tsx): component with notice texts
 - [`routes/checkout.tsx`](../examples/storefront/routes/checkout.tsx): mounting, client ID from the server
 - [`medusa.ts`](../examples/storefront/medusa.ts): the Medusa JS SDK
+
+## Checkout by redirect
+
+Use it if you do not want the PayPal buttons on your page: the buyer leaves for PayPal and comes back to your shop.
+
+Set `return_url` and `cancel_url` in the provider options, both absolute http or https URLs
+([Setup](setup.md#provider-options)). Then every new PayPal order of a checkout carries them, and the payment session's
+data has `approve_url`, PayPal's link for the buyer.
+
+1. Create the payment session as in [Checkout](#checkout) and send the browser to `data.approve_url`. Without the
+   options there is no `approve_url`.
+2. After approval PayPal sends the browser to `return_url` and appends `token=<PayPal order id>&PayerID=<id>`, with `&`
+   if the URL has a query already.
+3. On that page, run the same completion as `onApprove` of the buttons: `POST /store/carts/:id/complete`.
+4. If the buyer cancels, PayPal sends the browser to `cancel_url` with `token=<PayPal order id>` appended. The PayPal
+   order stays `PAYER_ACTION_REQUIRED` and nothing is taken. Point `cancel_url` at your checkout page.
+
+The outcomes of the completion are the same as in [Checkout](#checkout), including
+[PayPal holds money](#paypal-holds-money). Medusa completes the cart itself when PayPal's approval webhook arrives, so
+the return page can find a cart that is already completed; read its order as at checkout.
+
+What PayPal showed in the sandbox:
+
+- Without a return URL the buyer stays on PayPal's page after approval, and without a cancel URL there is no way back.
+  That is why the plugin requires both.
+- The order carries `user_action: PAY_NOW`, so PayPal's button reads "Pay Now" ("Zahlen" in German) instead of "Continue
+  to review order".
+- A `#` in `return_url` is useless: PayPal appends its query after the fragment. PayPal itself accepts URLs such as
+  `javascript:`, so the plugin checks the URLs and refuses `#`.
+- Opening the approve link again after approval shows PayPal's page again, without an error.
+
+The `token` of the return is never trusted for money. The backend authorizes or captures the PayPal order stored in the
+payment session, never the one from the URL. The example uses the token only to tell a payment restarted in another
+window from a failed one (`rejectionOf`). The URLs are fixed backend config and nothing comes from the client, so there
+is no open redirect.
+
+Limits:
+
+- Payment links keep the buttons; the payment-link route does not return `approve_url`.
+- There is one return and cancel URL per backend, not per storefront or sales channel.
+
+### Redirect example
+
+In `examples/storefront`, next to the buttons of the [Checkout example](#checkout-example):
+
+- [`PayPalRedirect.tsx`](../examples/storefront/PayPalRedirect.tsx): button that starts the session and sends the
+  browser to `approve_url`
+- [`routes/paypal/return.tsx`](../examples/storefront/routes/paypal/return.tsx): the return page; it completes the cart
+  and shows the outcome
+- [`checkout.ts`](../examples/storefront/checkout.ts): `startPayPalPayment` also returns `approveUrl`
 
 ## Payment link page
 

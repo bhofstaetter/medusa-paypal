@@ -35,12 +35,13 @@ Some safeguards depend on Medusa internals. Read [Update](docs/operations.md#upd
 
 The plugin needs these parts but does not bring them:
 
-| You provide                            | Used for                                      | Example or details                                        |
-| -------------------------------------- | --------------------------------------------- | --------------------------------------------------------- |
-| Notification providers for feed, email | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                              |
-| Order confirmation                     | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)    |
-| Storefront checkout page               | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                   |
-| Storefront page `/pay/<id>`            | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page) |
+| You provide                                 | Used for                                      | Example or details                                              |
+| ------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
+| Notification providers for feed, email      | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                                    |
+| Order confirmation                          | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)          |
+| Storefront checkout page                    | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                         |
+| Storefront page `/paypal/return` (optional) | Return from PayPal in checkout by redirect    | [Checkout by redirect](docs/storefront.md#checkout-by-redirect) |
+| Storefront page `/pay/<id>`                 | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page)       |
 
 - Without a feed provider, only the feed entry fails. The alert mail still goes out.
 - Without an email provider, the mail fails with a [log line](docs/alerts.md#log-lines).
