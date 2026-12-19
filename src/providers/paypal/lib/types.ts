@@ -11,6 +11,8 @@ export type PayPalOptions = {
   brand_name?: string;
   soft_descriptor?: string;
   disable_funding?: string[];
+  return_url?: string;
+  cancel_url?: string;
 };
 
 export type PayPalAmount = { currency_code: string; value: string };
@@ -30,6 +32,11 @@ type PayPalPurchaseUnit = {
   payments?: { authorizations?: PayPalOrderPayment[]; captures?: PayPalOrderPayment[] };
 };
 
-export type PayPalOrder = { id: string; status: string; purchase_units?: PayPalPurchaseUnit[] };
+export type PayPalOrder = {
+  id: string;
+  status: string;
+  purchase_units?: PayPalPurchaseUnit[];
+  links?: { href: string; rel: string }[];
+};
 
 export type Intent = 'AUTHORIZE' | 'CAPTURE';

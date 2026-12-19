@@ -7,6 +7,13 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
     }
   }
   const { environment, auto_capture, retrieve_fields, brand_name, soft_descriptor, disable_funding } = options;
+  const { return_url, cancel_url } = options;
+  if ((return_url !== undefined || cancel_url !== undefined) && !(isBuyerUrl(return_url) && isBuyerUrl(cancel_url))) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs without "#"',
+    );
+  }
   if (
     disable_funding !== undefined &&
     !(
@@ -89,6 +96,12 @@ const BRAND_NAME = /^\P{Cc}+$/u;
 // checkout_orders_v2.json purchase_unit.soft_descriptor: PayPal cuts the request field to the 22 characters
 // of its answer schema, which lists these as the supported characters
 const SOFT_DESCRIPTOR = /^[A-Za-z0-9 .*-]{1,22}$/;
+// Measured at the sandbox on 2026-12-19: PayPal accepts javascript:alert(1) as return_url and sends the buyer there,
+// appends its token query after a fragment, and shows no way back without cancel_url
+function isBuyerUrl(url: unknown): boolean {
+  return typeof url === 'string' && !url.includes('#') && /^https?:$/.test(URL.parse(url)?.protocol ?? '');
+}
+
 const PATH = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 const FORBIDDEN_SEGMENTS = new Set(['constructor', 'prototype']);
 

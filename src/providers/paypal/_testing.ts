@@ -56,6 +56,8 @@ type ServiceOptions = {
   brand_name?: string;
   soft_descriptor?: string;
   disable_funding?: string[];
+  return_url?: string;
+  cancel_url?: string;
   failingEventBus?: boolean;
   // Sessions Medusa's database does not hold, e.g. deleted by another backend process
   missingSessions?: string[];

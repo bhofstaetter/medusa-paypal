@@ -1,0 +1,131 @@
+{
+  "scenario": "order-created-redirect",
+  "exchanges": [
+    {
+      "name": "create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING",
+                "return_url": "https://shop.example/paypal/return",
+                "cancel_url": "https://shop.example/checkout",
+                "user_action": "PAY_NOW"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "create_time": "2026-01-01T00:00:00Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

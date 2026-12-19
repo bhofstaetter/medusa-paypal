@@ -131,7 +131,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const details = checkoutDetailsOf(input.data);
     const shipping = details && shippingOf(details);
     const lines = details && orderLinesOf(details, currencyCode, amount);
-    const { brand_name, soft_descriptor, disable_funding } = this.settings;
+    const { brand_name, soft_descriptor, disable_funding, return_url, cancel_url } = this.settings;
     const order = await this.client.request<PayPalOrder>('create order', 'POST', '/v2/checkout/orders', {
       body: {
         intent,
@@ -140,6 +140,8 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
             experience_context: {
               shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
               ...(brand_name && { brand_name }),
+              // PAY_NOW: the storefront places the order on the buyer's return, with no review step in between
+              ...(return_url && { return_url, cancel_url, user_action: 'PAY_NOW' }),
             },
           },
         },
@@ -156,6 +158,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       requestId: `${sessionId}-create`,
       representation: true,
     });
+    const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
     return {
       id: order.id,
       data: {
@@ -168,6 +171,8 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         authorization_id: null,
         capture_id: null,
         ...(disable_funding && { disable_funding }),
+        // Only with a return URL: without one PayPal's page leaves the buyer no way back to the shop
+        ...(return_url && approveUrl && { approve_url: approveUrl }),
       },
     };
   }

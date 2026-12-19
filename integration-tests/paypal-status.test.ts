@@ -54,6 +54,8 @@ medusaIntegrationTestRunner({
             brand_name: null,
             soft_descriptor: null,
             disable_funding: null,
+            return_url: null,
+            cancel_url: null,
           },
           credentials: { state: 'ok' },
           webhook: {

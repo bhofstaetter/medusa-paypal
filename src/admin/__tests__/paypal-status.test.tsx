@@ -21,6 +21,8 @@ const status = (overrides: object = {}) => ({
     brand_name: null,
     soft_descriptor: 'SHOP',
     disable_funding: null,
+    return_url: null,
+    cancel_url: null,
   },
   credentials: { state: 'ok' },
   webhook: {
@@ -100,6 +102,8 @@ describe('PayPal status page', () => {
       'brand_name=–',
       'soft_descriptor=SHOP',
       'disable_funding=–',
+      'return_url=–',
+      'cancel_url=–',
     ]);
   });
 

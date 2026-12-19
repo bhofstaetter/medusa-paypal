@@ -154,3 +154,19 @@ it('order-created-branded', async () => {
     );
   });
 });
+
+// The order body with the options return_url and cancel_url, for the checkout that sends the buyer to PayPal's page
+it('order-created-redirect', async () => {
+  await recordScenario('order-created-redirect', async ({ client, sessionId, step }) => {
+    const service = sandboxService({
+      auto_capture: true,
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
+    });
+    const session_id = sessionId('payses_1');
+    const { id } = await step('create order', () =>
+      service.initiatePayment({ amount: 10.5, currency_code: 'eur', data: { session_id } }),
+    );
+    await step('get order', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
+  });
+});

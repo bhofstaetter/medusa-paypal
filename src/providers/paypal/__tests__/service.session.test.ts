@@ -74,6 +74,54 @@ describe('initiatePayment', () => {
     );
   });
 
+  it('sends the return and cancel URLs with a pay-now page and hands the approval link of PayPal to the storefront', async () => {
+    const calls = mockPayPal({ 'POST /v2/checkout/orders': recordedReply('order-created-redirect', 'create order') });
+    const { service } = createService({
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
+    });
+
+    const result = await service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    expect(result.data).toStrictEqual({
+      ...sessionData({ intent: 'CAPTURE', status: 'PAYER_ACTION_REQUIRED' }),
+      approve_url: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER1',
+    });
+    const unit = { custom_id: 'payses_1', amount: { currency_code: 'EUR', value: '10.50' } };
+    expect(calls[0]?.body).toBe(
+      JSON.stringify({
+        intent: 'CAPTURE',
+        payment_source: {
+          paypal: {
+            experience_context: {
+              shipping_preference: 'NO_SHIPPING',
+              return_url: 'https://shop.example/paypal/return',
+              cancel_url: 'https://shop.example/checkout',
+              user_action: 'PAY_NOW',
+            },
+          },
+        },
+        purchase_units: [unit],
+      }),
+    );
+  });
+
+  it('hands out no approval link without the return URL, as PayPal would strand the buyer on its page', async () => {
+    mockPayPal(createOrder);
+
+    const result = await createService({ auto_capture: false }).service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    expect(result.data).not.toHaveProperty('approve_url');
+  });
+
   it('hands disable_funding to the storefront in the session data and leaves the order request as it was', async () => {
     const calls = mockPayPal(createOrder);
     const { service } = createService({ auto_capture: false, disable_funding: ['card', 'paylater'] });
@@ -232,6 +280,15 @@ describe('updatePayment', () => {
   it('keeps disable_funding in the session data', async () => {
     mockPayPal({});
     const data = sessionData({ disable_funding: ['card'] });
+
+    const result = await createService().service.updatePayment({ amount: 10.5, currency_code: 'EUR', data });
+
+    expect(result.data).toStrictEqual(data);
+  });
+
+  it('keeps approve_url in the session data', async () => {
+    mockPayPal({});
+    const data = sessionData({ approve_url: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER1' });
 
     const result = await createService().service.updatePayment({ amount: 10.5, currency_code: 'EUR', data });
 

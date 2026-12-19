@@ -127,3 +127,35 @@ describe('validateOptions disable_funding', () => {
     },
   );
 });
+
+describe('validateOptions return_url and cancel_url', () => {
+  const message =
+    'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs without "#"';
+  const cancel_url = 'https://shop.example/checkout';
+
+  it.each([
+    [undefined, undefined],
+    ['https://shop.example/paypal/return', cancel_url],
+    ['http://localhost:8000/paypal/return?shop=1', 'http://localhost:8000/checkout?canceled=1'],
+  ])('accepts %j with %j', (return_url, cancel) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).not.toThrow();
+  });
+
+  // PayPal's sandbox accepted javascript:alert(1) as return_url, and appends its query after a fragment
+  it.each([
+    ['https://shop.example/paypal/return', undefined],
+    [undefined, cancel_url],
+    ['https://shop.example/pay/1#token', cancel_url],
+    ['https://shop.example/paypal/return', 'https://shop.example/checkout#'],
+    ['javascript:alert(1)', cancel_url],
+    ['https://shop.example/paypal/return', 'ftp://shop.example/checkout'],
+    ['/paypal/return', cancel_url],
+    ['', cancel_url],
+    [5, cancel_url],
+    ['https://shop.example/paypal/return', null],
+  ])('refuses %j with %j', (return_url, cancel) => {
+    expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).toThrow(
+      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+    );
+  });
+});

@@ -104,6 +104,8 @@ describe('payPalSettingsOf', () => {
       brand_name: null,
       soft_descriptor: null,
       disable_funding: null,
+      return_url: null,
+      cancel_url: null,
     });
   });
 
@@ -115,6 +117,8 @@ describe('payPalSettingsOf', () => {
       brand_name: 'Shop',
       soft_descriptor: 'SHOP',
       disable_funding: ['card'],
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
       access_token: 'leaked',
     };
     const container = containerOf(configModuleOf(providerEntryOf(options)));
@@ -128,6 +132,8 @@ describe('payPalSettingsOf', () => {
       brand_name: 'Shop',
       soft_descriptor: 'SHOP',
       disable_funding: ['card'],
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
     });
   });
 
@@ -143,6 +149,8 @@ describe('payPalSettingsOf', () => {
       brand_name: 'shown',
       soft_descriptor: 'shown',
       disable_funding: 'shown',
+      return_url: 'shown',
+      cancel_url: 'shown',
     });
   });
 });

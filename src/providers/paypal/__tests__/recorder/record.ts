@@ -188,7 +188,13 @@ const ignore = async () => {};
 const log = () => {};
 
 // The plugin's provider against the sandbox, for the requests whose body the provider builds (create order, update)
-export function sandboxService(options: { auto_capture: boolean; brand_name?: string; soft_descriptor?: string }) {
+export function sandboxService(options: {
+  auto_capture: boolean;
+  brand_name?: string;
+  soft_descriptor?: string;
+  return_url?: string;
+  cancel_url?: string;
+}) {
   const container = {
     logger: { error: log, warn: log, info: log },
     event_bus: { emit: ignore },

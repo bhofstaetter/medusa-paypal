@@ -22,6 +22,8 @@ const SETTINGS = {
   brand_name: null,
   soft_descriptor: null,
   disable_funding: null,
+  return_url: null,
+  cancel_url: null,
 };
 const NO_RUN = {
   state: 'unknown',

@@ -60,6 +60,8 @@ export const OPTION_VISIBILITY: Record<keyof PayPalOptions, 'shown' | 'secret'> 
   brand_name: 'shown',
   soft_descriptor: 'shown',
   disable_funding: 'shown',
+  return_url: 'shown',
+  cancel_url: 'shown',
 };
 // The provider's defaults (service.ts constructor)
 const DEFAULTS: Record<string, unknown> = { environment: 'sandbox', auto_capture: true };

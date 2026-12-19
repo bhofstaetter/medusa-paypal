@@ -13,7 +13,8 @@ type Field =
   | 'status'
   | 'authorization_id'
   | 'capture_id'
-  | 'funding_source';
+  | 'funding_source'
+  | 'approve_url';
 
 export function optionalString(data: Record<string, unknown> | undefined, field: Field): string | undefined {
   const value = data?.[field];
@@ -45,6 +46,7 @@ export function sessionDataOf(
   const bookedValues = bookedRefundValuesOf(data);
   const fundingSource = optionalString(data, 'funding_source');
   const disableFunding = data?.['disable_funding'];
+  const approveUrl = optionalString(data, 'approve_url');
   return {
     ...(refundIds.length > 0 && { paypal_refund_ids: refundIds }),
     ...(Object.keys(bookedValues).length > 0 && { paypal_refund_booked_values: bookedValues }),
@@ -60,6 +62,7 @@ export function sessionDataOf(
     capture_id: pick('capture_id'),
     // The storefront reads it to hide PayPal buttons; it may reload the session after any of the provider's calls
     ...(Array.isArray(disableFunding) && { disable_funding: disableFunding }),
+    ...(approveUrl && { approve_url: approveUrl }),
     ...changes,
   };
 }
