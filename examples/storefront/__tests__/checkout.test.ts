@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { startPayPalPayment } from '../checkout';
+import { completePayPalCheckout, startPayPalPayment } from '../checkout';
 
 const medusaFake = vi.hoisted(() => ({
   store: {
@@ -66,5 +66,44 @@ describe('startPayPalPayment', () => {
     sessionWith({ ...sessionData, approve_url: 'not a url' });
 
     await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
+  });
+
+  // The browser follows the link; PayPal's own is https
+  it.each(['http://www.paypal.com/checkoutnow?token=PP-1', 'javascript:alert(1)'])(
+    'throws when approve_url is %j',
+    async (approve_url) => {
+      sessionWith({ ...sessionData, approve_url });
+
+      await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
+    },
+  );
+});
+
+describe('completePayPalCheckout', () => {
+  beforeEach(() => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: {
+        id: 'cart_1',
+        completed_at: null,
+        payment_collection: {
+          payment_sessions: [{ provider_id: 'pp_paypal_paypal', status: 'pending', data: { paypal_order_id: 'PP-1' } }],
+        },
+      },
+    });
+    medusaFake.client.fetch.mockResolvedValue({ type: 'order', order: { id: 'order_1' } });
+  });
+
+  it('completes the cart when the approved PayPal order is the one of its session', async () => {
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toEqual({ orderId: 'order_1' });
+    expect(medusaFake.client.fetch).toHaveBeenCalledExactlyOnceWith('/store/carts/cart_1/complete', {
+      method: 'POST',
+      body: { paypal_funding_source: undefined },
+    });
+  });
+
+  // A return URL can carry any token; only the payment of the cart's session may complete it
+  it('completes nothing when the approved PayPal order is not the one of the session', async () => {
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-OTHER' } })).resolves.toBe('sessionReplaced');
+    expect(medusaFake.client.fetch).not.toHaveBeenCalled();
   });
 });
