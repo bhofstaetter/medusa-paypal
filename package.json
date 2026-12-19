@@ -1,7 +1,7 @@
 {
   "name": "@bhofstaetter/medusa-paypal",
   "version": "0.0.0-development",
-  "description": "PayPal payment plugin for Medusa 2: payment provider, admin widgets, storefront component",
+  "description": "PayPal payment plugin for Medusa 2: payment provider, admin widgets, storefront component, hourly reconciliation with PayPal and alerts",
   "keywords": [
     "medusa",
     "medusa-plugin",
