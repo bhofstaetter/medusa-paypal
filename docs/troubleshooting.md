@@ -62,8 +62,9 @@ is not complete yet; PayPal names the reason in its `status_details.reason`.
    [alert](alerts.md).
 6. If no webhook gets recorded at all, check for [rejected webhooks](#webhooks-are-rejected).
 
-The backend prevents a second payment for the same cart. While PayPal holds money, it refuses changes and a new payment
-with `PayPal already holds a payment for this cart …`.
+The backend prevents a second payment for the same cart. While PayPal holds money
+([which PayPal states count](storefront.md#paypal-holds-money)), it refuses changes and a new payment with
+`PayPal already holds a payment for this cart …`.
 
 ## Webhooks are rejected
 

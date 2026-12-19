@@ -98,8 +98,8 @@ the PayPal order: `start` returns the order ID that the backend created with the
    The JS SDK's `store.payment.initiatePaymentSession(cart, …)` does both, as the example does. The backend drops any
    `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at most one
    per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from `start`;
-   `data.approve_url` is returned too if present ([Checkout by redirect](#checkout-by-redirect)). If the answer is 400
-   `PayPal already holds a payment for this cart …`, return `null` and show that
+   `data.approve_url` is returned too if present; not in 0.3.0 ([Checkout by redirect](#checkout-by-redirect)). If the
+   answer is 400 `PayPal already holds a payment for this cart …`, return `null` and show that
    [PayPal holds money](#paypal-holds-money).
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
@@ -149,7 +149,11 @@ applies to `GET /store/orders`, `GET /store/orders/:id`, `POST /store/orders/:id
 Do not let the buyer pay again or change the cart. Medusa places the order when PayPal's webhook confirms the payment.
 
 While the cart is not completed and PayPal holds money for it, the backend refuses these routes with 400
-`PayPal already holds a payment for this cart …` (`code: 'paypal_payment_held'`):
+`PayPal already holds a payment for this cart …` (`code: 'paypal_payment_held'`). PayPal holds money if the first
+capture of the PayPal order is `PENDING`, `COMPLETED` or `PARTIALLY_REFUNDED`, or, without a capture, an authorization
+is `PENDING`. A capture that is `DECLINED` or `REFUNDED`, and an authorization that is `CREATED`, `DENIED` or `VOIDED`,
+let the change through. For an open authorization (`CREATED`), the provider voids it if Medusa then deletes the payment
+session. The routes:
 
 - `POST /store/carts/:id`, `POST /store/carts/:id/line-items`, `POST` and `DELETE /store/carts/:id/line-items/:line_id`
 - `POST` and `DELETE /store/carts/:id/promotions`

@@ -90,9 +90,11 @@ webhook subscription ([setup](setup.md#webhook)). Runs never overlap: while one 
 
 What reconciliation does by itself:
 
-- Voids an authorization without an order after more than 1 hour, and reports `authorization-without-order`.
+- Voids a `CREATED` authorization without an order and without a capture that holds money after more than 1 hour, and
+  reports `authorization-without-order`.
 - Voids the open authorization of an order canceled more than 1 hour ago, if PayPal shows exactly one authorization,
-  `CREATED`, and no capture. Otherwise it reports `canceled-order-authorization-open`.
+  `CREATED`, and no capture, and Medusa has no capture of the payment. Otherwise it reports
+  `canceled-order-authorization-open`.
 - Records refunds made directly in PayPal ([conditions](admin.md#refund)).
 
 With `PAYPAL_RECONCILIATION_AUTO_VOID=false`, reconciliation voids nothing. It reports `authorization-void-disabled` or
@@ -257,7 +259,7 @@ Only in the log, with no feed entry:
   plugin refused; or reading the order or the void failed during deletion. Check the payment in PayPal.
 - `[paypal] Cancel refused for session …` (error): PayPal has a capture. Check whether Medusa refunded.
 - `[paypal] reconciliation failed for session …` (error): every time the session is read. With `404` (warn), PayPal does
-  not know the order (PayPal answers `RESOURCE_NOT_FOUND` for an order ID it does not know). Harmless.
+  not know the order; for an unknown order ID the line ends with `404 INVALID_RESOURCE_ID (debug id …)`. Harmless.
 - `[paypal] reconciliation could not void the authorization …` (error): `canceled-order-authorization-open` follows.
 - `[paypal] reconciliation could not record PayPal refund …` (warn): `refund-not-recorded` follows.
 - `[paypal] transaction-search failed …` (error): for a page, a transaction or the session lookup; the next runs try

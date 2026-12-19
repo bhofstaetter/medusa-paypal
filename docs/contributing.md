@@ -18,9 +18,10 @@ or Docker is needed.
 | Recorded answers, PayPal spec | part of `pnpm run test`     | yes        | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
 | Mutation tests                | `pnpm run test:mutation`    | no         | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
 
-`pnpm run test` is `vitest run && vitest run --root storefront && vitest run --root examples/storefront`. To list the
-tests of each run, use `pnpm exec vitest list`, `pnpm exec vitest list --root storefront` and
-`pnpm exec vitest list --root examples/storefront`.
+`pnpm run test` is `vitest run && vitest run --root storefront && vitest run --root examples/storefront`. Each run ends
+with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on 2026-12-19:
+1803, 25 and 37). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the other runs)
+names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines than tests run.
 
 The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 
@@ -49,11 +50,15 @@ webhook again and the order is placed once, and without Redis that the webhook i
 Tests read PayPal answers recorded from the PayPal sandbox in `src/providers/paypal/__tests__/recordings/*.json` through
 `recorded.ts` (by recording and step, or by state such as `recordedCapture('PARTIALLY_REFUNDED')`). States the sandbox
 cannot produce for an order of ours (a `PENDING` capture, a chargeback row, a valid webhook signature) live in
-`unrecordable.ts`, the only file with hand-written PayPal answers, each with the reason, most built on a recorded
-object. A test checks every recording for secrets, emails and account ids, and against PayPal's spec snapshot.
-`handwritten-payloads.test.ts` fails when a PayPal payload (an order with purchase units, a payment list, a webhook
-event, a fee breakdown, a signature answer or a Transaction Search row) is written by hand in any other test file under
-`src/` or `integration-tests/`.
+`unrecordable.ts`, the file for hand-written PayPal answers, each with the reason, most built on a recorded object. A
+test checks every recording for secrets, emails and account ids, and against PayPal's spec snapshot.
+`handwritten-payloads.test.ts` checks single lines for keys of a PayPal payload: an order with purchase units
+(`purchase_units: [{`), a payment list (`captures`, `authorizations` or `refunds: [{ id:`), a webhook event
+(`event_type: 'PAYMENT.`, `CHECKOUT.`, `CUSTOMER.` or `RISK.`), a fee breakdown, a signature answer
+(`verification_status:`) or a Transaction Search row (`transaction_event_code:`). It reads `*.test.ts(x)` and
+`_testing.ts` files under `src/` and `integration-tests/` and every `.ts` file directly in `integration-tests/`, skips
+the folders `recorder`, `recordings` and `spec`, and exempts `recorded.ts`, `unrecordable.ts`, `recordings.test.ts` and
+itself. A payload written without these keys passes it.
 
 The spec snapshot is PayPal's OpenAPI files in `src/providers/paypal/__tests__/spec/`: orders, payments, webhooks and
 Transaction Search. `SOURCE.json` names the repository, the commit and a SHA-256 hash per file, and
@@ -108,5 +113,6 @@ release, `feat:` a minor one, `feat!:` or a `BREAKING CHANGE:` footer a major on
 to npm after the owner's approval and creates the GitHub release with notes from these messages.
 
 Before publishing, the release workflow (`.github/workflows/release.yml`) runs `format:check`, `build`, `lint`,
-`typecheck`, `test` and the integration tests against `postgres:17`, without Redis, so the Redis case of `webhook-retry`
-does not run there. It then packs the package and publishes that file in a separate job in the GitHub environment `npm`.
+`typecheck`, `test` and the integration tests against `postgres:17` once, on the Node version from `.node-version`,
+without Redis, so the Redis case of `webhook-retry` does not run there. It then packs the package and publishes that
+file in a separate job in the GitHub environment `npm`.

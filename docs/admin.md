@@ -94,7 +94,8 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
 **Refunded in PayPal after all.** Reconciliation records the refund in Medusa without refunding again, as soon as the
 webhook `PAYMENT.CAPTURE.REFUNDED` arrives. Without the webhook, it takes longer: PayPal lists the refund in Transaction
 Search up to 3 hours late, and the next hourly run after that records it. Conditions: the order exists, the payment is
-captured in Medusa and the refund is `COMPLETED` at PayPal. The age of the payment does not matter.
+captured in Medusa, the refund is `COMPLETED` at PayPal, and the refunds to record add up to no more than what PayPal
+refunded and Medusa has not recorded. The age of the payment does not matter.
 
 - Until it is recorded, the provider rejects every new Medusa refund of this payment with 400 and names the unrecorded
   PayPal refund. This lock ends only when the PayPal refund appears in Medusa, automatically or
@@ -211,14 +212,14 @@ Medusa does not record disputes and reversals. The plugin only reports them in t
 Settings → PayPal shows how the plugin is connected to PayPal. The page only reads; change settings in
 `medusa-config.ts` and the environment variables ([Setup](setup.md)), then restart.
 
-| Row                 | Shows                                                                                                                                                                                                       |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Environment         | `sandbox` or `production`.                                                                                                                                                                                  |
-| Credentials         | Whether PayPal issues a token for client ID and secret right now.                                                                                                                                           |
-| Webhook             | Whether PayPal knows the webhook ID, its URL, and the [required events](setup.md#webhook) it does not send. The daily check raises `webhook-events-missing` for the same gap.                               |
-| Transaction Search  | Whether the PayPal app may use [Transaction Search](setup.md#transaction-search).                                                                                                                           |
-| Last reconciliation | When the last hourly run started and whether it finished without error. See the limits below.                                                                                                               |
-| Settings            | The provider options in effect, with defaults: `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url`. |
+| Row                 | Shows                                                                                                                                                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment         | `sandbox` or `production`.                                                                                                                                                                                                              |
+| Credentials         | Whether PayPal issues a token for client ID and secret right now.                                                                                                                                                                       |
+| Webhook             | Whether PayPal knows the webhook ID, its URL, and the [required events](setup.md#webhook) it does not send. The daily check raises `webhook-events-missing` for the same gap.                                                           |
+| Transaction Search  | Whether the PayPal app may use [Transaction Search](setup.md#transaction-search).                                                                                                                                                       |
+| Last reconciliation | When the last hourly run started and whether it finished without error. See the limits below.                                                                                                                                           |
+| Settings            | The provider options in effect, with defaults: `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url` (the last two not in 0.3.0). |
 
 Each check shows **OK**, **Failed** or **Unknown** in words, with the reason below it. Failed means PayPal answered with
 a refusal, for example `PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debug id …)`, the webhook lacks required

@@ -73,14 +73,14 @@ PayPal provider entry in `medusa-config.ts` it answers 404 `The PayPal provider 
 }
 ```
 
-| Field                 | Content                                                                                                                                                                     |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checked_at`          | When the checks ran. The answer is kept 60 seconds in Medusa's cache module; within that time the same answer comes back.                                                   |
-| `settings`            | The options `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url`.    |
-| `credentials`         | A check: PayPal issues a token for client ID and secret.                                                                                                                    |
-| `webhook`             | A check. On success also `url`, `subscribed` (required events the webhook sends) and `missing` (required events it does not send); with missing events `state` is `failed`. |
-| `transaction_search`  | A check: one search over the last 24 hours.                                                                                                                                 |
-| `last_reconciliation` | `{ state: 'ok' \| 'failed', at }` of the last hourly run, or `{ state: 'unknown', reason }` if no run is recorded.                                                          |
+| Field                 | Content                                                                                                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checked_at`          | When the checks ran. The answer is kept 60 seconds in Medusa's cache module; within that time the same answer comes back.                                                                            |
+| `settings`            | The options `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url` (the last two not in 0.3.0). |
+| `credentials`         | A check: PayPal issues a token for client ID and secret.                                                                                                                                             |
+| `webhook`             | A check. On success also `url`, `subscribed` (required events the webhook sends) and `missing` (required events it does not send); with missing events `state` is `failed`.                          |
+| `transaction_search`  | A check: one search over the last 24 hours.                                                                                                                                                          |
+| `last_reconciliation` | `{ state: 'ok' \| 'failed', at }` of the last hourly run, or `{ state: 'unknown', reason }` if no run is recorded.                                                                                   |
 
 - `settings` never contains `client_secret`. An option that is not set is `null`, except `environment` (`sandbox`) and
   `auto_capture` (`true`).
@@ -96,8 +96,13 @@ place in another process or before a restart ([PayPal status page](admin.md#payp
 
 ## Events
 
-The plugin emits two events on Medusa's event bus. Its own subscribers send the feed entries and mails. A shop can add
-its own subscriber, for example to open a ticket.
+The plugin emits two events on Medusa's event bus for the shop. Its own subscribers send the feed entries and mails. A
+shop can add its own subscriber, for example to open a ticket.
+
+A third event, `paypal.reconcile-session` with `{ session_ids, paypal_ids }`, is internal: the provider emits it for the
+webhooks `PAYMENT.AUTHORIZATION.VOIDED`, `PAYMENT.CAPTURE.REFUNDED` (except a completed refund made by Medusa),
+`PAYMENT.CAPTURE.REVERSED`, `PAYMENT.CAPTURE.DECLINED`, `PAYMENT.CAPTURE.DENIED` and `PAYMENT.REFUND.FAILED`, and the
+plugin's own subscriber runs reconciliation for those payment sessions. The package exports no name or type for it.
 
 | Event                  | Payload                               | Emitted                                                                                        |
 | ---------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -144,7 +149,7 @@ creates at authorization; capture and refund then update the payment's `data`. T
 | `payment_requested_at`        | Payment session only: time the provider asked PayPal for the money; `null` once a check found that PayPal holds nothing                                 |
 | `funding_source`              | The button the buyer clicked as the storefront reported it ([Checkout](storefront.md#checkout))                                                         |
 | `disable_funding`             | The option `disable_funding`, only if set                                                                                                               |
-| `approve_url`                 | PayPal's https link for the buyer, only with `return_url` and `cancel_url` ([Checkout by redirect](storefront.md#checkout-by-redirect))                 |
+| `approve_url`                 | PayPal's https link for the buyer, only with `return_url` and `cancel_url`; not in 0.3.0 ([Checkout by redirect](storefront.md#checkout-by-redirect))   |
 | `seller_receivable_breakdown` | Gross, fee and net of the capture, as PayPal returned it ([Fees for accounting](operations.md#fees-for-accounting-for-developers))                      |
 | `seller_payable_breakdowns`   | Per PayPal refund ID, the breakdown PayPal returned for that refund                                                                                     |
 | `paypal_refund_ids`           | IDs of the PayPal refunds booked in Medusa for this payment                                                                                             |
@@ -193,17 +198,24 @@ The plugin calls `https://api-m.paypal.com` (`environment: 'production'`) or `ht
 | Admin: PayPal check of a stuck payment-link payment, also before abandoning it  | 5 s         | 5 s                   | none    |
 | Reconciliation, reuse of a payment link's PayPal order                          | 30 s        | no limit              | 2       |
 
-- A timeout or network error counts as status `0` with `NETWORK_ERROR`. When the time for all attempts is used up, the
-  error is `0 CALL_BUDGET_EXHAUSTED`.
+- A timeout or network error counts as status `0` with `NETWORK_ERROR`. Each attempt ends at the latest when the time
+  for all attempts is used up, so a PayPal that does not answer gives `0 NETWORK_ERROR`. `0 CALL_BUDGET_EXHAUSTED` comes
+  only when a request would start with no time left, for example after a slow token request or before the second send
+  after `401`.
 - Only repeatable calls are retried: `GET`, `POST` with a `PayPal-Request-Id` (below) and the signature check. The
   amount change (`PATCH`) is not retried.
 - A retry follows on status `0`, `429`, `5xx` and `409 PREVIOUS_REQUEST_IN_PROGRESS`. The wait is 0.5 s, then 1 s, or
   PayPal's `Retry-After`, at most 10 s. No retry starts if the wait plus 1 s exceeds the remaining time.
 - On `401` the client fetches a new token and sends the call once more. It reuses a token until 60 seconds before it
   expires.
-- A reverse proxy in front of the backend must wait longer than these times for `POST /store/carts/:id/complete` and
-  `POST /store/payment-links/:id/complete`: a completion can spend 8 s reading the PayPal order and 36 s authorizing or
-  capturing.
+- A reverse proxy in front of the backend must wait longer than a completion can take, plus the time of the database
+  work and of a rollback after an error. The waits and PayPal calls add up to:
+  - `POST /store/carts/:id/complete`: 112 s. Up to 30 s for the cart lock in the plugin's middleware (only if the body
+    has `paypal_funding_source`), up to 30 s for the cart lock of Medusa's `completeCartWorkflow`, 8 s reading the
+    PayPal order, 36 s authorizing or capturing, and 8 s reading the order again after a `422`.
+  - `POST /store/payment-links/:id/complete`: 90 s. Up to 30 s for the lock of the payment collection, 8 s reading the
+    PayPal order, 36 s authorizing or capturing, 8 s reading the order again after a `422`, and with auto-capture 8 s
+    reading the order when Medusa records the capture.
 
 ### `PayPal-Request-Id`
 
@@ -337,9 +349,9 @@ The reasons for recording by hand are: `it does not belong to capture <id>`,
 What the plugin does not do. Each point holds for this version; a search of the repository's `src/` and `storefront/`
 (the sources of the package's compiled files) finds no code for it.
 
-- **Only PayPal's buttons and checkout by redirect.** No card fields or hosted fields of PayPal's advanced card
-  processing, no Apple Pay, no Google Pay, no Fastlane. Card, SEPA or Pay Later appear only as buttons PayPal itself
-  offers in `PayPalPayment`.
+- **Only PayPal's buttons and checkout by redirect** (checkout by redirect: not in 0.3.0). No card fields or hosted
+  fields of PayPal's advanced card processing, no Apple Pay, no Google Pay, no Fastlane. Card, SEPA or Pay Later appear
+  only as buttons PayPal itself offers in `PayPalPayment`.
 - **No Pay Later messages** next to prices.
 - **No saved payment methods** (vault) and **no subscriptions** or billing plans.
 - **Full capture only,** one capture per authorization ([Capture](admin.md#capture)). Refunds may be partial.
@@ -355,7 +367,7 @@ What the plugin does not do. Each point holds for this version; a search of the 
 - **Payment links pay with the buttons only,** not by redirect.
 - **One PayPal configuration per backend process**
   ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)), and one return and cancel URL per
-  backend.
+  backend (not in 0.3.0).
 - **No polling route** for an order that a webhook creates later ([Checkout](storefront.md#checkout)).
 - **No reminder or deadline** for payment links
   ([Customer does not pay the payment link](troubleshooting.md#customer-does-not-pay-the-payment-link)).

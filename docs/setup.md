@@ -176,7 +176,8 @@ Alerts and mails also need notification providers ([Email](#email)). The example
   below).
 - Medusa's Redis modules if `REDIS_URL` is set ([Redis](#redis)).
 - `notification-local` for the channels `feed` and `email`, `email` only outside `NODE_ENV=production`
-  ([Email](#email)). Its one comment is German: in production, the channel `email` needs a real provider.
+  ([Email](#email)). Its comment on `notification-local` is German: in production, the channel `email` needs a real
+  provider.
 
 Rules for the entry:
 
@@ -187,7 +188,8 @@ Rules for the entry:
   this provider entry (found by `id: 'paypal'` or by `resolve: '@bhofstaetter/medusa-paypal/providers/paypal'`); they do
   not read the environment.
 - `flagOf` (from `@bhofstaetter/medusa-paypal/env-flag`) turns an empty, `true` or `false` variable into `undefined` or
-  a boolean and stops the start on any other value.
+  a boolean and stops the start on any other value with `<name> must be empty, "true" or "false", got "<value>"`, which
+  names the variable, not the option.
   - Required for `auto_capture`: pass `flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true`, as in
     the example. The provider accepts only a boolean; a string such as `"false"` stops the start.
   - Optional for `PAYPAL_RECONCILIATION_AUTO_VOID`: the plugin reads it itself. Calling `flagOf` on it in
@@ -219,7 +221,8 @@ Rules for the entry:
   `PayPal is not set up in medusa-config.ts, so the PayPal payment cannot be checked; nothing was changed`.
 - There is no PayPal checkout, no capture and no refund through Medusa.
 
-Without the conditional entry, the backend does not start with an empty client ID.
+Without the conditional entry, the backend does not start with an empty client ID
+([Missing or invalid values](#provider-options)). The message names the option.
 
 ### Provider options
 
@@ -282,7 +285,8 @@ the options nothing changes and there is no `approve_url` ([Checkout by redirect
 
 Missing or invalid values:
 
-- `client_id`, `client_secret`, `webhook_id` empty: the start stops with `PayPal option "<name>" is required`.
+- `client_id`, `client_secret`, `webhook_id` missing or empty: the start stops with
+  `PayPal option "<name>" is required`.
 - `webhook_id` wrong: the start succeeds, but every webhook is rejected
   ([Webhooks are rejected](troubleshooting.md#webhooks-are-rejected)).
 - `environment` with any other value, **including the empty string**: the start stops with
