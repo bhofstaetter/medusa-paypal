@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startPayPalPayment as start } from '../checkout';
@@ -32,6 +32,14 @@ describe('PayPalRedirect', () => {
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
 
     expect(reload.mock.calls).toHaveLength(reloads);
+  });
+
+  it('stops listening for pageshow once it is gone', () => {
+    cleanup();
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('sends the buyer to the approve url and keeps the button disabled', async () => {

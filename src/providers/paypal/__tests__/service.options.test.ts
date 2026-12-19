@@ -170,6 +170,8 @@ describe('validateOptions return_url and cancel_url', () => {
     ['//evil.example/paypal/return', cancel_url],
     ['https://shop.example/?q=%', cancel_url],
     ['https://shop.example/x%zz', cancel_url],
+    ['https://shop.example/x%4/y', cancel_url],
+    [Symbol('url'), cancel_url],
     ['https://shop.example/a|b', cancel_url],
     ['https://shop.example/?q=a^b', cancel_url],
     ['https://shop.example/a[b]', cancel_url],
