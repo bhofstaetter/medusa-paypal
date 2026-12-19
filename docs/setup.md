@@ -199,9 +199,10 @@ the URLs with `user_action: PAY_NOW`, and the payment session's data has `approv
 buyer. PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
 payment-link route hands out no `approve_url`, and the buttons never use the URLs: PayPal's popup, or the overlay the JS
 SDK opens when the popup is blocked, closes after approval or cancel and calls `onApprove` or `onCancel` (measured in
-the sandbox, with and without the options). Leave both options out instead of setting them empty: an empty value stops
-the start. Without the options nothing changes and there is no `approve_url`
-([Checkout by redirect](storefront.md#checkout-by-redirect)).
+the sandbox, with and without the options). Keep `token` and `PayerID` out of the URLs' own query, as PayPal appends
+them. Use https in production: http is accepted for a local shop, but it exposes the PayPal order id of the return.
+Leave both options out instead of setting them empty: an empty value stops the start. Without the options nothing
+changes and there is no `approve_url` ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
 Missing or invalid values:
 
