@@ -114,3 +114,15 @@ describe('PayPalRedirect', () => {
     expect(startMock.mock.calls).toHaveLength(2);
   });
 });
+
+// Stryker turns the effect's [] into a constant non-empty list; both register the listener once, as this shows
+it('registers its pageshow listener once across renders', () => {
+  cleanup();
+  const added = vi.spyOn(window, 'addEventListener');
+  const { rerender } = render(<PayPalRedirect onPaid={onPaid} />);
+  for (const next of [vi.fn<(orderId: string) => void>(), vi.fn<(orderId: string) => void>()]) {
+    rerender(<PayPalRedirect onPaid={next} />);
+  }
+
+  expect(added.mock.calls.filter(([type]) => type === 'pageshow')).toHaveLength(1);
+});
