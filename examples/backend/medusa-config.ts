@@ -51,6 +51,8 @@ module.exports = defineConfig({
                     // brand_name: 'Muster Shop',
                     // soft_descriptor: 'MUSTER SHOP',
                     // disable_funding: ['paylater', 'credit'],
+                    // return_url: 'https://shop.example/paypal/return',
+                    // cancel_url: 'https://shop.example/checkout',
                   },
                 },
               ],

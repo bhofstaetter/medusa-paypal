@@ -1,0 +1,30 @@
+import { createFileRoute, Link, redirect } from '@tanstack/react-router';
+import { z } from 'zod';
+
+import type { completePayPalCheckout } from '../../checkout';
+import { completeWithOneRetry, MESSAGES } from '../../PayPalCheckout';
+
+export const Route = createFileRoute('/paypal/return')({
+  validateSearch: z.object({ token: z.string().optional() }),
+  loaderDeps: ({ search }) => ({ token: search.token }),
+  loader: async ({ deps }) => {
+    if (!deps.token) throw redirect({ to: '/checkout' });
+    // The token only feeds the comparison with the session; the backend completes the PayPal order stored there
+    // PayPal may hold the money already: after a failed retry, tell the buyer not to pay again
+    return completeWithOneRetry(deps.token, undefined).catch(() => 'paymentPending' as const);
+  },
+  component: ReturnPage,
+});
+
+function ReturnPage() {
+  const result: Awaited<ReturnType<typeof completePayPalCheckout>> = Route.useLoaderData();
+  if (typeof result === 'object') return <p>Danke für deine Bestellung {result.orderId}.</p>;
+  return (
+    <>
+      <p role="alert">{MESSAGES[result]}</p>
+      {(result === 'cartChanged' || result === 'paymentFailed' || result === 'sessionReplaced') && (
+        <Link to="/checkout">Zurück zur Kasse</Link>
+      )}
+    </>
+  );
+}

@@ -15,6 +15,7 @@ const paypalSessionDataSchema = z.object({
   paypal_order_id: z.string().min(1),
   intent: z.enum(['AUTHORIZE', 'CAPTURE']),
   disable_funding: z.array(z.string()).optional(),
+  approve_url: z.string().url().optional(),
 });
 
 const statusOf = (error: unknown) => (error instanceof Error && 'status' in error ? error.status : undefined);
@@ -71,6 +72,7 @@ export const startPayPalPayment = createServerFn({ method: 'POST' }).handler(asy
       paypalOrderId: data.paypal_order_id,
       intent: data.intent,
       ...(data.disable_funding && { disableFunding: data.disable_funding }),
+      ...(data.approve_url && { approveUrl: data.approve_url }),
     };
   } catch (error) {
     if (messageOf(error).includes('PayPal already holds a payment for this cart')) return 'paymentHeld';

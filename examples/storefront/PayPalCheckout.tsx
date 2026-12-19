@@ -13,7 +13,7 @@ type PayPalCheckoutProps = {
 const UNCONFIRMED_MESSAGE =
   'Wir konnten den Abschluss deiner Bestellung nicht bestätigen. Bitte bezahle nicht erneut. Falls dein PayPal-Konto belastet wurde, melde dich bei uns; wir prüfen die Zahlung.';
 
-const MESSAGES = {
+export const MESSAGES = {
   cartExpired: 'Dein Warenkorb ist abgelaufen oder wurde bereits bestellt.',
   paymentHeld:
     'PayPal hält für diesen Warenkorb bereits eine Zahlung. Bitte ändere den Warenkorb nicht und bezahle nicht erneut.',
@@ -25,7 +25,7 @@ const MESSAGES = {
   paymentPending: UNCONFIRMED_MESSAGE,
 };
 
-async function completeWithOneRetry(paypalOrderId: string, fundingSource: string | undefined) {
+export async function completeWithOneRetry(paypalOrderId: string, fundingSource: string | undefined) {
   try {
     return await completePayPalCheckout({ data: { paypalOrderId, fundingSource } });
   } catch {
