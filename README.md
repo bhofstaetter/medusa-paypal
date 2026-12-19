@@ -217,6 +217,10 @@ PAYPAL_WEBHOOK_ID=<ID of the webhook>
 | see what changed and what to do when updating                      | [Release notes](docs/release-notes.md)     |
 | copy working code: `medusa-config.ts`, checkout, payment link page | [Examples](examples/)                      |
 
+## Security
+
+Found a vulnerability? Please report it privately, not as a public issue: [Security policy](SECURITY.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The PayPal OpenAPI files in
