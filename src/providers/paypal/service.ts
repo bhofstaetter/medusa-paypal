@@ -159,6 +159,8 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       representation: true,
     });
     const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
+    // The storefront sends the browser there; PayPal's link is https (sandbox and the spec's examples)
+    const secureApproveUrl = approveUrl && URL.parse(approveUrl)?.protocol === 'https:' ? approveUrl : undefined;
     return {
       id: order.id,
       data: {
@@ -172,7 +174,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         capture_id: null,
         ...(disable_funding && { disable_funding }),
         // Only with a return URL: without one PayPal's page leaves the buyer no way back to the shop
-        ...(return_url && approveUrl && { approve_url: approveUrl }),
+        ...(return_url && secureApproveUrl && { approve_url: secureApproveUrl }),
       },
     };
   }

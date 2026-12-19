@@ -128,6 +128,31 @@ describe('initiatePayment', () => {
     expect(result.data).not.toHaveProperty('approve_url');
   });
 
+  // The sandbox and the spec's examples only show https://www.(sandbox.)paypal.com/checkoutnow; the storefront
+  // sends the browser to whatever this link says
+  it.each([
+    'http://www.sandbox.paypal.com/checkoutnow?token=ORDER1',
+    'javascript:alert(1)',
+    'checkoutnow?token=ORDER1',
+  ])('hands out no approval link when the payer-action link is %j', async (href) => {
+    const reply = recordedReply('order-created-redirect', 'create order');
+    const links = (reply.body as { links: { rel: string; href: string }[] }).links;
+    for (const link of links) if (link.rel === 'payer-action') link.href = href;
+    mockPayPal({ 'POST /v2/checkout/orders': reply });
+    const { service } = createService({
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
+    });
+
+    const result = await service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    expect(result.data).toStrictEqual(sessionData({ intent: 'CAPTURE', status: 'PAYER_ACTION_REQUIRED' }));
+  });
+
   it('hands out no approval link without the return URL, as PayPal would strand the buyer on its page', async () => {
     mockPayPal(createOrder);
 
