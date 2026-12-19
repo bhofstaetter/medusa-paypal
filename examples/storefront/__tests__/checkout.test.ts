@@ -69,14 +69,16 @@ describe('startPayPalPayment', () => {
   });
 
   // The browser follows the link; PayPal's own is https
-  it.each(['http://www.paypal.com/checkoutnow?token=PP-1', 'javascript:alert(1)'])(
-    'throws when approve_url is %j',
-    async (approve_url) => {
-      sessionWith({ ...sessionData, approve_url });
+  it.each([
+    'http://www.paypal.com/checkoutnow?token=PP-1',
+    'javascript:alert(1)',
+    'xhttps://www.paypal.com/checkoutnow?token=PP-1',
+    'httpsx://www.paypal.com/checkoutnow?token=PP-1',
+  ])('throws when approve_url is %j', async (approve_url) => {
+    sessionWith({ ...sessionData, approve_url });
 
-      await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
-    },
-  );
+    await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
+  });
 });
 
 describe('completePayPalCheckout', () => {
@@ -104,6 +106,15 @@ describe('completePayPalCheckout', () => {
   // A return URL can carry any token; only the payment of the cart's session may complete it
   it('completes nothing when the approved PayPal order is not the one of the session', async () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-OTHER' } })).resolves.toBe('sessionReplaced');
+    expect(medusaFake.client.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([[undefined], [{}]])('completes nothing when the cart has the payment collection %j', async (collection) => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: { id: 'cart_1', completed_at: null, payment_collection: collection },
+    });
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('sessionReplaced');
     expect(medusaFake.client.fetch).not.toHaveBeenCalled();
   });
 

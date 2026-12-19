@@ -15,14 +15,23 @@ vi.mock('../PayPalCheckout', async (importActual) => ({
   completeWithOneRetry: vi.fn<(id: string, funding: string | undefined) => Promise<unknown>>(),
 }));
 vi.mock('@tanstack/react-router', () => ({
-  createFileRoute: () => (options: object) => ({ ...options, useLoaderData: () => loaderData.value }),
+  createFileRoute: (path: string) => (options: object) => ({ ...options, path, useLoaderData: () => loaderData.value }),
   redirect: (options: object) => ({ redirected: options }),
   Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
 }));
 
 const completeMock = vi.mocked(completeWithOneRetry);
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the mocked createFileRoute returns the options themselves
-const { loader, component: ReturnPage } = Route as unknown as {
+const {
+  path,
+  validateSearch,
+  loaderDeps,
+  loader,
+  component: ReturnPage,
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the mocked createFileRoute returns the options themselves
+} = Route as unknown as {
+  path: string;
+  validateSearch: { parse: (search: unknown) => unknown };
+  loaderDeps: (context: { search: { token?: string } }) => unknown;
   loader: (context: { deps: { token?: string } }) => Promise<unknown>;
   component: () => React.JSX.Element;
 };
@@ -30,6 +39,13 @@ const { loader, component: ReturnPage } = Route as unknown as {
 describe('paypal return loader', () => {
   beforeEach(() => {
     completeMock.mockResolvedValue({ orderId: 'order_1' });
+  });
+
+  it('is the route PayPal returns to and takes the token from its search', () => {
+    expect(path).toBe('/paypal/return');
+    expect(validateSearch.parse({ token: 'PP-1' })).toEqual({ token: 'PP-1' });
+    expect(validateSearch.parse({})).toEqual({});
+    expect(loaderDeps({ search: { token: 'PP-1' } })).toEqual({ token: 'PP-1' });
   });
 
   it('redirects to the checkout without a token and completes nothing', async () => {
