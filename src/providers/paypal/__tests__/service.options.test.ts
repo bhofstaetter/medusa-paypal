@@ -149,6 +149,7 @@ describe('validateOptions return_url and cancel_url', () => {
     ['https://shop.example/paypal/return', 'https://shop.example/checkout#'],
     ['javascript:alert(1)', cancel_url],
     ['https://shop.example/paypal/return', 'ftp://shop.example/checkout'],
+    ['shttp://shop.example/paypal/return', cancel_url],
     ['/paypal/return', cancel_url],
     ['', cancel_url],
     [5, cancel_url],
