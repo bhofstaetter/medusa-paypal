@@ -91,12 +91,9 @@ async function payPalSessionOf(cartId: string) {
   );
 }
 
-const isOtherPayPalOrder = (session: Awaited<ReturnType<typeof payPalSessionOf>>, approvedPayPalOrderId: string) =>
-  session !== undefined && session.data['paypal_order_id'] !== approvedPayPalOrderId;
-
 async function rejectionOf(cartId: string, approvedPayPalOrderId: string) {
   const session = await payPalSessionOf(cartId);
-  if (isOtherPayPalOrder(session, approvedPayPalOrderId)) return 'sessionReplaced';
+  if (session && session.data['paypal_order_id'] !== approvedPayPalOrderId) return 'sessionReplaced';
   const paidInMedusa = session?.status === 'authorized' || session?.status === 'captured';
   // payment_requested_at: the backend asked PayPal for the money and has not recorded the answer
   const paypalHoldsMoney =
@@ -116,9 +113,10 @@ export const completePayPalCheckout = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const cart = await retrieveCart();
     if (!cart) return 'cartExpired';
+    // A return URL can carry any token: only an approval of the session's own PayPal order completes or shows the cart
+    const session = await payPalSessionOf(cart.id);
+    if (session?.data['paypal_order_id'] !== data.paypalOrderId) return 'sessionReplaced';
     if (cart.completed_at) return orderOfCompletedCart(cart.id);
-    // A return URL can carry any token: only an approval of the session's own PayPal order completes the cart
-    if (isOtherPayPalOrder(await payPalSessionOf(cart.id), data.paypalOrderId)) return 'sessionReplaced';
     try {
       // The JS SDK sends no body; the plugin records the clicked PayPal button from paypal_funding_source
       const completed = await medusa().client.fetch<CompletedCart>(`/store/carts/${cart.id}/complete`, {

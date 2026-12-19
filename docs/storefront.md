@@ -179,8 +179,9 @@ data has `approve_url`, PayPal's link for the buyer. The plugin hands it out onl
 2. After approval PayPal sends the browser to `return_url` and appends `token=<PayPal order id>&PayerID=<id>`, with `&`
    if the URL has a query already.
 3. On that page, compare `token` with `data.paypal_order_id` of the cart's PayPal session. If they differ, complete
-   nothing: the buyer approved another payment than the cart's current one (the example answers `sessionReplaced`).
-   Otherwise run the same completion as `onApprove` of the buttons: `POST /store/carts/:id/complete`.
+   nothing, also not for a cart that is completed already or has no PayPal session: the buyer approved another payment
+   than the cart's current one (the example answers `sessionReplaced`). Otherwise run the same completion as `onApprove`
+   of the buttons: `POST /store/carts/:id/complete`.
 4. If the buyer cancels, PayPal sends the browser to `cancel_url` with `token=<PayPal order id>` appended. The PayPal
    order stays `PAYER_ACTION_REQUIRED` and nothing is taken. Point `cancel_url` at your checkout page.
 
@@ -188,9 +189,9 @@ The outcomes of the completion are the same as in [Checkout](#checkout), includi
 [PayPal holds money](#paypal-holds-money). Medusa completes the cart itself when PayPal's approval webhook arrives, so
 the return page can find a cart that is already completed; read its order as at checkout.
 
-If the buyer comes back in another browser or without the cart cookie, the return page finds no cart. The approval
-webhook still places the order: in the sandbox 10 to 12 seconds after approval, with one capture. Tell the buyer not to
-pay again; the example's return page does.
+If the buyer comes back in another browser or without the cart cookie, the return page finds no cart, or another cart
+whose session holds another PayPal order. The approval webhook still places the order: in the sandbox 10 to 12 seconds
+after approval, with one capture. Tell the buyer not to pay again; the example's return page does.
 
 What PayPal showed in the sandbox:
 

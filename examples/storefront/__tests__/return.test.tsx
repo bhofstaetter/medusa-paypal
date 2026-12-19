@@ -73,7 +73,19 @@ describe('ReturnPage', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it.each(Object.entries(MESSAGES).filter(([reason]) => reason !== 'cartExpired'))(
+  // The return can open in another browser whose cart has its own PayPal session, while the webhook places the order
+  it('tells a buyer whose payment belongs to another cart not to pay again', () => {
+    loaderData.value = 'sessionReplaced';
+
+    render(<ReturnPage />);
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Diese PayPal-Zahlung gehört nicht zum Warenkorb in diesem Browser. Hast du den Kauf in einem anderen Browser begonnen, legen wir die Bestellung dort in wenigen Sekunden selbst an; bitte bezahle nicht erneut. Sonst wurde nichts abgebucht, und du kannst an der Kasse neu bezahlen.',
+    );
+    expect(screen.getByRole('link', { name: 'Zurück zur Kasse' }).getAttribute('href')).toBe('/checkout');
+  });
+
+  it.each(Object.entries(MESSAGES).filter(([reason]) => reason !== 'cartExpired' && reason !== 'sessionReplaced'))(
     'shows the %s message',
     (reason, text) => {
       loaderData.value = reason;

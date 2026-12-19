@@ -106,4 +106,35 @@ describe('completePayPalCheckout', () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-OTHER' } })).resolves.toBe('sessionReplaced');
     expect(medusaFake.client.fetch).not.toHaveBeenCalled();
   });
+
+  it('completes nothing when the cart has no PayPal session', async () => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: { id: 'cart_1', completed_at: null, payment_collection: { payment_sessions: [] } },
+    });
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('sessionReplaced');
+    expect(medusaFake.client.fetch).not.toHaveBeenCalled();
+  });
+
+  // An old completed cart of this browser must not answer for a payment made elsewhere
+  it('reports no order of a completed cart for another PayPal order', async () => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: {
+        id: 'cart_1',
+        completed_at: '2026-12-19T10:00:00Z',
+        payment_collection: {
+          payment_sessions: [
+            { provider_id: 'pp_paypal_paypal', status: 'captured', data: { paypal_order_id: 'PP-1' } },
+          ],
+        },
+      },
+    });
+    medusaFake.store.cart.complete.mockResolvedValue({ type: 'order', order: { id: 'order_old' } });
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-OTHER' } })).resolves.toBe('sessionReplaced');
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toEqual({
+      orderId: 'order_old',
+    });
+    expect(medusaFake.store.cart.complete).toHaveBeenCalledOnce();
+  });
 });
