@@ -145,7 +145,7 @@ describe('validateOptions return_url and cancel_url', () => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).not.toThrow();
   });
 
-  // PayPal's sandbox accepted javascript:alert(1) as return_url, and appends its query after a fragment
+  // PayPal's sandbox accepted an ftp:// return_url (a javascript: one got a 406), and appends its query after a fragment
   it.each([
     ['https://shop.example/paypal/return', undefined],
     [undefined, cancel_url],

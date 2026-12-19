@@ -98,7 +98,7 @@ const BRAND_NAME = /^\P{Cc}+$/u;
 const SOFT_DESCRIPTOR = /^[A-Za-z0-9 .*-]{1,22}$/;
 // RFC 3986 characters without "#" and "[]"; PayPal refused "|", "^", "[", "{", "\\" and a "%" without two hex digits
 const URI_CHARACTERS = /^(?:[\w.~!$&'()*+,;=:@/?-]|%[\dA-Fa-f]{2})*$/;
-// Measured at the sandbox on 2026-12-19: PayPal accepts javascript:alert(1) as return_url and sends the buyer there,
+// Measured at the sandbox on 2026-12-19: PayPal accepts ftp://… as return_url (javascript: gets a 406),
 // appends its token query after a fragment, and shows no way back without cancel_url. It refuses backslashes, white
 // space, control characters and some other characters only when an order is created, and takes user info
 // (shop.example@evil.example), so only the parser's own spelling of a URL passes: what PayPal gets is what it read
