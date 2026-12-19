@@ -153,6 +153,25 @@ describe('initiatePayment', () => {
     expect(result.data).toStrictEqual(sessionData({ intent: 'CAPTURE', status: 'PAYER_ACTION_REQUIRED' }));
   });
 
+  it('hands out no approval link when the order reply carries no links', async () => {
+    const reply = recordedReply('order-created-redirect', 'create order');
+    const body = recordedBody<{ links?: unknown }>('order-created-redirect', 'create order');
+    delete body.links;
+    mockPayPal({ 'POST /v2/checkout/orders': { ...reply, body } });
+    const { service } = createService({
+      return_url: 'https://shop.example/paypal/return',
+      cancel_url: 'https://shop.example/checkout',
+    });
+
+    const result = await service.initiatePayment({
+      amount: 10.5,
+      currency_code: 'eur',
+      data: { session_id: 'payses_1' },
+    });
+
+    expect(result.data).toStrictEqual(sessionData({ intent: 'CAPTURE', status: 'PAYER_ACTION_REQUIRED' }));
+  });
+
   it('hands out no approval link without the return URL, as PayPal would strand the buyer on its page', async () => {
     mockPayPal(createOrder);
 
