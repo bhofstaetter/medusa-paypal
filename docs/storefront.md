@@ -31,24 +31,24 @@ await medusa().store.cart.update(cartId, { locale: 'de-DE' });
 ## Component `PayPalPayment`
 
 `PayPalPayment` loads the PayPal JS SDK with client ID, currency and intent, and shows every button PayPal offers the
-buyer (for example PayPal, SEPA direct debit, card); all of them pay the order the server created. Bank methods such as
-SEPA can end in a `PENDING` capture: the plugin places the order once PayPal confirms the payment ([Admin](admin.md)).
-The browser never creates the PayPal order: `start` returns the order ID that the server created with the payment
-session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component needs no particular router.
+buyer (for example PayPal, SEPA direct debit, card); all of them pay the order the server created. A capture can end
+`PENDING`: the plugin places the order once PayPal confirms the payment ([Admin](admin.md)). The browser never creates
+the PayPal order: `start` returns the order ID that the server created with the payment session. Import it from
+`@bhofstaetter/medusa-paypal/storefront`. The component needs no particular router.
 
-| Prop                      | Required | Called or used                                                       |
-| ------------------------- | -------- | -------------------------------------------------------------------- |
-| `clientId`                | yes      | Public client ID                                                     |
-| `currencyCode`            | yes      | Currency of the order                                                |
-| `start`                   | yes      | To start a payment; see below                                        |
-| `onSessionUnavailable`    | yes      | After `start` returned `null`                                        |
-| `onApprove`               | yes      | After the buyer approved; see below                                  |
-| `onCompletionUnconfirmed` | yes      | When `onApprove` throws: outcome unclear, do not pay again           |
-| `onError`                 | yes      | `({ retry, restart }) => void` on button errors                      |
-| `onCancel`                | no       | `() => void` when the buyer closed the PayPal window                 |
-| `onRetryClick`            | no       | `() => void` before the retry button restarts the payment            |
-| `onRestart`               | no       | `() => void \| Promise<void>` at the start of `restart()`; see below |
-| `messages`                | no       | Replaces the component's texts; see below                            |
+| Prop                      | Type                             | Required | Called or used                                                        |
+| ------------------------- | -------------------------------- | -------- | --------------------------------------------------------------------- |
+| `clientId`                | `string`                         | yes      | Public client ID                                                      |
+| `currencyCode`            | `string`                         | yes      | Currency of the order, in any case; the component upper-cases it      |
+| `start`                   | see below                        | yes      | To start a payment; see below                                         |
+| `onSessionUnavailable`    | `() => void`                     | yes      | After `start` returned `null`                                         |
+| `onApprove`               | see below                        | yes      | After the buyer approved; see below                                   |
+| `onCompletionUnconfirmed` | `() => void`                     | yes      | When `onApprove` throws or rejects: outcome unclear, do not pay again |
+| `onError`                 | `({ retry, restart }) => void`   | yes      | When the PayPal buttons report an error                               |
+| `onCancel`                | `() => void`                     | no       | Passed to the PayPal buttons as their `onCancel`                      |
+| `onRetryClick`            | `() => void`                     | no       | When the buyer clicks the retry button, before `start` runs again     |
+| `onRestart`               | `() => void \| Promise<void>`    | no       | At the start of `restart()`; see below                                |
+| `messages`                | `Partial<PayPalPaymentMessages>` | no       | Replaces the component's texts; see below                             |
 
 - `start` has the type
   `() => Promise<{ paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE'; disableFunding?: string[] } | null>`.
@@ -67,12 +67,15 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
   order data of the page, for example `router.invalidate()` with TanStack Router. If `onRestart` throws or rejects, the
   restart still goes on. Without `onRestart`, `restart()` only calls `start` again.
 - If the PayPal JS SDK does not load, the component shows an error text (`messages.scriptFailed`). No callback runs.
+- While `onApprove` runs, the component shows `messages.completingPayment` instead of the buttons. Until `start` has
+  returned a session it shows `messages.loading`. If `start` throws, it shows `messages.startFailed` and a button with
+  `messages.retry`.
 - The component's five texts are English. Replace any of them with `messages`, a partial object with the keys
   `completingPayment`, `loading`, `startFailed`, `retry` and `scriptFailed`. The full German set is exported as
   `PAYPAL_PAYMENT_MESSAGES_DE` (type `PayPalPaymentMessages`):
   `<PayPalPayment messages={PAYPAL_PAYMENT_MESSAGES_DE} … />`.
 - You cannot pass further SDK options such as locale or style; payment methods come from the backend (`disableFunding`
-  above). The component sets no locale; PayPal chooses the language of its buttons.
+  above). The component sets no locale.
 
 ## Checkout
 
@@ -86,23 +89,22 @@ session. Import it from `@bhofstaetter/medusa-paypal/storefront`. The component 
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
    `funding_source` in the PayPal payment data if it is 1 to 20 lower-case letters or digits, and ignores it otherwise.
-   It is the buyer's claim, shown to staff only; the plugin decides nothing on it. Neither PayPal's order nor its
-   webhooks tell which button was used.
+   It is the buyer's claim, shown to staff only; the plugin decides nothing on it.
 3. **On a decline,** read the state of the PayPal payment session: `GET /store/carts/:id` with `fields` =
    `payment_collection.payment_sessions.provider_id`, `….status`, `….data`. The example has the full paths. `status` is
    Medusa's session status; `data.status` is the status of the PayPal order.
 
 Responses of `POST /store/carts/:id/complete`:
 
-| Response                                                   | Meaning                                | Storefront does               |
-| ---------------------------------------------------------- | -------------------------------------- | ----------------------------- |
-| 200 `type: 'order'`                                        | Order created                          | Go to the order page          |
-| 200 `type: 'cart'`                                         | Medusa completed without an order      | Treat as declined, see below  |
-| 400 `Not enough stock available …`                         | Sold out                               | Let the buyer change the cart |
-| 400 `… does not match the cart total`                      | Amount or currency changed after start | Notice, `restart()`           |
-| 400 `… the shipping address changed after PayPal approval` | Address changed after approval         | Notice, `restart()`           |
-| other 400, 422                                             | Declined                               | Read the session, see below   |
-| network error, 409, 500                                    | Outcome unclear                        | Retry once, then throw        |
+| Response                                                     | Meaning                                | Storefront does               |
+| ------------------------------------------------------------ | -------------------------------------- | ----------------------------- |
+| 200 `type: 'order'`                                          | Order created                          | Go to the order page          |
+| 200 `type: 'cart'`                                           | Payment not authorized, no order       | Treat as declined, see below  |
+| 400 `Not enough stock available …`                           | Sold out                               | Let the buyer change the cart |
+| 400 `… does not match the cart total …`                      | Amount or currency changed after start | Notice, `restart()`           |
+| 400 `… the shipping address changed after PayPal approval …` | Address changed after approval         | Notice, `restart()`           |
+| other 400, 422                                               | Declined                               | Read the session, see below   |
+| network error, 409, 500                                      | Outcome unclear                        | Retry once, then throw        |
 
 - **Sold out or changed:** read the session first, as for a decline. If PayPal holds money, follow
   [PayPal holds money](#paypal-holds-money) instead of the row.
@@ -119,8 +121,8 @@ Responses of `POST /store/carts/:id/complete`:
 
 An order that a webhook creates later does not appear by itself; the backend offers no polling. In the example, the
 checkout page shows the order on the next load if the cart was completed in the meantime. A second `complete` on a
-completed cart creates nothing and returns its order. It answers 409 while the completion is still running. Otherwise
-the buyer learns about the order from the order confirmation.
+completed cart creates nothing and returns its order. While the first completion still runs, a second one waits up to 30
+seconds for it. Otherwise the buyer learns about the order from the order confirmation.
 
 Store responses that contain an order have no `payment_link_token` in the `metadata` of their payment collections. This
 applies to `GET /store/orders`, `GET /store/orders/:id`, `POST /store/orders/:id/transfer/*` and
@@ -138,20 +140,21 @@ While the cart is not completed and PayPal holds money for it, the backend refus
 - `POST /store/carts/:id/shipping-methods`, `POST /store/carts/:id/taxes`, `POST /store/carts/:id/customer`
 - `POST /store/payment-collections/:id/payment-sessions`
 
-The backend asks PayPal live, but only if the stored PayPal status of the session is past payment, or if the backend
-asked PayPal for the money and has no answer recorded. Before the provider authorizes or captures, it sets
-`data.payment_requested_at` on the session. If PayPal's answer is lost (completion fails with 500, the session stays
-`pending` with `data.status` `APPROVED` or `CREATED`), the next change asks PayPal. If PayPal holds no money, the change
-goes through and the backend sets `payment_requested_at` to `null`, so later changes ask PayPal nothing again. Changes
-before the buyer has approved cost no PayPal call. If PayPal does not answer within 5 s, the route fails with 500 and
-nothing is changed.
+The backend asks PayPal live, but only if the stored PayPal status of the session is past payment, or if
+`data.payment_requested_at` is set. Before the provider authorizes or captures, it sets `data.payment_requested_at` on
+the session. If PayPal's answer is lost (completion fails with 500, the session stays `pending` with the `data.status`
+from before the payment, such as `PAYER_ACTION_REQUIRED`), the next change asks PayPal. If PayPal holds no money, the
+change goes through and the backend sets `payment_requested_at` to `null`, so later changes ask PayPal nothing again.
+Changes before the buyer has approved cost no PayPal call. If PayPal does not answer within 5 s, the route fails with
+500 and nothing is changed.
 
 ### What the backend checks
 
 - Amount, items and shipping address of the PayPal order come from the cart on the server, never from the browser.
 - The shipping address goes to PayPal as a fixed address if it is complete and within PayPal's length limits. For AR,
-  BR, CN, CA, IN, ID, JP, MX, TH and US, complete includes the state. Otherwise the order goes without an address.
-  Without a shipping address in the PayPal order, PayPal's seller protection for physical goods does not apply.
+  BR, CN, CA, IN, ID, JP, MX, TH and US, complete includes the state. Otherwise the order goes without an address. Each
+  capture reports in `seller_protection` whether PayPal's Seller Protection applies; its policy decides the rest. In the
+  sandbox, captures of orders without an address were `ELIGIBLE` too.
 - Items go to PayPal only if they add up exactly to the total.
 - Before the order is created, the plugin checks amount, currency and shipping address against the state at payment
   start. Only then does the provider capture or authorize.
@@ -171,19 +174,20 @@ TanStack Start, minimal and type-checked, shipped in `examples/storefront`:
 Use it if you do not want the PayPal buttons on your page: the buyer leaves for PayPal and comes back to your shop.
 
 Set `return_url` and `cancel_url` in the provider options, both absolute http or https URLs
-([Setup](setup.md#provider-options)). Then every new PayPal order of a checkout carries them, and the payment session's
-data has `approve_url`, PayPal's link for the buyer. The plugin hands it out only as an https URL; follow nothing else.
+([Setup](setup.md#provider-options)). Then every new PayPal order carries them, and the payment session's data has
+`approve_url`, PayPal's link for the buyer. The plugin hands it out only as an https URL; follow nothing else.
 
 1. Create the payment session as in [Checkout](#checkout) and send the browser to `data.approve_url`. Without the
    options there is no `approve_url`.
-2. After approval PayPal sends the browser to `return_url` and appends `token=<PayPal order id>&PayerID=<id>`, with `&`
-   if the URL has a query already.
+2. After approval PayPal sends the browser to `return_url` with `token=<PayPal order id>` and `PayerID=<id>` in the
+   query. Read them with a URL parser.
 3. On that page, compare `token` with `data.paypal_order_id` of the cart's PayPal session. If they differ, complete
    nothing, also not for a cart that is completed already or has no PayPal session: the buyer approved another payment
    than the cart's current one (the example answers `sessionReplaced`). Otherwise run the same completion as `onApprove`
    of the buttons: `POST /store/carts/:id/complete`.
 4. If the buyer cancels, PayPal sends the browser to `cancel_url` with `token=<PayPal order id>` appended. The PayPal
-   order stays `PAYER_ACTION_REQUIRED` and nothing is taken. Point `cancel_url` at your checkout page.
+   order stays `PAYER_ACTION_REQUIRED` (measured in the sandbox), and nothing is charged: the backend authorizes or
+   captures only on completion or after PayPal's approval webhook. Point `cancel_url` at your checkout page.
 
 The outcomes of the completion are the same as in [Checkout](#checkout), including
 [PayPal holds money](#paypal-holds-money). Medusa completes the cart itself when PayPal's approval webhook arrives, so
@@ -193,16 +197,14 @@ If the buyer comes back in another browser or without the cart cookie, the retur
 whose session holds another PayPal order. The approval webhook still places the order: in the sandbox 10 to 12 seconds
 after approval, with one capture. Tell the buyer not to pay again; the example's return page does.
 
-What PayPal showed in the sandbox:
+What the plugin sends and checks:
 
-- Without a return URL the buyer stays on PayPal's page after approval, and without a cancel URL there is no way back.
-  That is why the plugin requires both.
-- The order carries `user_action: PAY_NOW`, so PayPal's button reads "Pay Now" ("Zahlen" in German) instead of "Continue
-  to review order".
-- A `#` in `return_url` is useless: PayPal appends its query after the fragment. PayPal itself accepts URLs such as
-  `javascript:` and `https://shop.example@evil.example/` (the buyer lands on `evil.example`), so the plugin checks the
-  URLs ([Setup](setup.md#provider-options)).
-- Opening the approve link again after approval shows PayPal's page again, without an error.
+- The plugin requires both URLs, or neither.
+- The order carries `user_action: PAY_NOW`, PayPal's "Pay Now" flow instead of "Continue". The sandbox's German button
+  then reads "Zahlen".
+- The plugin refuses a `#`, user info such as `https://shop.example@evil.example/`, and schemes other than http and
+  https ([Setup](setup.md#provider-options)). The sandbox accepted that user-info URL and sent the buyer to
+  `evil.example`.
 
 The `token` of the return is never trusted for money. The backend authorizes or captures the PayPal order stored in the
 payment session, never the one from the URL. The example compares the token with the session before it completes
@@ -213,10 +215,9 @@ Limits:
 
 - Payment links keep the buttons; the payment-link route does not return `approve_url`. The buttons never reach the
   return page: PayPal's popup, or the JS SDK's overlay when the popup is blocked, closes after approval and calls
-  `onApprove` (measured in the sandbox). PayPal's App Switch to its mobile app could use `return_url`, but it is opt-in
-  (`app_switch_preference` on the order and `appSwitchWhenAvailable` on the buttons,
-  [PayPal docs](https://developer.paypal.com/studio/checkout/standard/customize/app-switch)), and neither the plugin nor
-  `PayPalPayment` sets it.
+  `onApprove` (measured in the sandbox). Neither the plugin nor `PayPalPayment` turns on PayPal's App Switch to its
+  mobile app (`appSwitchWhenAvailable` on the buttons,
+  [PayPal docs](https://developer.paypal.com/studio/checkout/standard/customize/app-switch)).
 - There is one return and cancel URL per backend, not per storefront or sales channel.
 
 ### Redirect example
@@ -224,7 +225,7 @@ Limits:
 In `examples/storefront`, next to the buttons of the [Checkout example](#checkout-example):
 
 - [`PayPalRedirect.tsx`](../examples/storefront/PayPalRedirect.tsx): button that starts the session and sends the
-  browser to `approve_url`
+  browser to `approve_url`. If Back restores the checkout from the browser's cache, it reloads the page.
 - [`routes/paypal/return.tsx`](../examples/storefront/routes/paypal/return.tsx): the return page; it completes the cart
   and shows the outcome, also to a buyer whose cart cookie is missing
 - [`checkout.ts`](../examples/storefront/checkout.ts): `startPayPalPayment` also returns `approveUrl`
@@ -261,24 +262,28 @@ The token is in the URL fragment, which the browser never sends to a server. So:
 
 What the page does with each response:
 
-| Response                                                              | Meaning           | Page does                                      |
-| --------------------------------------------------------------------- | ----------------- | ---------------------------------------------- |
-| GET 200, `status` `open`                                              | Payable           | Show items, open amount and PayPal buttons     |
-| GET 200, `status` `paid`                                              | Already paid      | "This payment has already been received."      |
-| GET 200, `status` `partially_paid`                                    | Partially paid    | "Partially paid, please contact us."           |
-| 404 (all routes)                                                      | Invalid link      | "Not found" page                               |
-| 409 `payment_link_conflict`, text `… is partially paid …`             | Partially paid    | As above, offer reload                         |
-| 409 `payment_link_conflict`, other text                               | Already paid      | As above, offer reload                         |
-| 409 `payment_link_busy`                                               | Another call runs | "Being processed, please wait.", offer reload  |
-| paypal: other error                                                   | Not started       | Throw from `start`: the component offers retry |
-| complete 200                                                          | Paid              | Say thank you                                  |
-| complete 422                                                          | Nothing charged   | Notice, `restart()`                            |
-| complete 400 `PayPal did not confirm the payment; it is not paid yet` | Outcome unclear   | See below                                      |
-| complete: network error, 500                                          | Outcome unclear   | Throw from `onApprove`, see below              |
+| Response                                                                       | Meaning           | Page does                                      |
+| ------------------------------------------------------------------------------ | ----------------- | ---------------------------------------------- |
+| GET 200, `status` `open`                                                       | Payable           | Show items, open amount and PayPal buttons     |
+| GET 200, `status` `paid`                                                       | Already paid      | "This payment has already been received."      |
+| GET 200, `status` `partially_paid`                                             | Partially paid    | "Partially paid, please contact us."           |
+| 404 (all routes)                                                               | Invalid link      | "Not found" page                               |
+| 409 `payment_link_conflict`, text `… is partially paid …`                      | Partially paid    | As above, offer reload                         |
+| 409 `payment_link_conflict`, other text                                        | Already paid      | As above, offer reload                         |
+| 409 `payment_link_busy`                                                        | Another call runs | "Being processed, please wait.", offer reload  |
+| paypal: other error                                                            | Not started       | Throw from `start`: the component offers retry |
+| complete 200                                                                   | Paid              | Say thank you                                  |
+| complete 422                                                                   | Nothing charged   | Notice, `restart()`                            |
+| complete 400, such as `PayPal did not confirm the payment; it is not paid yet` | Outcome unclear   | See below                                      |
+| complete: network error, 500                                                   | Outcome unclear   | Throw from `onApprove`, see below              |
 
-- The 409 conflicts come with `code` and `type: 'conflict'`. The JS SDK passes on only the text, so evaluate it. The
-  other `payment_link_conflict` texts are `… is not open for payment …` and `… has already completed the payment …`.
-- `payment_link_busy` comes with the text `… is being processed by another request …`.
+- The 409 conflicts come with `code` and `type: 'conflict'`. The JS SDK passes on only status and text, so evaluate the
+  text. The other `payment_link_conflict` texts are `… is not open for payment …` and
+  `… has already completed the payment …`.
+- `payment_link_busy` comes with the text `… is being processed by another request …`. It needs a locking module that
+  reports a held lock as a conflict, such as Redis; with Medusa's in-memory locking the route answers 500 instead.
+- complete 400 also comes with Medusa's `Session: … was not authorized with the provider.` while PayPal has not
+  confirmed the payment.
 - complete 422 comes with one of `PayPal declined the payment; start a new payment`,
   `No PayPal payment was started for this payment link` or
   `The PayPal payment does not match the open amount; start a new payment`.

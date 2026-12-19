@@ -22,5 +22,6 @@ Only the latest release on npm receives security fixes.
 
 ## Scope
 
-In scope is the code of this package: the payment provider, the API routes, the admin extensions and the storefront
-component. Problems in Medusa or at PayPal belong to their own security contacts.
+In scope is the code of this package: the payment provider, the API routes, the workflows, the scheduled job and the
+subscribers, the admin extensions, the storefront component and the examples. Problems in Medusa or at PayPal belong to
+their own security contacts.

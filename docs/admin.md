@@ -5,44 +5,44 @@ cancel, use payment links, read fees, handle disputes and read the PayPal status
 
 ## Terms
 
-| Term                             | Meaning                                                                                |
-| -------------------------------- | -------------------------------------------------------------------------------------- |
-| Authorization                    | PayPal reserves the amount on the buyer's account but does not charge it.              |
-| Capture (admin button "Capture") | PayPal charges the amount.                                                             |
-| Void                             | Releases an authorization. No money moves.                                             |
-| `PENDING`                        | PayPal accepted a capture or authorization but is still reviewing it.                  |
-| Payment collection               | What is to be paid for a cart or order. An order can have several.                     |
-| Payment session                  | One payment attempt in a collection, linked to one PayPal order. ID `payses_…`.        |
-| Main payment                     | The payment from the checkout, as opposed to a payment through a payment link.         |
-| Reconciliation                   | The hourly job that compares Medusa with PayPal ([details](alerts.md#reconciliation)). |
-| Feed                             | The notifications behind the bell in the Medusa admin.                                 |
-| Order                            | The Medusa order.                                                                      |
-| PayPal order                     | PayPal's object for one payment session. It is not a Medusa order.                     |
+| Term                                     | Meaning                                                                                               |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Authorization                            | PayPal reserves the amount on the buyer's account but does not charge it.                             |
+| Capture (admin button "Capture payment") | PayPal charges the amount.                                                                            |
+| Void                                     | Releases an authorization. No money moves.                                                            |
+| `PENDING`                                | PayPal accepted a capture or authorization but has not completed it yet, for example during a review. |
+| Payment collection                       | What is to be paid for a cart or order. An order can have several.                                    |
+| Payment session                          | One payment attempt in a collection, linked to one PayPal order. ID `payses_…`.                       |
+| Main payment                             | The payment from the checkout, as opposed to a payment through a payment link.                        |
+| Reconciliation                           | The hourly job that compares Medusa with PayPal ([details](alerts.md#reconciliation)).                |
+| Feed                                     | The notifications behind the bell in the Medusa admin.                                                |
+| Order                                    | The Medusa order.                                                                                     |
+| PayPal order                             | PayPal's object for one payment session. It is not a Medusa order.                                    |
 
 In PayPal, the payment session ID appears as `custom_id` of the PayPal order.
 
 ## Capture mode
 
-`PAYPAL_AUTO_CAPTURE` sets the mode. This page calls `true` **auto-capture** (the default) and `false` **manual
-capture**.
+The provider option `auto_capture` sets the mode; the setup reads it from `PAYPAL_AUTO_CAPTURE`. This page calls `true`
+**auto-capture** (the default) and `false` **manual capture**.
 
-|                                          | Auto-capture                       | Manual capture                                                      |
-| ---------------------------------------- | ---------------------------------- | ------------------------------------------------------------------- |
-| When PayPal charges                      | At checkout                        | When someone captures in the admin                                  |
-| Work in the admin                        | None                               | Capture every order, always in full                                 |
-| Deadline                                 | –                                  | See below                                                           |
-| Reminder                                 | –                                  | Alert after 2 days without capture                                  |
-| Edit lock                                | Only for sessions from manual mode | Until capture ([Edit lock](#edit-lock))                             |
-| Deliver less than ordered                | Partial refund                     | Capture in full first, then partial refund                          |
-| Canceling the order                      | Medusa refunds the capture         | The provider voids the authorization                                |
-| Payment link                             | The payment is captured            | The payment is authorized; capture it later                         |
-| Order confirmation on `payment.captured` | At checkout                        | Only at capture ([Order confirmation](setup.md#order-confirmation)) |
+|                                          | Auto-capture                                         | Manual capture                                                      |
+| ---------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------- |
+| When PayPal charges                      | At checkout                                          | When someone captures in the admin                                  |
+| Work in the admin                        | None                                                 | Capture every order, always in full                                 |
+| Deadline                                 | –                                                    | See below                                                           |
+| Reminder                                 | –                                                    | Alert after 2 days without capture                                  |
+| Edit lock                                | Only for sessions from manual mode                   | Until capture ([Edit lock](#edit-lock))                             |
+| Deliver less than ordered                | Partial refund                                       | Capture in full first, then partial refund                          |
+| Canceling the order                      | Medusa refunds the capture                           | The provider voids the authorization                                |
+| Payment link                             | The payment is captured                              | The payment is authorized; capture it later                         |
+| Order confirmation on `payment.captured` | When the webhook `PAYMENT.CAPTURE.COMPLETED` arrives | Only at capture ([Order confirmation](setup.md#order-confirmation)) |
 
 **Deadline in manual capture.** Capture authorized payments daily, at the latest after 3 days.
 
 - Day 0: the buyer authorizes.
 - After 2 days without capture: alert [`authorization-uncaptured`](alerts.md#before-the-authorization-expires), in the
-  feed and by mail.
+  feed and, if `SHOP_ALERT_EMAIL` is set, by mail.
 - After 3 days: PayPal's honor period ends. At capture, the provider re-authorizes first.
 - Less than 1 day before the authorization's `expiration_time`: alert [`authorization-expiring`](alerts.md#act-now). If
   PayPal does not report the time, the plugin assumes 29 days after the authorization.
@@ -51,13 +51,13 @@ capture**.
 **Exception in auto-capture.** If PayPal reports the capture as `PENDING`, the order is created only when PayPal
 confirms the capture with the webhook `PAYMENT.CAPTURE.COMPLETED`.
 
-**Switching the mode.** Change the variable and restart the backend. The mode is set when a payment session is created
-and applies only to new sessions. After switching from manual to auto-capture, you must still capture already authorized
-payments in the admin. Edit lock and reminder still apply to them.
+**Switching the mode.** Change the option or the variable and restart the backend. The mode is set when a payment
+session is created and applies only to new sessions. After switching from manual to auto-capture, you must still capture
+already authorized payments in the admin. Edit lock and reminder still apply to them.
 
 ## Capture
 
-Only in manual-capture mode. In the admin, click "Capture" on the payment.
+Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on small screens) on the payment.
 
 - The plugin always captures the full amount. A smaller amount is rejected with 400:
   `PayPal payments can only be captured in full: <open> is open, <amount> was requested; omit the amount or send the open amount`.
@@ -88,10 +88,10 @@ Only in manual-capture mode. In the admin, click "Capture" on the payment.
   without the lock against concurrent refunds. If they overlap with another refund of the same payment, Medusa can lose
   a refund ID. The lock against unrecorded PayPal refunds then blocks further refunds.
 
-**Refunded in PayPal after all.** Reconciliation records the refund in Medusa without refunding again, within seconds
-through the webhook `PAYMENT.CAPTURE.REFUNDED`. Without the webhook, it takes a few hours: PayPal lists the refund in
-Transaction Search about 2 to 3 hours late, the next run after that records it. Conditions: the order exists, the
-payment is captured in Medusa and the refund is `COMPLETED` at PayPal. The age of the payment does not matter.
+**Refunded in PayPal after all.** Reconciliation records the refund in Medusa without refunding again, as soon as the
+webhook `PAYMENT.CAPTURE.REFUNDED` arrives. Without the webhook, it takes longer: PayPal lists the refund in Transaction
+Search up to 3 hours late, and the next hourly run after that records it. Conditions: the order exists, the payment is
+captured in Medusa and the refund is `COMPLETED` at PayPal. The age of the payment does not matter.
 
 - Until it is recorded, the provider rejects every new Medusa refund of this payment with 400 and names the unrecorded
   PayPal refund. This lock ends only when the PayPal refund appears in Medusa, automatically or
@@ -100,9 +100,9 @@ payment is captured in Medusa and the refund is `COMPLETED` at PayPal. The age o
   event `payment.refunded`, except on canceled orders. The plugin sends no mail for it. If you send a customer mail on
   `payment.refunded`, it goes out here too.
 - If recording fails, the alert `refund-not-recorded` follows, in the feed only.
-- **Limit:** without the webhook, reconciliation finds the refund through Transaction Search hourly for 7 days after it
-  is listed, then once a day up to about 187 days. If the PayPal app lacks Transaction Search, the weekly check records
-  it, for payment sessions up to 180 days old. Otherwise unrecorded ones are not reported; record them by hand.
+- **Limit:** without the webhook, reconciliation finds the refund through Transaction Search hourly for 7 days after the
+  refund, then once a day up to about 187 days. If the PayPal app lacks Transaction Search, the weekly check records it,
+  for payment sessions up to 180 days old. Otherwise unrecorded ones are not reported; record them by hand.
 
 ## Cancel
 
@@ -136,12 +136,13 @@ Message: `The PayPal payment of order <id> is only authorized; capture it first 
 If a confirmed order edit raises the order total, Medusa creates an open payment collection. The "open payment" widget
 in the order's side column then shows the open amount.
 
-- **Create:** click the button that creates and copies the payment link. The link lands in the clipboard and in the
-  widget. The payment link mail goes to the order's email address, if an [email provider](setup.md#email) is set up.
-  Without an address there is no mail and no message.
+- **Create:** click "Create and copy payment link" in the widget, not Medusa's own "Copy payment link for …" button. The
+  link lands in the clipboard and in the widget. The payment link mail goes to the order's email address, if an
+  [email provider](setup.md#email) is set up. Without an address there is no mail and no message.
 - **Create again** returns the same link. A new mail goes out only if the open amount changed or the first mail failed.
   There is no "send mail again" function.
-- **If creating fails,** the widget shows a short error with the backend's reason (English), usually `STOREFRONT_URL`.
+- **If creating fails,** the widget shows a short error with the backend's reason (English), for example
+  `STOREFRONT_URL must be an absolute http(s) URL`.
 - **Another provider's payment on the open collection:**
   - Not paid yet (`pending`, `requires_more`): creating the link deletes that session first; its provider cancels it. If
     the provider cannot, the answer is 409 `The open payment session of <provider> could not be canceled …` and nothing
@@ -163,7 +164,7 @@ in the order's side column then shows the open amount.
   [Customer does not pay the payment link](troubleshooting.md#customer-does-not-pay-the-payment-link).
 
 **Abandon the payment-link payment.** Sometimes Medusa shows the payment-link payment as authorized, but PayPal no
-longer holds the authorization: voided, declined or expired. This blocks the order.
+longer holds the authorization: voided, denied or expired. This blocks the order.
 
 - The widget then shows that the payment-link payment is stuck, with a button to abandon it.
 - The button appears only if the backend has just checked at PayPal that no money is held.
@@ -185,20 +186,22 @@ buyer's browser reported, not a confirmation by PayPal.
 - A payment through a payment link is a separate payment with its own fees.
 - Whether PayPal returns fees on refunds is up to PayPal. The widget shows the fee PayPal reports for each refund.
 - A capture in status `PENDING` has no fee data yet.
-- The widget shows no fees for disputes and reversals. They appear only in PayPal's reports.
+- The widget shows no fees for disputes and reversals.
 
 Monthly query for accounting: [Routine tasks](operations.md#routine-tasks).
 
 ## Disputes and reversals
 
 Medusa does not record disputes and reversals. The plugin only reports them in the feed. New disputes
-(`CUSTOMER.DISPUTE.CREATED`) and reversals (`PAYMENT.CAPTURE.REVERSED`) also go out by mail.
+(`CUSTOMER.DISPUTE.CREATED`) and reversals (`PAYMENT.CAPTURE.REVERSED`) also go out by mail to `SHOP_ALERT_EMAIL`.
 
-- Answer the case in the PayPal account within PayPal's deadline. Otherwise PayPal can decide for the buyer.
+- Answer the case in PayPal's Resolution Center by its response date (`seller_response_due_date`). Otherwise PayPal
+  closes the dispute in the buyer's favor
+  ([PayPal Disputes API](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/customer_disputes_v1.json)).
 - Upload the proof of shipment.
 - Hold back anything not yet shipped.
 - Mark the order with a note.
-- **Do not refund in the admin and do not cancel the order.** Both pay out again through PayPal.
+- **Do not refund in the admin and do not cancel the order.** Both start a refund through PayPal.
 
 ## PayPal status page
 
@@ -215,8 +218,10 @@ Settings → PayPal shows how the plugin is connected to PayPal. The page only r
 | Settings            | The provider options in effect, with defaults: `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url`. |
 
 Each check shows **OK**, **Failed** or **Unknown** in words, with the reason below it. Failed means PayPal answered with
-a refusal, for example `PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debug id …)`. Unknown means PayPal did not
-answer in time or the token was refused, so the check could not run. Quote the debug ID to PayPal support.
+a refusal, for example `PayPal get webhook failed: 404 INVALID_RESOURCE_ID (debug id …)`, the webhook lacks required
+events, or the last reconciliation run ended with an error. Unknown means the check could not decide: PayPal did not
+answer in time or answered with a server error, there was no token, or no reconciliation run is recorded. Quote the
+debug ID to PayPal support.
 
 - The client secret is never shown. The client ID is public anyway: the storefront loads PayPal with it.
 - Opening the page asks PayPal for a token, the webhook and the last day of Transaction Search, within 8 seconds per
@@ -227,4 +232,5 @@ answer in time or the token was refused, so the check could not run. Quote the d
 **Limits of "Last reconciliation".** The job stores its last run for 7 days in Medusa's cache module. With the default
 in-memory cache, the value lives only in the process that ran the job and is lost on restart. The page then shows
 Unknown, also when the job runs in a separate worker process. Register `@medusajs/medusa/cache-redis` to share it
-between processes and keep it across restarts. Unknown here does not mean the job failed; the log shows its runs.
+between processes and keep it across restarts. Unknown here does not mean the job failed; a failed run logs
+`Scheduled job reconcile-paypal-payments failed with error: …`.

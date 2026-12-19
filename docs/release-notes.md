@@ -12,8 +12,9 @@ Newest version first.
 ### New
 
 - Checkout by redirect: provider options `return_url` and `cancel_url` send the buyer to PayPal's page and back, as an
-  alternative to the buttons. The payment session's data then has `approve_url` (https only). Both URLs must be written
-  as the URL parser writes them, without user info or `#` ([Setup](setup.md#provider-options)). Limits: payment links
+  alternative to the buttons. The payment session's data then has `approve_url` (https only). Both URLs must be set
+  together, as absolute http or https URLs written as the URL parser writes them, without user info or `#` and only with
+  characters PayPal takes ([Setup](setup.md#provider-options)). The PayPal status page lists both. Limits: payment links
   keep the buttons, and there is one return and cancel URL per backend
   ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 

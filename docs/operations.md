@@ -6,8 +6,9 @@ specific symptom, see [Troubleshooting](troubleshooting.md).
 ## Environments
 
 - Each environment gets its own REST app, with its own webhook on its own backend URL.
-- Use staging only with a sandbox app. With live credentials, reconciliation of a staging database acts on real
-  payments.
+- Use staging only with a sandbox app. With live credentials, reconciliation of a staging database reads the live
+  account: it raises an alert for each live payment the staging database does not know, and on a copy of the production
+  database it can void authorizations and record refunds of real payments.
 
 ## Switching from sandbox to live
 
@@ -17,17 +18,17 @@ specific symptom, see [Troubleshooting](troubleshooting.md).
    `PAYPAL_ENVIRONMENT=production`. Set the storefront's client ID too. Restart backend and storefront.
 3. Work through the [checklist](#checklist-before-the-first-live-purchase).
 
-**What is left from the sandbox.** The live API knows no sandbox orders. The effects are harmless as long as nobody
-ships sandbox orders:
+**What is left from the sandbox.** If the live API answers 404 for sandbox orders, as PayPal does for an order ID it
+does not know, the effects are harmless as long as nobody ships sandbox orders:
 
 - Reconciliation logs `[paypal] reconciliation failed for session … 404` on level `warn` for sandbox sessions whenever
   it reads them (hourly while recent or authorized, otherwise weekly) until they leave its windows, after 7, 30 or 180
   days. Log alerting on `error` does not fire.
 - Sandbox payments can no longer be captured or refunded. Canceling a sandbox order with an authorized payment cancels
   the order and raises the alert `void-failed`; ignore it.
-- Open carts with a sandbox session get a new session when the buyer opens the checkout again. Deleting the old one
-  fails with 404 and logs `[paypal] ALERT delete` (harmless). Carts whose sandbox session is already paid answer changes
-  with 500 and cannot be used any more.
+- Open carts with a sandbox session get a new session when the buyer opens the checkout again. Reading the PayPal order
+  of the old one fails with 404 and logs `[paypal] ALERT delete`; the old session is deleted anyway (harmless). Carts
+  whose sandbox session is already paid answer changes with 500 and cannot be used any more.
 - Open payment links create a new live PayPal order when paid. Replacing the sandbox session logs
   `[paypal] ALERT delete` (harmless).
 
@@ -36,8 +37,8 @@ data.
 
 ## Secrets, webhook ID and certificates
 
-- **Secret rotated:** enter the new secret and restart. Until then PayPal calls fail, at the latest when the cached
-  access token expires. The storefront needs only the client ID.
+- **Secret rotated:** enter the new secret and restart. Once PayPal no longer accepts the old secret, PayPal calls fail,
+  at the latest when the cached access token expires. The storefront needs only the client ID.
 - **New app:** client ID (backend and storefront), secret and webhook ID change together.
 - **Wrong webhook ID:** see [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 - **Certificates:** the plugin checks signatures through PayPal's API. Nothing to do when PayPal changes certificates.
@@ -93,7 +94,8 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
 
 ## Failed webhooks
 
-Medusa answers every webhook with 200 and processes it about 5 s later, so PayPal does not send it again by itself.
+While the provider is registered, Medusa answers every webhook with 200 and processes it about 5 s later, so PayPal does
+not send it again by itself.
 
 - **PayPal's signature check unreachable** (network error, timeout, `5xx`, `429`): the plugin logs
   `[paypal] Webhook processing failed: …; Medusa retries the event on its Redis event bus, …` (warn) and hands the error
@@ -106,34 +108,39 @@ Medusa answers every webhook with 200 and processes it about 5 s later, so PayPa
   (`[paypal] Webhook dropped`), a body that is not JSON, and a check PayPal refuses, for example for wrong credentials
   (`[paypal] Webhook processing failed: …; resend the event in PayPal`). They would fail again.
 
-What to do: for every `[paypal] Webhook processing failed` line, check about 3 minutes later whether the event took
+What to do: for every `[paypal] Webhook processing failed` line, check about 5 minutes later whether the event took
 effect ([check](troubleshooting.md#resend-a-webhook), step 4); if not, fix the cause and
-[resend it](troubleshooting.md#resend-a-webhook). Reconciliation reports lost payment events after 1 hour, but nothing
-replaces a lost dispute, reversal or pending event: resend those in any case.
+[resend it](troubleshooting.md#resend-a-webhook). Reconciliation reports lost payment events after 1 hour at the
+earliest, but nothing replaces a lost dispute, reversal or pending event: resend those in any case.
 
 ## Reconciliation load
 
-The hourly job reads PayPal in proportion to what changed, not to the number of orders
+The hourly job reads PayPal in proportion to recent payments and changes, not to all orders stored
 ([what it reads when](alerts.md#reconciliation)). Per run:
 
-| What                | PayPal calls                                                                    |
-| ------------------- | ------------------------------------------------------------------------------- |
-| Transaction Search  | one per 500 transactions of the last 7 days, and of one 7.5-day slice older     |
-| Recent sessions     | one per session created in the last 6 hours                                     |
-| Open authorizations | one per authorized, uncaptured payment up to 30 days old                        |
-| Changes in Medusa   | one per payment captured, canceled or refunded in Medusa in the last 6 hours    |
-| Canceled orders     | one per PayPal session of an order canceled in the last 24 hours                |
-| Changes at PayPal   | one per session with a transaction Medusa does not show yet, two with a finding |
-| Weekly check        | one per session in the old windows created in this hour of the week (1/168)     |
-| Webhook check       | one, once a day at 00:00 UTC                                                    |
+| What                | PayPal calls                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| Transaction Search  | one per 500 transactions, at least one, of the last 7 days and of one older 7.5-day slice                |
+| Recent sessions     | one per session created in the last 6 hours                                                              |
+| Open authorizations | one per authorized, uncaptured payment up to 30 days old                                                 |
+| Changes in Medusa   | one per payment captured, canceled or refunded in Medusa in the last 6 hours                             |
+| Canceled orders     | one per PayPal session of an order canceled in the last 24 hours                                         |
+| Changes at PayPal   | one per session with a transaction Medusa does not show yet, one per authorization of an unknown session |
+| Weekly check        | one per session in the old windows created in this hour of the week (1/168)                              |
+| Webhook check       | one, once a day at 00:00 UTC                                                                             |
+
+Each session is read once per run, also if several rows name it. A session with a finding is read a second time, plus
+the calls of the action taken on it.
 
 Outside the hourly job, each webhook for a change Medusa does not book (for example a refund made in PayPal) reads the
 PayPal order of its session once or twice.
 
-Reads run 8 at a time; the client retries PayPal's `429` and `5xx` and honors `Retry-After`. Example: 50,000 PayPal
-orders a month need about 2,750 calls per run (49 pages of Transaction Search, 2,700 order reads), about 3 to 4 minutes.
-With manual capture, the open authorizations add one call per payment not yet captured. Runs never overlap (lock
-`paypal-reconciliation`, through Medusa's locking module).
+Transaction Search pages are read one after another, sessions 8 at a time; the client retries PayPal's `429` and `5xx`
+and honors `Retry-After`. Example: 50,000 PayPal orders a month need about 2,730 calls per run (49 pages of Transaction
+Search, 2,678 order reads); at the sandbox's median of 0.8 s per order read and 1.1 s per page that is about 5½ minutes
+(7½ minutes for the slowest tenth of the calls). With manual capture, the open authorizations add one call per payment
+not yet captured. A run holds the lock `paypal-reconciliation` through Medusa's locking module for at most 1 hour; a run
+that starts while it is held is skipped (`[paypal] reconciliation skipped`).
 
 ## Checklist before the first live purchase
 
@@ -153,9 +160,9 @@ With manual capture, the open authorizations add one call per payment not yet ca
       [test mail](troubleshooting.md#no-alert-mails) received.
 - [ ] Redis registered, or exactly one backend process is guaranteed ([Redis](setup.md#redis)).
 - [ ] `pp_paypal_paypal` enabled in the region. Currency in the [list](setup.md#supported-currencies).
-- [ ] PayPal account verified. Receiving limits and receiving setting per currency clarified
+- [ ] PayPal account verified. Receiving limits and receiving preferences per currency clarified
       ([account settings](setup.md#paypal-account-settings)).
-- [ ] Staff PayPal users without the right to refund.
+- [ ] Staff refund in Medusa, not in the PayPal account.
 - [ ] Order confirmation with fallback ([order confirmation](setup.md#order-confirmation)).
 - [ ] Log alerting on `[paypal]` lines of level `error`, on `[paypal] Alert event failed`,
       `[paypal] Webhook processing failed` and on `An error occurred while processing paypal.alert` (or
@@ -167,7 +174,7 @@ With manual capture, the open authorizations add one call per payment not yet ca
 
 ## Update
 
-- This package version runs from Medusa 2.23 and is tested only with 2.23.2
+- This package version requires Medusa 2.23 or later (peer dependency `^2.23.0`) and is tested only with 2.23.2
   ([compatibility](../README.md#compatibility)). What to do when updating, and the changes per version, are in the
   [release notes](release-notes.md); the commit list is in the
   [GitHub releases](https://github.com/bhofstaetter/medusa-paypal/releases).

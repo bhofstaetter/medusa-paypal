@@ -3,9 +3,10 @@
 For shop staff who receive PayPal alerts, and for developers who watch the logs.
 
 Each alert you get in the feed (the notifications behind the bell in the admin) or by mail contains the steps itself,
-after "What to do:". You do not need to open any file. Events with the default text only say to check the details in the
-PayPal dashboard. To read the wording in advance, see `src/workflows/paypal-notifications/lib/messages/en.ts` and
-`de.ts` of the package; this page does not repeat it.
+after "What to do:" ("Was tun:" in German). You do not need to open any file. Events with the default text only say to
+check the details in the PayPal dashboard. To read the wording in advance, see
+`src/workflows/paypal-notifications/lib/messages/en.ts` and `de.ts` in the repository (compiled under
+`.medusa/server/src/` in the package); this page does not repeat it.
 
 ## How alerts arrive
 
@@ -18,12 +19,12 @@ The language follows `SHOP_NOTIFICATION_LOCALE` ([Languages](setup.md#languages)
 - **Check the feed daily.** It does not remind you. `refund-not-recorded` needs action but comes only in the feed.
 - **Track open cases yourself,** for example as tickets. The plugin keeps no "done" state. The open reconciliation cases
   are the lines `[paypal] ALERT reconciliation`, `[paypal] ALERT transaction-search` and
-  `[paypal] Payment <id> is still not captured` of the last week: a case of an older payment repeats every hour only
-  while its session is read every hour ([Reconciliation](#reconciliation)), otherwise once a week.
+  `[paypal] Payment <id> is still not captured` of the last week: a case of an older payment repeats only as often as
+  its session is read, hourly, daily or weekly ([Reconciliation](#reconciliation)).
 - **A failed mail comes back only with the same alert.** Medusa sends a notification again only if the earlier one with
-  the same key failed. Reconciliation alerts come again the next time the session is read while the case is open, at the
-  latest a week later. Webhook alerts come again only if you [resend the webhook](troubleshooting.md#resend-a-webhook).
-  The feed entry does not depend on the mail.
+  the same key failed. Reconciliation alerts come again the next time the session is read while the case is open.
+  Webhook alerts come again only if you [resend the webhook](troubleshooting.md#resend-a-webhook). The feed entry does
+  not depend on the mail.
 
 ## Reconciliation
 
@@ -51,36 +52,37 @@ that Medusa stores. If the hourly run reconciles the same session at that moment
 
 **What is found when.** Compared with reading every PayPal order every hour (earlier versions):
 
-| Finding                                                                 | Found by                                      | Delay                      |
-| ----------------------------------------------------------------------- | --------------------------------------------- | -------------------------- |
-| Anything about a session of the last 6 hours                            | hourly                                        | next run, as before        |
-| Capture, void or refund in Medusa that PayPal does not show             | hourly for 6 hours after it                   | next run, as before        |
-| Open authorization (uncaptured, expiring, voided at PayPal), to 30 days | hourly                                        | next run, as before        |
-| Canceled order (refund or void missing)                                 | hourly for 24 hours after the cancel          | next run, as before        |
-| Refund, void, reversal, declined capture, failed refund at PayPal       | webhook, at once; else Transaction Search     | seconds; else 3 to 4 hours |
-| Capture at PayPal (also after `PENDING`) that Medusa did not book       | Transaction Search                            | 3 to 4 hours               |
-| A refund Medusa made that failed at PayPal                              | webhook; Transaction Search by the capture ID | seconds; else 3 to 4 hours |
-| Transaction of a payment session this database does not know            | Transaction Search                            | 3 to 4 hours               |
-| Change at PayPal during an outage of up to 7 days                       | Transaction Search, last 7 days               | first run after the outage |
-| Change at PayPal during a longer outage                                 | Transaction Search, daily slices              | within 24 hours after it   |
+| Finding                                                                 | Found by                                                        | Delay                       |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------- |
+| Anything about a session of the last 6 hours                            | hourly                                                          | next run, as before         |
+| Capture, void or refund in Medusa that PayPal does not show             | hourly for 6 hours after it                                     | next run, as before         |
+| Open authorization (uncaptured, expiring, voided at PayPal), to 30 days | hourly                                                          | next run, as before         |
+| Canceled order (refund or void missing)                                 | hourly for 24 hours after the cancel                            | next run, as before         |
+| Refund, void, reversal, declined capture, failed refund at PayPal       | webhook, at once; else Transaction Search, once PayPal lists it | seconds; else up to 4 hours |
+| Capture at PayPal (also after `PENDING`) that Medusa did not book       | Transaction Search                                              | up to 4 hours               |
+| A refund Medusa made that failed at PayPal                              | webhook; Transaction Search by the capture ID                   | seconds; else up to 4 hours |
+| Transaction of a payment session this database does not know            | Transaction Search                                              | up to 4 hours               |
+| Change at PayPal during an outage of up to 7 days                       | Transaction Search, last 7 days                                 | first run after the outage  |
+| Change at PayPal during a longer outage                                 | Transaction Search, daily slices                                | within 24 hours after it    |
 
 "Else" is when the webhook is not subscribed, not delivered or fails. PayPal lists a transaction in Transaction Search
-about 2 to 3 hours late, so the next run after that finds it. Only these two cases can be later than with the earlier
-hourly read of every order: a change at PayPal to a payment older than 6 hours whose webhook did not arrive (3 to 4
-hours instead of 1), and a change during an outage longer than 7 days (up to 24 hours after the restart instead of the
-first run). Rows that Transaction Search lists without a session ID, such as refunds Medusa made, are matched by the
-PayPal ID they reference.
+up to 3 hours late, so the next run after that finds it. Only these two cases can be later than with the earlier hourly
+read of every order: a change at PayPal to a payment older than 6 hours whose webhook did not arrive (up to 4 hours
+instead of 1), and a change during an outage longer than 7 days (up to 24 hours after the restart instead of the first
+run). Rows that Transaction Search lists without a session ID, such as refunds Medusa made, are matched by the PayPal ID
+they reference.
 
 A finding that stays open is read again: hourly while its PayPal transaction changed in the last 7 days, then daily up
 to about 187 days, and by the weekly check up to 180 days. The alert itself comes once ([Alert kinds](#alert-kinds)).
 
 **Load.** The number of PayPal calls depends on what changed, not on how many orders exist. A shop with 50,000 PayPal
 orders a month (about 70 an hour, 300,000 captured payments in 180 days) needs per run about 49 pages of Transaction
-Search (24 for the last 7 days, 25 for the daily slice) and 2,700 order reads (sessions of the last 6 hours, open
-authorizations and this hour's share of the weekly check). At 8 in parallel and about 0.3 seconds per order read, plus 1
-to 2 seconds per page of Transaction Search, a run takes about 3 to 4 minutes. Once a day, at 00:00 UTC, the run also
-reads the webhook subscription ([setup](setup.md#webhook)). Runs never overlap: while one is still going, the next logs
-`[paypal] reconciliation skipped: the previous run is still going` on level `warn` and does nothing.
+Search (one row per order: 24 for the last 7 days, 25 for the daily slice) and 2,700 order reads (sessions of the last 6
+hours, this hour's share of the weekly check and sessions changed at PayPal). In the sandbox an order read took 0.8
+seconds and a page of Transaction Search 1.1 seconds (median; 1.1 and 1.7 seconds for the slowest tenth). At 8 order
+reads in parallel, a run then takes about 5½ minutes (7½ minutes for the slowest tenth). Once a day, at 00:00 UTC, the
+run also reads the webhook subscription ([setup](setup.md#webhook)). Runs never overlap: while one is still going, the
+next logs `[paypal] reconciliation skipped: the previous run is still going` on level `warn` and does nothing.
 
 - Findings without an order, `payment-not-recorded` and `capture-without-order-transaction` wait more than 1 hour, so
   that webhooks can arrive first.
@@ -97,15 +99,15 @@ What reconciliation does by itself:
   `CREATED`, and no capture. Otherwise it reports `canceled-order-authorization-open`.
 - Records refunds made directly in PayPal ([conditions](admin.md#refund)).
 
-With `PAYPAL_RECONCILIATION_AUTO_VOID=false`, reconciliation voids nothing. They report `authorization-void-disabled` or
+With `PAYPAL_RECONCILIATION_AUTO_VOID=false`, reconciliation voids nothing. It reports `authorization-void-disabled` or
 `canceled-order-authorization-open` instead. Refunds are still recorded. Voids outside reconciliation still happen, for
 example when staff cancel an order.
 
 ### Transaction Search
 
 Transaction Search is required ([setup](setup.md#transaction-search)). Each run reads the transactions PayPal lists for
-the last 7 days, every page, and one older slice (see above). PayPal lists a transaction about 2 to 3 hours late, and
-lists every state of it at the time it changed (for example an authorization again when it is voided). Reconciliation
+the last 7 days, every page, and one older slice (see above). PayPal lists a transaction up to 3 hours late, and lists
+every state of it at the time it changed (for example an authorization again when its status changes). Reconciliation
 looks at the newest state of each transaction. It finds the session by the session ID in `custom_field`, or, for a row
 without one (such as a refund Medusa made), by the PayPal order, authorization or capture ID the row references.
 
@@ -115,13 +117,13 @@ without one (such as a refund Medusa made), by the PayPal order, authorization o
 - An authorization older than 1 hour, still `CREATED`, with a session ID this database does not know: alert
   `authorization-without-session`. It is not voided.
 - A capture (`COMPLETED` or `PENDING`) with a session ID this database does not know: alert `capture-without-session`.
-  The log line repeats on every run while the transaction is in the 7-day window.
+  The log line repeats on every run while the transaction is in the 7-day window, then once a day up to about 187 days.
 
 Transaction Search lists the whole PayPal account, also payments of other shops, apps or test setups. Reconciliation
 therefore changes nothing at PayPal for a session it does not know; it only reports it. A deleted session of this shop
 that holds money is reported by its webhook as `money-for-deleted-session`.
 
-If PayPal refuses Transaction Search to the app, every run logs `[paypal] ALERT transaction-search-not-permitted …` and
+If PayPal refuses Transaction Search to the app, every run logs `[paypal] ALERT transaction-search-not-permitted: …` and
 raises the alert `transaction-search-not-permitted` once a day.
 
 ## Alert kinds
@@ -134,7 +136,7 @@ Webhook events without a text of their own get a default text, in the feed only:
 
 ### Act now
 
-A buyer was charged and Medusa does not show it correctly, or money flows back.
+Money is at stake: a buyer was charged or a hold ends, PayPal refuses payments, or money flows back.
 
 | Kind                                  | Source             | Channel     | Meaning                                  |
 | ------------------------------------- | ------------------ | ----------- | ---------------------------------------- |
@@ -208,8 +210,8 @@ Needs clarification; no money is moving.
 ## Beyond the alert text
 
 **`capture-after-cancel`.** The admin cannot refund a canceled payment; refund in PayPal. Afterwards reconciliation
-reports `refund-not-recorded` once, and logs `[paypal] ALERT reconciliation refund-not-recorded` every hour for about a
-day, then once a week until 30 days after the cancel. This is expected; ignore it.
+reports `refund-not-recorded` once, and logs `[paypal] ALERT reconciliation refund-not-recorded` each time it reads the
+session ([Reconciliation](#reconciliation)). This is expected; ignore it.
 
 **`canceled-order-not-refunded`.** You can also refund in the admin, on the payment. The refund route works on canceled
 orders.
@@ -219,33 +221,39 @@ authorization as voided or denied, or the PayPal order as voided. After the expi
 `authorization-uncaptured` and `authorization-expiring` repeat every hour until the session is 30 days old, without a
 new feed entry. Capture then fails ([Capture](admin.md#capture)).
 
-**`PAYMENT.CAPTURE.DECLINED`, `PAYMENT.CAPTURE.DENIED`.** An order exists if the capture ran after the purchase: in
-manual-capture mode, or after a `PENDING` capture.
+**`PAYMENT.CAPTURE.DECLINED`, `PAYMENT.CAPTURE.DENIED`.** An order exists only if the capture ran after the purchase, in
+manual-capture mode.
 
 **Disputes and reversals:** [Disputes and reversals](admin.md#disputes-and-reversals).
 
 **`void-failed` without an order.** After aborted cart completion, reconciliation voids the authorization after more
 than 1 hour and reports `authorization-without-order`. If that void fails too, no new feed entry or mail comes, only
-`[paypal] reconciliation failed for session …` on every run. Then void it in PayPal.
+`[paypal] ALERT void-failed {…}` and `[paypal] reconciliation failed for session …` on every run. Then void the
+authorization at PayPal yourself, for example with PayPal's `POST /v2/payments/authorizations/<id>/void`.
 
 **`refund-not-recorded`:** details in
 [Record a refund by hand](troubleshooting.md#record-a-refund-by-hand-for-developers).
 
 ## Log lines
 
-**Alert on level `error`.** Lines on level `warn` are hints. `authorization-without-order` and `payment-link-declined`
-write no `error` line.
+**Alert on level `error`.** Lines on level `warn` are hints. `authorization-without-order`,
+`approval-for-deleted-session`, `receiving-limit-exceeded` and `payment-link-declined` write no `error` line.
 
 Alerts that also appear in the log:
 
-- `[paypal] ALERT reconciliation <kind> {…}` (error): on every run while open.
-- `[paypal] ALERT transaction-search <kind> {…}` (error): on every run while the transaction is in the 7-day window.
+- `[paypal] ALERT reconciliation <kind> {…}` (error): each time reconciliation reads the session while the case is open.
+- `[paypal] ALERT transaction-search <kind> {…}` (error): on every run while the transaction is in the 7-day window,
+  then once a day up to about 187 days.
 - `[paypal] ALERT webhook-events-missing: …` (error): once a day, in the run at 00:00 UTC.
 - `[paypal] ALERT webhook {…}` (error): on every delivery.
 - `[paypal] ALERT void-failed {…}` and `[paypal] ALERT deleted-session {…}` (error).
 - `[paypal] Payment <id> is still not captured; …` (warn): `authorization-uncaptured`, on every run.
 - `[paypal] Payment <id> is still not captured and its authorization expires within a day; …` (warn):
   `authorization-expiring`, on every run.
+- `[paypal] reconciliation voided authorization … of session …: no Medusa order exists` (info):
+  `authorization-without-order`.
+- `[paypal] Webhook … ignored: payment session … was deleted` (info): with `CHECKOUT.ORDER.APPROVED` also
+  `approval-for-deleted-session`; otherwise PayPal holds no money for the deleted session. Harmless.
 
 Only in the log, with no feed entry:
 
@@ -253,13 +261,13 @@ Only in the log, with no feed entry:
   plugin refused; or reading the order or the void failed during deletion. Check the payment in PayPal.
 - `[paypal] Cancel refused for session …` (error): PayPal has a capture. Check whether Medusa refunded.
 - `[paypal] reconciliation failed for session …` (error): every time the session is read. With `404` (warn), PayPal does
-  not know the order, for example a sandbox session after switching to live. Harmless.
+  not know the order (PayPal answers `RESOURCE_NOT_FOUND` for an order ID it does not know). Harmless.
 - `[paypal] reconciliation could not void the authorization …` (error): `canceled-order-authorization-open` follows.
 - `[paypal] reconciliation could not record PayPal refund …` (warn): `refund-not-recorded` follows.
-- `[paypal] transaction-search failed …` (error): for a page or a transaction; the next runs try again while it is in
-  the 7-day window, and the daily slices after that.
+- `[paypal] transaction-search failed …` (error): for a page, a transaction or the session lookup; the next runs try
+  again while it is in the 7-day window, and the daily slices after that.
 - `[paypal] webhook check failed: …` (error): the daily check could not read the webhook, for example because
-  `webhook_id` names a webhook of another app.
+  `webhook_id` is wrong.
 - `[paypal] reconciliation failed for webhook …` (error): a webhook asked for reconciliation, but the session lookup
   failed; Transaction Search finds the change later.
 - `[paypal] Reconcile event failed: …` (warn): the same, the event could not be emitted.
@@ -276,6 +284,20 @@ Only in the log, with no feed entry:
 - `[paypal] Webhook dropped: no PayPal signature headers; …` (warn): scanners send these too. If the line names a PayPal
   event type, a reverse proxy strips the `paypal-*` headers.
 - `[paypal] Alert event failed: …` (warn) and `[paypal] could not emit alert …` (error): no feed entry, no mail.
+- `[paypal] reconciliation voided authorization … of session …: its order is canceled` (info): reconciliation released
+  the authorization of a canceled order.
+- `[paypal] reconciliation leaves session … to the next run: … is not settled yet` (info): the cancel or a capture is
+  less than 1 hour old, or the case changed during the run. The next run looks again.
+- `[paypal] reconciliation recorded PayPal refund …` (info): a refund made in PayPal is now recorded in Medusa.
+- `[paypal] Voided authorization … of deleted session …` (info): Medusa deleted a payment session, the plugin voided its
+  authorization.
+- `[paypal] Webhook … ignored: payment session … was declined and deleted` (info): harmless.
+- `[paypal] could not record funding source "…" of payment session …` or `… of cart …` (warn): the admin does not show
+  which PayPal payment method the buyer used. The payment is not affected.
+- `[paypal] could not store the last reconciliation run: …` (warn): the PayPal page in the admin settings does not show
+  this run.
+- `[paypal] status check failed: …` (error): the PayPal page in the admin settings shows
+  `unexpected error, see the server log`; this line names the error.
 - `[shop] SHOP_ALERT_EMAIL is not set, …` (warn): a mail alert went only to the feed.
 - `[shop] SHOP_NOTIFICATION_LOCALE "<tag>" is not supported (de, en), …` (warn): [Languages](setup.md#languages).
 - `An error occurred while processing paypal.alert:` (warn with Redis, error without): Medusa failed to write the feed
@@ -286,9 +308,11 @@ Only in the log, with no feed entry:
 ## When nothing is reported
 
 - A webhook without signature headers logs only `Webhook dropped`, one with headers but without PayPal's confirmation
-  only `Webhook rejected`. PayPal still counts the delivery as successful, because Medusa answers 200 before the check.
+  only `Webhook rejected`. PayPal still counts the delivery as successful, because Medusa answers 200 before the check,
+  and PayPal takes any 2xx as success ([PayPal docs](https://developer.paypal.com/api/rest/webhooks/)).
 - A lost alert webhook, after a restart without Redis or for an event you did not subscribe to: no reconciliation
-  catches up disputes and reversals.
+  catches up disputes. A reversed capture is reported only as `capture-missing-at-paypal`, once reconciliation reads the
+  session.
 - Changes at PayPal whose Transaction Search row is older than about 187 days, if reconciliation missed them until then,
   are neither recorded nor reported ([Refund](admin.md#refund)).
 - Changes at PayPal that Transaction Search lists without a session ID and without a PayPal ID Medusa stores, on

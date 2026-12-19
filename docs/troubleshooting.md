@@ -23,8 +23,8 @@ curl -s -H "Authorization: Bearer <admin-token>" \
   "https://<backend>/admin/payments?payment_session_id=<payses_…>&fields=%2Bdata"
 ```
 
-An empty list means Medusa has no payment for this session. The payment names its `payment_collection_id`. The admin
-shows the order for it, or query the database. Example for PostgreSQL with the schema of Medusa 2.23.2, read-only:
+An empty list means Medusa has no payment for this session. The payment names its `payment_collection_id`. To find its
+order, query the database. Example for PostgreSQL with the schema of Medusa 2.23.2, read-only:
 
 ```sql
 -- Example: session, payment, cart and order for a session ID or PayPal ID
@@ -35,27 +35,29 @@ left join payment p on p.payment_session_id = s.id
 left join cart_payment_collection cpc on cpc.payment_collection_id = s.payment_collection_id and cpc.deleted_at is null
 left join order_payment_collection opc on opc.payment_collection_id = s.payment_collection_id and opc.deleted_at is null
 where s.id = '<payses_…>'   -- or: s.data->>'paypal_order_id' = '<PayPal order ID>'
-                            -- or: p.data->>'capture_id' = '<transaction code of the buyer>'
+                            -- or: p.data->>'capture_id' = '<PayPal capture ID>'
 ```
 
 ## Money taken, but no order
 
-In PayPal, an authorization only reserves money. A capture with status `COMPLETED` has charged it. `PENDING` is accepted
-but still under review.
+In PayPal, an authorization only reserves money. A capture with status `COMPLETED` has charged it. A `PENDING` capture
+is not complete yet; PayPal names the reason in its `status_details.reason`.
 
-1. In PayPal, find the transaction by the buyer's email or the transaction code. Note status and `custom_id`.
+1. In PayPal, find the buyer's transaction. Note status and `custom_id`.
 2. **Authorization without order:** nothing was charged. Reconciliation voids it after more than 1 hour and reports
    `authorization-without-order`; with `PAYPAL_RECONCILIATION_AUTO_VOID=false` it only reports
    `authorization-void-disabled`. Tell the buyer that the authorization will be released and ask them to order again.
-3. **`PENDING`:** do not refund and do not let the buyer pay again. PayPal is reviewing; the order is created with
-   `PAYMENT.CAPTURE.COMPLETED`. Look up the reason in the PayPal account, for example a currency the account must accept
-   first.
+3. **`PENDING`:** do not refund and do not let the buyer pay again. The order is created with the webhook
+   `PAYMENT.CAPTURE.COMPLETED` once PayPal completes the capture. The reason is in the capture's
+   `status_details.reason`. With `RECEIVING_PREFERENCE_MANDATES_MANUAL_ACTION`, accept the payment in the PayPal
+   account: PayPal keeps a payment in a currency the account does not hold pending until it is accepted
+   ([PayPal docs](https://developer.paypal.com/api/nvp-soap/currency-codes)).
 4. **`COMPLETED`:** search Medusa with the payment session ID ([tools](#tools-for-developers)).
    - Order exists: nothing to do. Point the buyer to the order.
    - Session exists, no order: [resend the webhook](#resend-a-webhook) `PAYMENT.CAPTURE.COMPLETED` and check again after
      a few seconds. If no order appears, refund in PayPal and inform the buyer.
-   - Session unknown: the session was deleted, or it was created after a backup that has since been restored. Refund in
-     PayPal and inform the buyer.
+   - Session unknown: the session was deleted, or it was created after a backup that has since been restored, or it
+     belongs to another shop on the same PayPal account. Refund in PayPal and inform the buyer.
 5. If an alert already reported it (`capture-without-order`, `money-for-deleted-session`), follow the
    [alert](alerts.md).
 6. If no webhook gets recorded at all, check for [rejected webhooks](#webhooks-are-rejected).
@@ -65,8 +67,10 @@ with `PayPal already holds a payment for this cart …`.
 
 ## Webhooks are rejected
 
-A wrong `PAYPAL_WEBHOOK_ID` causes no error at startup and no alert. The only sign in the log is
-`[paypal] Webhook rejected: …` for each webhook. Other signs:
+A wrong `PAYPAL_WEBHOOK_ID` causes no error at startup and no alert. The log shows `[paypal] Webhook rejected: …` for
+each webhook. If the PayPal app does not know the ID, the daily webhook check at 00:00 UTC also logs
+`[paypal] webhook check failed: …`, and the PayPal page in the admin settings shows the webhook check as failed. Other
+signs:
 
 - Buyers who close the tab after approval get no order. Nothing was charged, and nothing is reported.
 - If cart completion breaks off after the capture, the webhook cannot repair it. Reconciliation reports the case after 1
@@ -115,8 +119,10 @@ If PayPal shows the deliveries as failed with HTTP 400, the provider is not regi
    ```
 
 5. Does reconciliation run at all? Without the PayPal provider in `medusa-config.ts` it does nothing. An open case
-   writes a line every time its session is read, at least once a week ([log lines](alerts.md#log-lines)). Without open
-   cases there is no sign of life.
+   writes a line every time its session is read ([log lines](alerts.md#log-lines)); how often that is, see
+   [Reconciliation](alerts.md#reconciliation). Without open cases the log shows nothing. The PayPal page in the admin
+   settings shows the last run under "Last reconciliation", if the job runs in the same backend process or the processes
+   share a cache.
 6. Search the log for `[paypal] Alert event failed` and `[paypal] could not emit alert`: the alert was not emitted, so
    there is neither feed entry (notification behind the bell in the admin) nor mail. A reconciliation alert comes again
    the next time the session is read. For a webhook alert, [resend the webhook](#resend-a-webhook).
@@ -130,7 +136,9 @@ that PayPal answers 403 to the plugin's Transaction Search.
 
 1. In the PayPal developer dashboard, open the REST app whose client ID is in `PAYPAL_CLIENT_ID` (live or sandbox, as
    `PAYPAL_ENVIRONMENT` says). Under its features, enable "Transaction Search" and save.
-2. PayPal can take a few hours to apply it. The line stops at the first run after that; no restart is needed.
+2. Access tokens issued before the change keep the old permissions until they expire, up to 9 hours, and a new token
+   request can return the same token ([PayPal](https://developer.paypal.com/community/blog/PayPal_AG_Grid_Part_1/)). The
+   line stops at the first hourly run in which PayPal allows the search.
 3. Until then, reconciliation reads only sessions of the last 6 hours, open authorizations, recent changes in Medusa,
    canceled orders and the sessions webhooks name, the rest once a week ([Reconciliation](alerts.md#reconciliation)).
    Changes from that time that PayPal lists in the last 7 days are caught up at once; older ones within a day by the
@@ -141,16 +149,17 @@ that PayPal answers 403 to the plugin's Transaction Search.
 The alert `webhook-events-missing` or the log line `[paypal] ALERT webhook-events-missing` names the
 [required events](setup.md#webhook) the webhook of the app does not send. In the PayPal developer dashboard, open the
 REST app, edit the webhook whose ID is in `PAYPAL_WEBHOOK_ID` and tick them. The check runs once a day at 00:00 UTC, so
-the alert stops the day after. Until then, the changes these events report reach the shop through Transaction Search, a
-few hours later.
+the alert stops the day after. Until then, reconciliation finds some of these changes only through Transaction Search,
+in a later hourly run, and dispute alerts do not arrive at all.
 
 ## Resend a webhook
 
 When an alert advises it, or after an outage.
 
-1. In the PayPal developer dashboard, open the webhook events of the app, in the live or sandbox view that matches the
-   environment. PayPal changes the menus from time to time. You need the list of delivered webhook events with the
-   option to resend an event.
+1. In the PayPal developer dashboard, open the Webhook Events dashboard, in the live or sandbox view that matches the
+   environment. PayPal names it as the place to resend failed deliveries
+   ([PayPal docs](https://developer.paypal.com/api/rest/webhooks/)). PayPal's API resends any event by its ID:
+   `POST /v1/notifications/webhooks-events/<event ID>/resend`.
 2. Find the event by the ID from the alert:
 
    | Event                           | Resource ID =      |
@@ -159,7 +168,7 @@ When an alert advises it, or after an outage.
    | `PAYMENT.AUTHORIZATION.CREATED` | `authorization_id` |
    | `CHECKOUT.ORDER.APPROVED`       | `paypal_order_id`  |
 
-   PayPal decides how long it keeps events for resending.
+   Resend soon after the outage.
 
 3. Resend. Medusa processes the event about 5 s after it arrives.
 4. Check the result in the admin: the order or payment exists. The next reconciliation run confirms it: the
@@ -195,7 +204,7 @@ Example with invented values: order of 49.90 €, 12.50 € refunded in the PayP
    ```
 
    The provider records only if the refund belongs to this capture, is `COMPLETED`, is not yet recorded and the amount
-   matches. Otherwise it answers 400 with a reason, and nothing happens.
+   matches. Otherwise it answers 400 with a reason, and nothing is booked.
 
 5. If Medusa says the key already exists with a different amount, an earlier attempt used a wrong amount. Repeat with a
    suffix: `paypal-refund:1JU08902781691411:2`. Everything after the second `:` is ignored.
@@ -212,7 +221,9 @@ The plugin has no reminder and no deadline.
   only to authorized PayPal payments. The link stays valid; the token does not expire.
 - **Close it**, as agreed with the customer:
   - Paid another way, for example by bank transfer: mark the collection as paid in Medusa. The link then shows the
-    payment as paid and answers a payment attempt with 409.
+    payment as paid and answers a payment attempt with 409. Medusa allows this only while the collection's status is
+    `not_paid` (otherwise `Can only mark 'not_paid' payment collection as paid`). A declined or unfinished PayPal
+    attempt leaves that status; an authorized PayPal payment changes it.
   - The extra amount is dropped: lower the total with another order edit. How Medusa adjusts the open collection is not
     tested. Check the open payment widget afterwards.
   - The whole order is dropped: cancel the order. This also refunds the main payment.
@@ -222,26 +233,27 @@ The plugin has no reminder and no deadline.
 This applies to an outage, restart or crash of the backend.
 
 1. **Webhooks:** Medusa accepts webhooks with 200 as soon as the backend is reachable, and processes them in the
-   background, with Redis in up to 3 attempts, without Redis in one. If the backend was unreachable, PayPal retries
-   delivery by its own rules. This also applies if a proxy answered 502 or 503. Check the delivery status of the events
-   from the outage in the dashboard and [resend](#resend-a-webhook) the failed ones.
+   background, with Redis in up to 3 attempts, without Redis in one. If the backend was unreachable or answered with a
+   status other than 2xx, for example a proxy with 502 or 503, PayPal retries each delivery up to 25 times over 3 days
+   ([PayPal docs](https://developer.paypal.com/api/rest/webhooks/rest/)). Check the delivery status of the events from
+   the outage in the dashboard and [resend](#resend-a-webhook) the failed ones.
 2. **Without Redis,** webhooks that were accepted in the seconds before the restart but not yet processed are also lost.
-   PayPal shows them as delivered. Reconciliation reports missing records. Check disputes and reversals of that time in
-   the PayPal account.
+   PayPal counts them as delivered, because the backend answered 2xx, and does not send them again. Reconciliation
+   reports missing records. Check disputes and reversals of that time in the PayPal account.
 3. **Buyers who approved during the outage:** nothing was charged as long as completion did not run. If
    `CHECKOUT.ORDER.APPROVED` arrives later, Medusa completes the purchase then, so the order is created later.
 4. **Reconciliation:** the next run reads the changes PayPal lists for the last 7 days, so an outage of up to 7 days is
-   caught up at once (changes of the last 2 to 3 hours a few hours later). After a longer outage, the daily slices find
-   the rest within 24 hours. After the next full hour, look at feed and log.
-5. **Deleted sessions:** a webhook for a session that the database no longer holds gives `money-for-deleted-session` or
-   `approval-for-deleted-session`, also after a restart and in every backend process. It is not passed to Medusa. A
-   webhook lost in the outage reports nothing; Transaction Search then reports the transactions of sessions the database
-   does not know as `capture-without-session` or `authorization-without-session`, without telling deleted sessions of
-   this shop from other shops on the account.
-6. **Completion that ran during the crash:** with Redis, the webhook records the payment as soon as Medusa's lock on the
-   cart is free, after up to 120 s. Without Redis, a webhook accepted before the crash is lost. Reconciliation then
-   reports the case after 1 hour, for example `payment-not-recorded`, `capture-without-order-transaction` or
-   `capture-without-order`.
+   caught up at once (changes PayPal lists up to 3 hours late, in a later run). After a longer outage, the daily slices
+   find the rest within 24 hours. After the next full hour, look at feed and log.
+5. **Deleted sessions:** a webhook for a session that the database no longer holds gives `money-for-deleted-session` if
+   PayPal holds money for it, or `approval-for-deleted-session` for an approval, also after a restart and in every
+   backend process. It is not passed to Medusa. A webhook lost in the outage reports nothing; Transaction Search then
+   reports the transactions of sessions the database does not know as `capture-without-session` or
+   `authorization-without-session`, without telling deleted sessions of this shop from other shops on the account.
+6. **Completion that ran during the crash:** with Redis and the event bus settings of [Redis](setup.md#redis), a retry
+   of the webhook records the payment once Medusa's lock on the cart has expired, after up to 120 s. Without Redis, a
+   webhook accepted before the crash is lost. Reconciliation then reports the case after 1 hour, for example
+   `payment-not-recorded`, `capture-without-order-transaction` or `capture-without-order`.
 
 **PayPal unreachable** while the backend runs:
 
@@ -260,7 +272,7 @@ This applies to an outage, restart or crash of the backend.
 
 A restore is unlikely, but reconciliation then acts on the old state. In manual-capture mode it voids authorizations of
 orders created after the backup. **Before the first start after a restore, set
-`PAYPAL_RECONCILIATION_AUTO_VOID=false`.** Reconciliation then voids nothing at PayPal and only report
+`PAYPAL_RECONCILIATION_AUTO_VOID=false`.** Reconciliation then voids nothing at PayPal and only reports
 (`authorization-void-disabled`, `canceled-order-authorization-open`). The switch does not stop the provider: if a buyer
 from the gap changes the restored cart or starts a new payment there, Medusa deletes the old payment session, and the
 provider voids its authorization.
