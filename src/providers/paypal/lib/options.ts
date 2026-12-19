@@ -11,7 +11,7 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
   if ((return_url !== undefined || cancel_url !== undefined) && !(isBuyerUrl(return_url) && isBuyerUrl(cancel_url))) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs without "#"',
+      'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"',
     );
   }
   if (
@@ -97,9 +97,19 @@ const BRAND_NAME = /^\P{Cc}+$/u;
 // of its answer schema, which lists these as the supported characters
 const SOFT_DESCRIPTOR = /^[A-Za-z0-9 .*-]{1,22}$/;
 // Measured at the sandbox on 2026-12-19: PayPal accepts javascript:alert(1) as return_url and sends the buyer there,
-// appends its token query after a fragment, and shows no way back without cancel_url
+// appends its token query after a fragment, and shows no way back without cancel_url. It refuses backslashes, white
+// space and control characters only when an order is created, and takes user info (shop.example@evil.example), so
+// only the parser's own spelling of a URL passes: what PayPal gets is what the parser read
 function isBuyerUrl(url: unknown): boolean {
-  return typeof url === 'string' && !url.includes('#') && /^https?:$/.test(URL.parse(url)?.protocol ?? '');
+  const parsed = typeof url === 'string' ? URL.parse(url) : null;
+  return (
+    parsed !== null &&
+    parsed.href === url &&
+    /^https?:$/.test(parsed.protocol) &&
+    !parsed.username &&
+    !parsed.password &&
+    !url.includes('#')
+  );
 }
 
 const PATH = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;

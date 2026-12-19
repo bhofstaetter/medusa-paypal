@@ -130,13 +130,16 @@ describe('validateOptions disable_funding', () => {
 
 describe('validateOptions return_url and cancel_url', () => {
   const message =
-    'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs without "#"';
+    'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"';
   const cancel_url = 'https://shop.example/checkout';
 
   it.each([
     [undefined, undefined],
     ['https://shop.example/paypal/return', cancel_url],
     ['http://localhost:8000/paypal/return?shop=1', 'http://localhost:8000/checkout?canceled=1'],
+    // PayPal's sandbox took these and an 8000 character URL; the spec sets no useful limit
+    ['https://xn--bcher-kva.example/%C3%A4', 'https://shop.example/'],
+    [`https://shop.example/${'a'.repeat(7980)}`, cancel_url],
   ])('accepts %j with %j', (return_url, cancel) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).not.toThrow();
   });
@@ -154,6 +157,29 @@ describe('validateOptions return_url and cancel_url', () => {
     ['', cancel_url],
     [5, cancel_url],
     ['https://shop.example/paypal/return', null],
+    // PayPal refuses these when the order is created (backslash, white space, control characters)
+    ['https://shop.example\\paypal\\return', cancel_url],
+    [' https://shop.example/paypal/return', cancel_url],
+    ['https://shop.example/paypal/return ', cancel_url],
+    ['https://shop.example/pay pal', cancel_url],
+    ['https://shop.ex\tample/paypal/return', cancel_url],
+    ['https://shop.example/paypal/return', 'https://shop.example/\ncheckout'],
+    ['https://shop.example/\u0000return', cancel_url],
+    ['https://shop.example/\u007freturn', cancel_url],
+    ['//evil.example/paypal/return', cancel_url],
+    // PayPal takes these, but the URL parser would send the buyer somewhere else than the text reads
+    ['https://shop.example@evil.example/', cancel_url],
+    ['https://shop.example/paypal/return', 'https://user:pass@shop.example/checkout'],
+    ['https://:pass@shop.example/paypal/return', cancel_url],
+    ['HTTPS://shop.example/paypal/return', cancel_url],
+    ['https://SHOP.example/paypal/return', cancel_url],
+    ['https://bücher.example/paypal/return', cancel_url],
+    ['https://shop.example/rückkehr', cancel_url],
+    ['https:evil.example/paypal/return', cancel_url],
+    ['https:/evil.example/paypal/return', cancel_url],
+    ['https://shop.example:443/paypal/return', cancel_url],
+    ['https://shop.example', cancel_url],
+    ['data:text/html,hi', cancel_url],
   ])('refuses %j with %j', (return_url, cancel) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).toThrow(
       expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
