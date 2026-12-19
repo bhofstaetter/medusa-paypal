@@ -1,3 +1,4 @@
+import type Medusa from '@medusajs/js-sdk';
 import { notFound } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { getCookie } from '@tanstack/react-start/server';
@@ -9,7 +10,8 @@ const PAYPAL_PAYMENT_PROVIDER = 'pp_paypal_paypal';
 const PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];
 
-type CompletedCart = Awaited<ReturnType<ReturnType<typeof medusa>['store']['cart']['complete']>>;
+// Typed from the SDK, not from ./medusa: TanStack Start refuses the server-only module in the client build otherwise
+type CompletedCart = Awaited<ReturnType<Medusa['store']['cart']['complete']>>;
 
 const paypalSessionDataSchema = z.object({
   paypal_order_id: z.string().min(1),
