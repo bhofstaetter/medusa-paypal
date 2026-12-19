@@ -117,6 +117,18 @@ describe('storefrontSessionOf', () => {
     ).toStrictEqual({ paypal_order_id: 'ORDER1', intent: 'CAPTURE', disable_funding: ['card'] });
   });
 
+  // Measured in the sandbox: the buttons approve in a popup or overlay and never reach return_url; the return route
+  // completes carts, so a link page must not send the buyer there
+  it('hands out no approve_url, so link pages keep the buttons', () => {
+    expect(
+      storefrontSessionOf({
+        paypal_order_id: 'ORDER1',
+        intent: 'CAPTURE',
+        approve_url: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER1',
+      }),
+    ).toStrictEqual({ paypal_order_id: 'ORDER1', intent: 'CAPTURE' });
+  });
+
   it('leaves disable_funding out when the session has none', () => {
     expect(storefrontSessionOf({ paypal_order_id: 'ORDER1', intent: 'AUTHORIZE' })).toStrictEqual({
       paypal_order_id: 'ORDER1',
