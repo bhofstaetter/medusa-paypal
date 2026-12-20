@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@bhofstaetter/medusa-paypal": "workspace:*",
-    "@medusajs/js-sdk": "2.23.2",
+    "@medusajs/js-sdk": "2.24.1",
     "@tanstack/react-router": "^1.170.46",
     "@tanstack/react-start": "^1.170.0",
     "react": "^19.3.1",

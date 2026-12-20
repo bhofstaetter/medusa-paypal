@@ -114,6 +114,21 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
   });
 }
 
+// From @medusajs/core-flows 2.24.1 createPaymentSessionsWorkflow locks the cart id itself while it deletes the old
+// sessions (timeout 5 s); holding it here would make it fail. Medusa locks nothing for a collection without cart
+async function lockCartlessCollectionUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  const { data } = await req.scope.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: 'payment_collection',
+    fields: ['cart.id'],
+    filters: { id: req.params['id'] ?? '' },
+  });
+  if (data[0]?.cart?.id) {
+    next();
+    return;
+  }
+  await lockCompletionUntilAnswered(req, res, next);
+}
+
 function rejectLockedWorkflow(req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) {
   assertWorkflowIsNotLocked(req.params['workflow_id'] ?? '');
   next();
@@ -169,7 +184,7 @@ export default defineMiddlewares({
       methods: ['POST'],
       middlewares: [
         rejectPaymentLinkCollection,
-        lockCompletionUntilAnswered,
+        lockCartlessCollectionUntilAnswered,
         rejectChangeWhilePayPalHoldsPayment('payment_collection'),
         bindPayPalCartDetails,
       ],
@@ -182,7 +197,7 @@ export default defineMiddlewares({
     {
       matcher: '/admin/payment-collections/:id/payment-sessions',
       methods: ['POST'],
-      middlewares: [lockCompletionUntilAnswered, bindPayPalCartDetails],
+      middlewares: [lockCartlessCollectionUntilAnswered, bindPayPalCartDetails],
     },
     {
       matcher: '/admin/payment-collections/:id/mark-as-paid',

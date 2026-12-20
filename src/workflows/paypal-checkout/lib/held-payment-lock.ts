@@ -97,16 +97,13 @@ async function assertNoneHeldAndUnmark(deps: Deps, holder: PaymentHolder, id: st
 // Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
 export async function assertPayPalHoldsNoPaymentOf(deps: Deps, holder: PaymentHolder, id: string): Promise<void> {
   const sessions = await sessionsOfOpenCart(deps.query, holder, id);
-  if (!sessions.some(isMarked)) {
+  // A new payment session replaces the marked one: Medusa deletes it under its cart lock and deletePayment asks PayPal
+  // again, so this early refusal needs no lock and leaves the mark alone
+  if (holder === 'payment_collection' || !sessions.some(isMarked)) {
     await assertNoneHeld(deps.paypal, sessions);
     return;
   }
-  // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check.
-  // The payment session route holds that lock already (lockCompletionUntilAnswered)
-  if (holder === 'payment_collection') {
-    await assertNoneHeldAndUnmark(deps, holder, id);
-    return;
-  }
+  // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check
   await deps.locking.execute(id, async () => assertNoneHeldAndUnmark(deps, holder, id), {
     timeout: LOCK_TIMEOUT_SECONDS,
   });

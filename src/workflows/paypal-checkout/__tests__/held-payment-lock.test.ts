@@ -210,7 +210,7 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       expect(paypal.request).not.toHaveBeenCalled();
     });
 
-    it('takes no second lock on the payment session route, which holds the completion lock already', async () => {
+    it('refuses a new payment session without lock while PayPal holds the money', async () => {
       const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
       const paypal = payPalWithCapture('PENDING');
       const { deps, lockKeys } = depsOf(query, paypal);
@@ -219,6 +219,20 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
         code: 'paypal_payment_held',
       });
       expect(lockKeys).toEqual([]);
+    });
+
+    // Medusa deletes the marked session under its cart lock, and deletePayment asks PayPal again
+    it('accepts a new payment session without lock and leaves the mark to the session it replaces', async () => {
+      const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
+      const paypal = payPalWithCapture();
+      const { deps, lockKeys, writes } = depsOf(query, paypal);
+
+      await expect(assertPayPalHoldsNoPaymentOf(deps, 'payment_collection', 'pay_col_1')).resolves.toBeUndefined();
+      expect({ lockKeys, writes, reads: paypal.request.mock.calls.length }).toEqual({
+        lockKeys: [],
+        writes: [],
+        reads: 1,
+      });
     });
 
     it('refuses the change and keeps the mark when PayPal cannot be asked', async () => {

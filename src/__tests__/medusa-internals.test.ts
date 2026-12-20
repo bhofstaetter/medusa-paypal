@@ -132,10 +132,15 @@ describe('workflow hooks and step ids of Medusa', () => {
     ]);
   });
 
-  it('creates payment sessions without a lock of its own (middlewares.ts holds the cart id until the answer)', () => {
-    // core-flows 2.24.1 added one on the cart id: it waits 5 s for the plugin's lock and fails, hence peer < 2.24.1
-    expect(stepIdsOf('create-payment-sessions')).toContain('create-payment-session');
-    expect(stepIdsOf('create-payment-sessions')).not.toContain('acquire-lock-step');
+  it('locks the cart id for 10 s in create-payment-sessions while it deletes the old sessions (middlewares.ts, call-budgets.ts)', () => {
+    // The payment session route takes no lock of its own for a cart's collection; without this one a new session could
+    // delete the old one while PayPal captures it (core-flows 2.24.1 added it, hence peer >= 2.24.1)
+    expect(sourceOf('payment-collection/workflows/create-payment-session.js')).toMatch(
+      /entity: "cart_payment_collection",[\s\S]*key: cartPaymentCollections\[0\]\?\.cart_id,[\s\S]*acquireLockStep\)\(\{\s*key: lock\.key,\s*ownerId: lock\.ownerId,\s*timeout: 5,\s*ttl: 10,\s*\}\);[\s\S]*deletePaymentSessionsWorkflow\.runAsStep\([\s\S]*releaseLockStep\)\(\{\s*key: lock\.key,/,
+    );
+    expect(stepIdsOf('create-payment-sessions')).toEqual(
+      expect.arrayContaining(['acquire-lock-step', 'delete-payment-sessions-as-step', 'release-lock-step']),
+    );
   });
 
   it('locks the cart id in complete-cart and process-payment for 120 s (completion-lock.ts, call-budgets.ts)', () => {

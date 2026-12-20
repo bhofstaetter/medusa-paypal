@@ -1,11 +1,12 @@
 import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
-import { MedusaError } from '@medusajs/framework/utils';
+import { MedusaError, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import {
   PAYPAL_ORDER_ID,
+  PAYPAL_PROVIDER_ID,
   SIGNED_HEADERS,
   completeCart,
   createCart,
@@ -151,6 +152,79 @@ medusaIntegrationTestRunner({
       expect(freed.data.payment_requested_at).toBeNull();
       expect((await changeEmail('second@example.com')).status).toBe(200);
       expect(orderReads().length).toBe(readsBefore + 1);
+    });
+
+    it('deletes no session while its capture runs at PayPal, when the buyer asks for a new session meanwhile', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      paypal.state.status = 'APPROVED';
+      const capture = paypal.captureWith('COMPLETED');
+      let captureStarted: (() => void) | undefined;
+      const started = new Promise<void>((resolve) => {
+        captureStarted = resolve;
+      });
+      // shorter than the 5 s that Medusa's create-payment-sessions waits for the cart lock
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = async () => {
+        captureStarted?.();
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return capture();
+      };
+
+      const completion = completeCart(api, store, cartId);
+      await started;
+      const replaced = await api.post(
+        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        { provider_id: PAYPAL_PROVIDER_ID },
+        { headers: store.headers, validateStatus: () => true },
+      );
+      const completed = await completion;
+
+      const captures = paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`);
+      const cart = await sessionsOfCart(getContainer(), cartId);
+      expect({
+        completed: [completed.status, completed.data.type],
+        replaced: replaced.status,
+        captures: captures.length,
+        order: cart.order?.id,
+        sessions: cart.payment_collection.payment_sessions.map(
+          (session: { status: string; data: Record<string, unknown> }) => [session.status, session.data['capture_id']],
+        ),
+      }).toEqual({
+        completed: [200, 'order'],
+        replaced: 400,
+        captures: 1,
+        order: expect.any(String),
+        sessions: [['authorized', 'CAP1']],
+      });
+    });
+
+    // Medusa locks nothing for a collection without cart; the plugin's payment link workflows lock its id
+    it('starts a payment session on a collection without cart only after the payment link workflow on it', async () => {
+      const container = getContainer();
+      const collection = await container
+        .resolve(Modules.PAYMENT)
+        .createPaymentCollections({ currency_code: 'eur', amount: 20 });
+      const headers = await loginAsAdmin(api, container);
+      const locking = container.resolve(Modules.LOCKING);
+      await locking.acquire(collection.id, { ownerId: 'payment-link' });
+      let answered = false;
+      const session = api
+        .post(
+          `/admin/payment-collections/${collection.id}/payment-sessions`,
+          { provider_id: 'pp_system_default' },
+          { headers },
+        )
+        .finally(() => {
+          answered = true;
+        });
+
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const answeredWhileLocked = answered;
+      await locking.release(collection.id, { ownerId: 'payment-link' });
+
+      expect([answeredWhileLocked, (await session).status]).toEqual([false, 200]);
     });
 
     it('keeps the cart open while the buyer has not approved, and completes it after approval', async () => {

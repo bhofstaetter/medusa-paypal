@@ -11,7 +11,7 @@ export { specViolations } from './__tests__/paypal-spec';
 
 export type Call = { method: string; path: string; headers: Record<string, string>; body: string | undefined };
 type Reply = { status?: number; headers?: Record<string, string>; body?: unknown };
-type Route = Reply | ((call: Call) => Reply);
+type Route = Reply | ((call: Call) => Reply | Promise<Reply>);
 
 const BASE_URL = 'https://api-m.sandbox.paypal.com';
 
@@ -40,7 +40,8 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
     }
     calls.push(call);
     const route = routes[`${call.method} ${path}`];
-    const reply = typeof route === 'function' ? route(call) : (route ?? { status: 500, body: errorBody('NO_ROUTE') });
+    const reply =
+      typeof route === 'function' ? await route(call) : (route ?? { status: 500, body: errorBody('NO_ROUTE') });
     violations.push(...specViolations({ ...call, status: reply.status ?? 200, reply: reply.body }));
     return new Response(reply.body === undefined ? undefined : JSON.stringify(reply.body), {
       status: reply.status ?? 200,
