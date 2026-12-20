@@ -80,16 +80,18 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
   account.
 - **Do not submit twice.** The admin sends no idempotency key, so a second submit refunds a second time. If in doubt,
   check PayPal first. The API route accepts `idempotency_key`; a retry with the same key refunds only once.
-- If a refund of the same payment is already running, the second one waits up to 30 s and then fails with 409
-  `payment_refund_busy` and the text `Another refund of payment <id> is still running, this refund was not started; …`.
-  Nothing was refunded. Check, then send again. A refund whose connection the backend sees close while it waits (page
-  closed) is not started either. The backend does not see every abort: a connection that drops without closing, or a
-  proxy that keeps its connection to the backend open, still refunds. So after any aborted refund, check the refunds of
-  the payment before you send it again.
-- At most 2 refunds of PayPal payments run at once per backend process. A third answers 409 `payment_refund_busy` at
-  once with the text
-  `2 refunds of PayPal payments are already running in this server process, this refund was not started; …`. Nothing was
-  refunded; send it again a few seconds later.
+- `payment_refund_busy` has two meanings, and in both nothing was refunded and nothing was started. Retrying with the
+  same `idempotency_key` is safe in both.
+  - Another refund of the same payment is still running: the second one waits up to 30 s and then fails with 409 and the
+    text `Another refund of payment <id> is still running, this refund was not started; …`. Check the refunds of the
+    payment first, then send again. A refund whose connection the backend sees close while it waits (page closed) is not
+    started either. The backend does not see every abort: a connection that drops without closing, or a proxy that keeps
+    its connection to the backend open, still refunds. So after any aborted refund, check the refunds of the payment
+    before you send it again.
+  - At most 2 refunds of PayPal payments run or wait for their lock at once per backend process (a double click on one
+    payment takes both places). A third answers 409 at once with the text
+    `2 refunds of PayPal payments are already running or waiting in this server process, this refund was not started; …`.
+    Send it again a few seconds later.
 - Medusa refuses more than captured minus refunded. If PayPal refuses, for example during a dispute, the backend answers
   400 `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`. No money moved.
 - The plugin also refunds PayPal payments on canceled orders through this route, although Medusa itself would refuse

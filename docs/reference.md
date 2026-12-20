@@ -58,9 +58,9 @@ storage) their requests fail (`src/admin/lib/request-json.ts`). On Medusa's refu
   provider after about 35 s, [Locking providers](setup.md#locking-providers)). A second refund is not started when the
   backend sees its connection close while it waits (not every abort reaches the backend: check the refunds before a
   retry). It takes no turn behind the locked jobs of reconciliation; instead at most 2 refunds of PayPal payments run at
-  once per backend process, a third answers 409 `payment_refund_busy` at once with its own text
-  ([Reconciliation load](operations.md#reconciliation-load)). Refunds of other providers' payments stay Medusa's
-  unchanged.
+  once per backend process (running or waiting for the lock), a third answers 409 `payment_refund_busy` at once with its
+  own text ([Reconciliation load](operations.md#reconciliation-load)). Nothing is started in either 409 case, and a
+  retry with the same idempotency key is safe. Refunds of other providers' payments stay Medusa's unchanged.
 
 The store routes for the payment link page: [Payment link page](storefront.md#payment-link-page). The store routes the
 plugin guards: [PayPal holds money](storefront.md#paypal-holds-money) and
@@ -347,28 +347,28 @@ The abandon texts are: `This is not a payment-link payment.`,
 
 ### Capture, refund and cancel in the admin
 
-| Text                                                                                           | When                                                                                        |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `PayPal payments can only be captured in full: <open> is open, <amount> was requested; …`      | 400, capture of a smaller amount ([Capture](admin.md#capture))                              |
-| `Payment <id> not found`                                                                       | 404, capture of an unknown payment                                                          |
-| `PayPal order <id> has no capturable authorization: <reason>`                                  | Capture; the reason names a voided, denied, `PENDING` or missing authorization              |
-| `PayPal authorization <id> expired or voided, the payment can no longer be captured; …`        | Capture after the authorization expired                                                     |
-| `PayPal reauthorization of <id> returned status <status>, the payment cannot be captured`      | Capture of an authorization older than 3 days                                               |
-| `PayPal capture <id> is still pending at PayPal; …`                                            | Capture, PayPal answered `PENDING`                                                          |
-| `PayPal capture <id> was declined (status <status>)`                                           | Capture, PayPal declined                                                                    |
-| `PayPal order <id> returned no payment`                                                        | Completion; PayPal's answer holds neither capture nor authorization                         |
-| `PayPal refund needs an idempotency key`                                                       | Refund without key                                                                          |
-| `Another refund of payment <id> is still running, this refund was not started; …`              | 409 `payment_refund_busy`, refund while another runs ([Refund](admin.md#refund))            |
-| `2 refunds of PayPal payments are already running in this server process, this refund was …`   | 409 `payment_refund_busy`, a third refund at once ([Refund](admin.md#refund))               |
-| `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`         | 400, PayPal refused the refund                                                              |
-| `PayPal refund <id> of capture <id> ended with status <status>`                                | PayPal answered `FAILED` or `CANCELLED`                                                     |
-| `PayPal holds refund <id> that Medusa has not booked; …`                                       | 400, refund while an unrecorded PayPal refund exists                                        |
-| `PayPal holds refund <id> of another Medusa refund that Medusa has not booked yet; …`          | 400, the same for a Medusa refund that PayPal made but Medusa did not book                  |
-| `PayPal refunds <ids> exceed refunds <ids> that Medusa booked and that failed at PayPal; …`    | 400, the same after failed refunds                                                          |
-| `PayPal refund <id> of this Medusa refund is already booked in Medusa under idempotency key …` | 400, retry of a refund that was recorded by hand                                            |
-| `PayPal refund <id> cannot be recorded in Medusa: <reason>`                                    | 400, [recording by hand](troubleshooting.md#record-a-refund-by-hand-for-developers) refused |
-| `PayPal order <id> has capture <id> (<status>), cancel refused; refund it instead`             | Cancel of a captured payment                                                                |
-| `PayPal payment data is missing "<field>"`, `PayPal payment data has invalid "intent"`         | Payment data without the plugin's keys                                                      |
+| Text                                                                                                    | When                                                                                                                |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `PayPal payments can only be captured in full: <open> is open, <amount> was requested; …`               | 400, capture of a smaller amount ([Capture](admin.md#capture))                                                      |
+| `Payment <id> not found`                                                                                | 404, capture of an unknown payment                                                                                  |
+| `PayPal order <id> has no capturable authorization: <reason>`                                           | Capture; the reason names a voided, denied, `PENDING` or missing authorization                                      |
+| `PayPal authorization <id> expired or voided, the payment can no longer be captured; …`                 | Capture after the authorization expired                                                                             |
+| `PayPal reauthorization of <id> returned status <status>, the payment cannot be captured`               | Capture of an authorization older than 3 days                                                                       |
+| `PayPal capture <id> is still pending at PayPal; …`                                                     | Capture, PayPal answered `PENDING`                                                                                  |
+| `PayPal capture <id> was declined (status <status>)`                                                    | Capture, PayPal declined                                                                                            |
+| `PayPal order <id> returned no payment`                                                                 | Completion; PayPal's answer holds neither capture nor authorization                                                 |
+| `PayPal refund needs an idempotency key`                                                                | Refund without key                                                                                                  |
+| `Another refund of payment <id> is still running, this refund was not started; …`                       | 409 `payment_refund_busy`, same payment busy: check its refunds first, then retry ([Refund](admin.md#refund))       |
+| `2 refunds of PayPal payments are already running or waiting in this server process, this refund was …` | 409 `payment_refund_busy`, cap reached: retry in a few seconds ([Refund](admin.md#refund)); nothing started in both |
+| `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`                  | 400, PayPal refused the refund                                                                                      |
+| `PayPal refund <id> of capture <id> ended with status <status>`                                         | PayPal answered `FAILED` or `CANCELLED`                                                                             |
+| `PayPal holds refund <id> that Medusa has not booked; …`                                                | 400, refund while an unrecorded PayPal refund exists                                                                |
+| `PayPal holds refund <id> of another Medusa refund that Medusa has not booked yet; …`                   | 400, the same for a Medusa refund that PayPal made but Medusa did not book                                          |
+| `PayPal refunds <ids> exceed refunds <ids> that Medusa booked and that failed at PayPal; …`             | 400, the same after failed refunds                                                                                  |
+| `PayPal refund <id> of this Medusa refund is already booked in Medusa under idempotency key …`          | 400, retry of a refund that was recorded by hand                                                                    |
+| `PayPal refund <id> cannot be recorded in Medusa: <reason>`                                             | 400, [recording by hand](troubleshooting.md#record-a-refund-by-hand-for-developers) refused                         |
+| `PayPal order <id> has capture <id> (<status>), cancel refused; refund it instead`                      | Cancel of a captured payment                                                                                        |
+| `PayPal payment data is missing "<field>"`, `PayPal payment data has invalid "intent"`                  | Payment data without the plugin's keys                                                                              |
 
 The reasons for recording by hand are: `it does not belong to capture <id>`,
 `its status is <status>, only COMPLETED refunds are recorded`, `Medusa already booked it`,
