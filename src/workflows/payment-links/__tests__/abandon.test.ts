@@ -1,5 +1,5 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { authorization as recordedAuthorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
@@ -193,6 +193,19 @@ describe('abandonTargetOf', () => {
     await expect(abandonTargetOf(queryOfLink(hangingCollection(), order), undefined, id)).rejects.toMatchObject({
       type: 'not_found',
       message: 'Payment link not found',
+    });
+  });
+
+  it('asks for the order id and its cancel date together with the collection', async () => {
+    const graph = vi.fn<(args: Graph) => Promise<{ data: object[] }>>(async () => ({ data: [] }));
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
+    const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+
+    await abandonTargetOf(query, undefined, 'paycol_1').catch(() => undefined);
+
+    expect(graph.mock.calls[0]?.[0]).toMatchObject({
+      entity: 'payment_collection',
+      fields: expect.arrayContaining(['order.id', 'order.canceled_at']),
     });
   });
 

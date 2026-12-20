@@ -7,6 +7,7 @@ import { recordedOrder, recordedReply } from '../../../providers/paypal/__tests_
 import { errorBody } from '../../../providers/paypal/__tests__/unrecordable';
 import { mockPayPal, order } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
+import { cancelPaymentLinkCollectionStep } from '../steps/cancel-link-collection';
 import { cancelStuckPaymentLinkPaymentStep } from '../steps/cancel-stuck-payment';
 import { issuePaymentLinkTokenStep } from '../steps/issue-token';
 import { reusablePaymentLinkSessionStep } from '../steps/reusable-session';
@@ -36,6 +37,22 @@ const runCancel = (canceled: boolean, cancelPayment: (id: string) => Promise<voi
 const failing = async () => {
   throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'payment is captured');
 };
+
+const cancelCollectionWorkflow = createWorkflow(
+  'cancel-collection',
+  (input: { payment_collection_id: string }) => new WorkflowResponse(cancelPaymentLinkCollectionStep(input)),
+);
+
+describe('cancelPaymentLinkCollectionStep', () => {
+  it('sets the status of the collection to canceled', async () => {
+    const updatePaymentCollections = vi.fn<(id: string, data: object) => Promise<void>>(async () => {});
+    await cancelCollectionWorkflow(containerOf({ [Modules.PAYMENT]: { updatePaymentCollections } })).run({
+      input: { payment_collection_id: 'paycol_1' },
+    });
+
+    expect(updatePaymentCollections.mock.calls).toEqual([['paycol_1', { status: 'canceled' }]]);
+  });
+});
 
 describe('cancelStuckPaymentLinkPaymentStep', () => {
   it('cancels the payment in Medusa', async () => {
