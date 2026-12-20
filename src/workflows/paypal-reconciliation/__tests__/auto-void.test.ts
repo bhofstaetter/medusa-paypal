@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
 import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
 import { mockPayPal } from '../../../providers/paypal/_testing';
+import { configRegistrationOf } from '../../paypal-checkout/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -51,6 +52,22 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID', () => {
 
   it('voids the authorization of a canceled order as before when it is unset', async () => {
     expect(await reconcile(canceledRow, undefined)).toEqual({ canceled: ['pay_1'], voids: 0, kinds: [] });
+  });
+
+  it('cancels nothing in Medusa and says so when PayPal is no longer set up at the moment of the void', async () => {
+    const world = setup([orphanRow], { ORDER1: openAuthorization });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      // the order was read with the client of the run; the void asks for its own client
+      if (url.includes('/v2/checkout/orders/')) {
+        Object.assign(world.registrations, configRegistrationOf());
+      }
+      return world.fetchStub(url, init);
+    });
+
+    await reconcilePayPalPayments(world.container, ENV, NOW);
+
+    expect(world.canceled).toEqual([]);
+    expect(world.logs.some((log) => log.includes('PayPal is not set up in medusa-config.ts'))).toBe(true);
   });
 
   it('only reports an orphaned authorization when it is false', async () => {
