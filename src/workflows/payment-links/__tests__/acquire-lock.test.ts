@@ -6,14 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { acquirePaymentLinkLockStep, releasePaymentLinkLockStep } from '../steps/acquire-lock';
 
 const workflow = createWorkflow('workflow', (input: { payment_collection_id: string; timeout: number }) => {
-  acquirePaymentLinkLockStep(input);
-  releasePaymentLinkLockStep(input);
+  releasePaymentLinkLockStep(acquirePaymentLinkLockStep(input));
   return new WorkflowResponse(input);
 });
 
-const run = (locking: object, timeout = 0) => {
+const run = (locking: object, timeout = 0, cart?: { id: string }) => {
   const container = createMedusaContainer();
   container.register(Modules.LOCKING, asValue(locking));
+  container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{ cart }] }) }));
   container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
   return workflow(container).run({ input: { payment_collection_id: 'paycol_1', timeout } });
 };
@@ -62,6 +62,14 @@ describe('the lock steps of a payment link', () => {
       same: true,
     });
     expect(acquire?.ownerId).toEqual(expect.any(String));
+  });
+
+  it('take the cart id of a collection with cart, the key of the completion lock', async () => {
+    const locking = ownedLocking();
+
+    await run(locking, 0, { id: 'cart_1' });
+
+    expect(locking.calls.map(({ call, key }) => `${call} ${key}`)).toEqual(['acquire cart_1', 'release cart_1']);
   });
 
   it('exclude each other: of two runs at once one answers payment_link_busy', async () => {

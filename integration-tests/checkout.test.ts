@@ -4,7 +4,11 @@ import {
 } from '@bhofstaetter/medusa-paypal/paypal-checkout';
 import type { IEventBusModuleService, ILockingModule, IOrderModuleService } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
-import { addToCartWorkflowId, refreshPaymentCollectionForCartWorkflowId } from '@medusajs/medusa/core-flows';
+import {
+  addToCartWorkflowId,
+  refreshPaymentCollectionForCartWorkflowId,
+  updateRegionsWorkflow,
+} from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it, vi } from 'vitest';
 
@@ -17,6 +21,7 @@ import {
   createCart,
   eventually,
   fakePayPal,
+  holdPaymentLinkLock,
   loginAsAdmin,
   paymentOfCart,
   seedStore,
@@ -216,6 +221,59 @@ medusaIntegrationTestRunner({
       });
     });
 
+    // The plugin holds the cart id until answered; Medusa's createPaymentSessionsWorkflow skips its cart lock as a sub workflow
+    it('marks the collection of a cart as paid while the plugin holds the cart lock', async () => {
+      const container = getContainer();
+      await updateRegionsWorkflow(container).run({
+        input: {
+          selector: { id: store.regionId },
+          update: { payment_providers: [PAYPAL_PROVIDER_ID, 'pp_system_default'] },
+        },
+      });
+      const cartId = await createCart(api, store);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const headers = await loginAsAdmin(api, container);
+
+      const marked = await api.post(
+        `/admin/payment-collections/${data.payment_collection.id}/mark-as-paid`,
+        // Medusa checks order_id only as a string (admin/payment-collections/validators.js:15, 2.24.1 and 2.25.0)
+        { order_id: 'order_unused' },
+        { headers, validateStatus: () => true },
+      );
+
+      expect([marked.status, marked.data.payment_collection?.status]).toEqual([200, 'completed']);
+    });
+
+    it('marks the collection of a cart as paid only after the payment link workflow on it', async () => {
+      const container = getContainer();
+      await updateRegionsWorkflow(container).run({
+        input: {
+          selector: { id: store.regionId },
+          update: { payment_providers: [PAYPAL_PROVIDER_ID, 'pp_system_default'] },
+        },
+      });
+      const cartId = await createCart(api, store);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const headers = await loginAsAdmin(api, container);
+      const release = await holdPaymentLinkLock(container, data.payment_collection.id);
+      let answered = false;
+      const marked = api
+        .post(
+          `/admin/payment-collections/${data.payment_collection.id}/mark-as-paid`,
+          { order_id: 'order_unused' },
+          { headers, validateStatus: () => true },
+        )
+        .finally(() => {
+          answered = true;
+        });
+
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const answeredWhileLocked = answered;
+      await release();
+
+      expect([answeredWhileLocked, (await marked).status]).toEqual([false, 200]);
+    });
+
     // Medusa locks nothing for a collection without cart; the plugin's payment link workflows lock its plugin key
     it('starts a payment session on a collection without cart only after the payment link workflow on it', async () => {
       const container = getContainer();
@@ -223,9 +281,7 @@ medusaIntegrationTestRunner({
         .resolve(Modules.PAYMENT)
         .createPaymentCollections({ currency_code: 'eur', amount: 20 });
       const headers = await loginAsAdmin(api, container);
-      const locking = container.resolve(Modules.LOCKING);
-      const key = `paypal:payment-collection:${collection.id}`;
-      await locking.acquire(key, { ownerId: 'payment-link' });
+      const release = await holdPaymentLinkLock(container, collection.id);
       let answered = false;
       const session = api
         .post(
@@ -239,7 +295,7 @@ medusaIntegrationTestRunner({
 
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const answeredWhileLocked = answered;
-      await locking.release(key, { ownerId: 'payment-link' });
+      await release();
 
       expect([answeredWhileLocked, (await session).status]).toEqual([false, 200]);
     });

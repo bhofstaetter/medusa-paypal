@@ -48,7 +48,10 @@ export const createPaymentLinkWorkflow = createWorkflow('create-payment-link', f
 export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
   'start-payment-link-pay-pal-session',
   function (input: LinkAccess) {
-    acquirePaymentLinkLockStep({ payment_collection_id: input.payment_collection_id, timeout: THIRTY_SECONDS });
+    const lock = acquirePaymentLinkLockStep({
+      payment_collection_id: input.payment_collection_id,
+      timeout: THIRTY_SECONDS,
+    });
     const open = assertPaymentLinkOpenStep(input);
     const reusable = reusablePaymentLinkSessionStep(input);
     const created = when('payment-link-needs-new-pay-pal-session', { reusable }, (data) => !data.reusable).then(
@@ -64,13 +67,16 @@ export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
       },
     );
     const started = transform({ reusable, created }, (data) => data.reusable ?? data.created);
-    releasePaymentLinkLockStep({ payment_collection_id: input.payment_collection_id });
+    releasePaymentLinkLockStep(lock);
     return new WorkflowResponse(started);
   },
 );
 
 export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link', function (input: LinkCompletion) {
-  acquirePaymentLinkLockStep({ payment_collection_id: input.payment_collection_id, timeout: THIRTY_SECONDS });
+  const lock = acquirePaymentLinkLockStep({
+    payment_collection_id: input.payment_collection_id,
+    timeout: THIRTY_SECONDS,
+  });
   const settlement = preparePaymentLinkCompletionStep(input);
   const processInput = transform({ settlement }, (data) => ({
     action: data.settlement.action,
@@ -79,14 +85,17 @@ export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link
   const processed = processPaymentWorkflow.runAsStep({ input: processInput });
   const verifyInput = transform({ input, processed }, (data) => data.input);
   const paid = assertPaymentLinkPaidStep(verifyInput);
-  releasePaymentLinkLockStep({ payment_collection_id: input.payment_collection_id });
+  releasePaymentLinkLockStep(lock);
   return new WorkflowResponse(paid);
 });
 
 export const abandonPaymentLinkPaymentWorkflow = createWorkflow(
   'abandon-payment-link-payment',
   function (input: { payment_collection_id: string }) {
-    acquirePaymentLinkLockStep({ payment_collection_id: input.payment_collection_id, timeout: TEN_SECONDS });
+    const lock = acquirePaymentLinkLockStep({
+      payment_collection_id: input.payment_collection_id,
+      timeout: TEN_SECONDS,
+    });
     const target = assertPaymentLinkAbandonableStep(input);
     cancelStuckPaymentLinkPaymentStep(target);
     when('payment-link-needs-replacement-collection', { target }, (data) => data.target.needs_replacement).then(
@@ -99,7 +108,7 @@ export const abandonPaymentLinkPaymentWorkflow = createWorkflow(
       },
     );
     cancelPaymentLinkCollectionStep(input);
-    releasePaymentLinkLockStep({ payment_collection_id: input.payment_collection_id });
+    releasePaymentLinkLockStep(lock);
     return new WorkflowResponse(input);
   },
 );

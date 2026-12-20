@@ -6,7 +6,7 @@ import type {
 } from '@medusajs/framework/types';
 import { PaymentCollectionStatus, PaymentSessionStatus } from '@medusajs/framework/utils';
 
-import { paymentCollectionLockKeyOf } from './completion-lock';
+import { completionLockKeyOf } from './completion-lock';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
@@ -55,15 +55,17 @@ export async function deleteUnauthorizedPayPalSessionsOf(
   },
   orderId: string,
 ): Promise<void> {
-  const collectionIds = (await openCollectionsOf(deps.query, orderId)).map((collection: OpenCollection | null) =>
-    paymentCollectionLockKeyOf(collection?.id ?? ''),
+  const keys = await Promise.all(
+    (await openCollectionsOf(deps.query, orderId)).map((collection: OpenCollection | null) =>
+      completionLockKeyOf(deps.query, collection?.id ?? ''),
+    ),
   );
-  if (collectionIds.length === 0) {
+  if (keys.length === 0) {
     return;
   }
   await executeLocked(
     deps.locking,
-    collectionIds,
+    keys,
     async () => {
       const ids = await findUnauthorizedPayPalSessionIdsOf(deps.query, orderId);
       if (ids.length > 0) {

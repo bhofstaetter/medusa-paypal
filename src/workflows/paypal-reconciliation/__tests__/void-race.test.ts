@@ -1,7 +1,7 @@
-import { Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { ENV, NOW, authorization, lockingOf, paymentRow, paypalOrder, sessionRow, setup } from '../_testing';
+import { ENV, NOW, authorization, graphOf, lockingOf, paymentRow, paypalOrder, sessionRow, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 afterEach(() => {
@@ -14,6 +14,12 @@ function world() {
   const row = sessionRow();
   const made = setup([row], { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) });
   const lockKeys: string[] = [];
+  const graph = graphOf([row]);
+  // the collection of the session belongs to a cart, as for every authorization without order
+  made.registrations[ContainerRegistrationKeys.QUERY] = {
+    graph: async (query: Parameters<typeof graph>[0]) =>
+      query.entity === 'payment_collection' ? { data: [{ cart: { id: 'cart_1' } }] } : graph(query),
+  };
   const locking = lockingOf();
   made.registrations[Modules.LOCKING] = {
     ...locking,
@@ -33,7 +39,7 @@ it('voids an authorization without an order under the lock of the cart completio
 
   expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
     voids: 1,
-    lockKeys: ['paypal:payment-collection:pay_col_1'],
+    lockKeys: ['cart_1'],
   });
 });
 

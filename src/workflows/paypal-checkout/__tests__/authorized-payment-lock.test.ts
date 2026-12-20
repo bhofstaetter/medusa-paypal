@@ -243,6 +243,24 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
     expect(events).toEqual(['locked']);
   });
 
+  it('locks an open collection with cart under the cart id, the key of the completion lock', async () => {
+    const rows = {
+      order: [{ payment_collections: [collection('paycol_1', 'pending')] }],
+      payment_collection: [{ cart: { id: 'cart_1' } }],
+    };
+    const locking = {
+      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(async () => {}),
+      release: async () => true,
+    };
+
+    await deleteUnauthorizedPayPalSessionsOf(
+      { query: queryOf(rows), locking, deleteSessions: async () => [] },
+      'order_1',
+    );
+
+    expect(locking.acquire.mock.calls[0]?.[0]).toEqual(['cart_1']);
+  });
+
   it('deletes the unauthorized sessions inside the lock', async () => {
     const query = queryOf({ order: [{ payment_collections: [collection('paycol_1', 'pending')] }] });
     const events: string[] = [];

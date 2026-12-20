@@ -16,6 +16,7 @@ import {
   completeCart,
   createCart,
   fakePayPal,
+  holdPaymentLinkLock,
   loginAsAdmin,
   loginAsCustomer,
   seedStore,
@@ -407,14 +408,13 @@ medusaIntegrationTestRunner({
     it('answers 409 payment_link_busy while another request holds the lock of the payment link', async () => {
       const container = getContainer();
       const headers = await loginAsAdmin(api, container);
-      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      // the key every plugin side takes for a collection: link workflows, issue-token, stale sessions, cartless session
-      await locking.acquire('paypal:payment-collection:pay_col_busy', { ownerId: 'another-request', expire: 60 });
+      const release = await holdPaymentLinkLock(container, 'pay_col_busy');
 
+      // the abandon workflow waits 10 s for the lock, then answers
       const busy = await api
         .post('/admin/payment-links/pay_col_busy/abandon', {}, { headers })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
-      await locking.release('paypal:payment-collection:pay_col_busy', { ownerId: 'another-request' });
+      await release();
 
       expect([busy.status, busy.data]).toEqual([
         409,
@@ -424,7 +424,7 @@ medusaIntegrationTestRunner({
           message: 'The payment is being processed by another request. Please try again shortly.',
         },
       ]);
-    });
+    }, 30_000);
 
     it('tells the caller of a refund that another refund of the payment is still running', async () => {
       const container = getContainer();
@@ -461,9 +461,9 @@ medusaIntegrationTestRunner({
       const twoAtOnce = createWorkflow(
         'two-link-requests-at-once',
         (input: { payment_collection_id: string; timeout: number }) => {
-          acquirePaymentLinkLockStep(input);
+          const lock = acquirePaymentLinkLockStep(input);
           slowStep();
-          releasePaymentLinkLockStep(input);
+          releasePaymentLinkLockStep(lock);
           return new WorkflowResponse(input);
         },
       );

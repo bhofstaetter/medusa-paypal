@@ -1,7 +1,7 @@
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
-import { paymentCollectionLockKeyOf } from '../../paypal-checkout/lib/completion-lock';
+import { completionLockKeyOf } from '../../paypal-checkout/lib/completion-lock';
 import { acquireLocked, releaseLocked } from '../../paypal-checkout/lib/execute-locked';
 import { paymentLinkBusy } from '../lib/conflict';
 
@@ -18,13 +18,16 @@ export const acquirePaymentLinkLockStep = createStep(
   'acquire-payment-link-lock',
   async (input: { payment_collection_id: string; timeout: number }, { container, transactionId }) => {
     const ownerId = ownerOf(transactionId);
-    const key = paymentCollectionLockKeyOf(input.payment_collection_id);
+    const key = await completionLockKeyOf(
+      container.resolve(ContainerRegistrationKeys.QUERY),
+      input.payment_collection_id,
+    );
     await acquireLocked(container.resolve(Modules.LOCKING), key, ownerId, {
       timeout: input.timeout,
       busy: paymentLinkBusy,
       logger: container.resolve(ContainerRegistrationKeys.LOGGER),
     });
-    return new StepResponse(undefined, { key, ownerId });
+    return new StepResponse({ key }, { key, ownerId });
   },
   async (acquired, { container }) => {
     if (acquired) {
@@ -35,11 +38,11 @@ export const acquirePaymentLinkLockStep = createStep(
 
 export const releasePaymentLinkLockStep = createStep(
   'release-payment-link-lock',
-  async (input: { payment_collection_id: string }, { container, transactionId }) => {
+  async (input: { key: string }, { container, transactionId }) => {
     // A failing release must not fail the workflow: its compensation would cancel a payment that PayPal holds
     await releaseLocked(
       container.resolve(Modules.LOCKING),
-      paymentCollectionLockKeyOf(input.payment_collection_id),
+      input.key,
       ownerOf(transactionId),
       container.resolve(ContainerRegistrationKeys.LOGGER),
     );
