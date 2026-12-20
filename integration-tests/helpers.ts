@@ -210,6 +210,7 @@ export async function sessionsOfCart(container: MedusaContainer, cartId: string)
       'payment_collection.status',
       'payment_collection.payment_sessions.status',
       'payment_collection.payment_sessions.data',
+      'payment_collection.payment_sessions.updated_at',
       'payment_collection.payment_sessions.payment.captured_at',
       'payment_collection.payment_sessions.payment.refunds.id',
       'order.id',

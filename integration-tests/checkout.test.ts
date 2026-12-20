@@ -229,7 +229,8 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Medusa's client-data route takes no lock and writes the session while a capture runs; the mark must survive it
+    // Medusa's client-data route writes mid-capture; the provider returns data without the mark (and without client),
+    // Medusa's merge of session data keeps the mark
     it('keeps the payment mark when the storefront writes client data while the capture runs at PayPal', async () => {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
@@ -249,27 +250,36 @@ medusaIntegrationTestRunner({
         await held;
         throw new TypeError('fetch failed');
       };
-      const markOf = async () =>
-        (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions[0]?.data[
-          'payment_requested_at'
-        ];
+      const sessionNow = async () =>
+        (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions[0];
 
       const completion = completeCart(api, store, cartId);
       await atPayPal;
-      const markedBefore = await markOf();
+      const before = await sessionNow();
       const written = await api.post(
         `/store/payment-collections/${data.payment_collection.id}/payment-sessions/${session.id}`,
         { client_data: { note: 'written during the capture' } },
         { headers: store.headers, validateStatus: () => true },
       );
+      const afterWrite = await sessionNow();
       release?.();
       const completed = await completion;
+      const after = await sessionNow();
 
-      expect({ markedBefore, written: written.status, completed: completed.status, mark: await markOf() }).toEqual({
+      expect({
+        markedBefore: before.data['payment_requested_at'],
+        written: written.status,
+        rowWritten: new Date(afterWrite.updated_at) > new Date(before.updated_at),
+        completed: completed.status,
+        mark: after.data['payment_requested_at'],
+        client: after.data['client'],
+      }).toEqual({
         markedBefore: expect.any(String),
         written: 200,
+        rowWritten: true,
         completed: 500,
-        mark: markedBefore,
+        mark: before.data['payment_requested_at'],
+        client: undefined,
       });
     });
 
