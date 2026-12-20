@@ -257,6 +257,8 @@ In `examples/storefront`, next to the buttons of the [Checkout example](#checkou
 - [`routes/paypal/return.tsx`](../examples/storefront/routes/paypal/return.tsx): the return page; it completes the cart
   and shows the outcome, also to a buyer whose cart cookie is missing
 - [`checkout.ts`](../examples/storefront/checkout.ts): `startPayPalPayment` also returns `approveUrl`
+- [`routes/checkout.tsx`](../examples/storefront/routes/checkout.tsx): shows the redirect button only once the session
+  of the buttons has `approve_url`; without `return_url` and `cancel_url` the buyer would not come back from PayPal
 
 ## Payment link page
 

@@ -8,6 +8,7 @@ type PayPalCheckoutProps = {
   clientId: string;
   currencyCode: string;
   onPaid: (orderId: string) => void;
+  onRedirectAvailable: (available: boolean) => void;
 };
 
 const UNCONFIRMED_MESSAGE =
@@ -33,17 +34,20 @@ export async function completeWithOneRetry(paypalOrderId: string, fundingSource:
   }
 }
 
-export function PayPalCheckout({ clientId, currencyCode, onPaid }: PayPalCheckoutProps) {
+export function PayPalCheckout({ clientId, currencyCode, onPaid, onRedirectAvailable }: PayPalCheckoutProps) {
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
   const [stopMessage, setStopMessage] = useState<string | null>(null);
   const unavailable = useRef<'cartExpired' | 'paymentHeld' | { orderId: string }>('cartExpired');
   const start = useCallback(async () => {
     const result = await startPayPalPayment();
-    if (typeof result === 'object' && 'paypalOrderId' in result) return result;
+    if (typeof result === 'object' && 'paypalOrderId' in result) {
+      onRedirectAvailable(result.approveUrl !== undefined);
+      return result;
+    }
     unavailable.current = result;
     return null;
-  }, []);
+  }, [onRedirectAvailable]);
 
   function reportSessionUnavailable() {
     const reason = unavailable.current;
