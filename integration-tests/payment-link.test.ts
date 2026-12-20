@@ -238,6 +238,19 @@ medusaIntegrationTestRunner({
       expect(await collectionIdsOfOrder(orderId)).toContain(collectionId);
     });
 
+    it('refuses to create a payment collection through the admin route', async () => {
+      const refused = await api.post(
+        '/admin/payment-collections',
+        { order_id: 'order_1', amount: 10 },
+        { headers: await loginAsAdmin(api, getContainer()), validateStatus: () => true },
+      );
+
+      expect([refused.status, refused.data.message]).toEqual([
+        400,
+        'POST /admin/payment-collections is refused: new payment collections come from confirmed order changes or from abandoning a payment-link payment',
+      ]);
+    });
+
     it('deletes an unpaid payment-link collection only after the completion of the link has released its lock', async () => {
       const { headers, collectionId, orderId } = await issuedPaymentLink();
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
