@@ -313,6 +313,49 @@ medusaIntegrationTestRunner({
     });
 
     // The collection reaches its order through the link Order-PaymentCollection (payment_collection.order)
+    // A confirmed draft order edit gives a draft order a payment collection (confirm-draft-order-edit.js 2.24.1:103);
+    // DELETE /admin/draft-orders/:id removes every link of the order without a lock or a look at PayPal
+    // (delete-draft-order.js), which would leave a paid link payment without an order
+    it('creates no payment link for a draft order and shows no link page for one', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const headers = await loginAsAdmin(api, container);
+      const { data } = await api.post(
+        '/admin/draft-orders',
+        {
+          email: 'erika@example.com',
+          region_id: store.regionId,
+          items: [{ variant_id: store.variantId, quantity: 1 }],
+        },
+        { headers },
+      );
+      const draftId: string = data.draft_order.id;
+      const {
+        result: [collection],
+      } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: draftId, amount: 20 } });
+
+      const created = await api.post(
+        '/admin/payment-links',
+        { order_id: draftId },
+        { headers, validateStatus: () => true },
+      );
+
+      expect([created.status, created.data.message]).toEqual([404, `Order ${draftId} has no open payment collection`]);
+      const [stored] = await container
+        .resolve<IPaymentModuleService>(Modules.PAYMENT)
+        .listPaymentCollections({ id: collection?.id ?? '' });
+      expect(stored?.metadata ?? null).toBeNull();
+      // a link issued before this check
+      await container
+        .resolve<IPaymentModuleService>(Modules.PAYMENT)
+        .updatePaymentCollections(collection?.id ?? '', { metadata: { payment_link_token: 'old-token' } });
+      const page = await api.get(`/store/payment-links/${collection?.id}`, {
+        headers: { ...store.headers, 'x-payment-link-token': 'old-token' },
+        validateStatus: () => true,
+      });
+      expect([page.status, page.data.message]).toEqual([404, 'Payment link not found']);
+    });
+
     it('refuses to abandon an unpaid link and does not know the collection of an open cart', async () => {
       const { store, headers, collectionId } = await issuedPaymentLink();
       const { data: ofOpenCart } = await api.post(

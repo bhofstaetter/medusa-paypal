@@ -66,6 +66,14 @@ describe('findOpenCollectionOfOrder', () => {
     await expect(findOpen(collections)).rejects.toThrow('Order order_1 has no open payment collection');
   });
 
+  it('rejects a draft order with an open collection', async () => {
+    const draft = { id: 'order_1', is_draft_order: true, payment_collections: [collectionOf()] };
+
+    await expect(findOpenCollectionOfOrder(queryOf({ order: [draft] }).query, 'order_1')).rejects.toThrow(
+      'Order order_1 has no open payment collection',
+    );
+  });
+
   it('rejects an unknown order', async () => {
     await expect(findOpenCollectionOfOrder(queryOf({}).query, 'order_1')).rejects.toThrow(
       'Order order_1 has no open payment collection',
@@ -82,6 +90,7 @@ describe('findOpenCollectionOfOrder', () => {
         entity: 'order',
         fields: [
           'id',
+          'is_draft_order',
           'payment_collections.id',
           'payment_collections.status',
           'payment_collections.amount',
@@ -126,6 +135,7 @@ describe('findCollectionByToken', () => {
   it.each([
     ['an unknown collection', []],
     ['a collection without order', [collectionOf({ order: null })]],
+    ['a collection of a draft order', [collectionOf({ order: { id: 'order_1', is_draft_order: true } })]],
     ['a canceled collection', [linkOf(collectionOf({ status: 'canceled' }))]],
     ['a collection without token', [linkOf(collectionOf({ metadata: null }))]],
     ['a collection with another token', [linkOf(collectionOf({ metadata: { [PAYMENT_LINK_TOKEN_KEY]: 'other' } }))]],
@@ -163,6 +173,7 @@ describe('findCollectionByToken', () => {
           'payment_sessions.currency_code',
           'payment_sessions.data',
           'order.id',
+          'order.is_draft_order',
         ],
         filters: { id: 'paycol_1' },
       },

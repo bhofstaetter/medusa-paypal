@@ -52,9 +52,13 @@ export async function findOpenCollectionOfOrderIfAny(
 ): Promise<PaymentLinkCollection | undefined> {
   const { data } = await query.graph({
     entity: 'order',
-    fields: ['id', ...COLLECTION_FIELDS.map((field) => `payment_collections.${field}`)],
+    fields: ['id', 'is_draft_order', ...COLLECTION_FIELDS.map((field) => `payment_collections.${field}`)],
     filters: { id: orderId },
   });
+  // Deleting a draft order unlinks its collections without a lock or a look at PayPal (delete-draft-order.js)
+  if (data[0]?.is_draft_order) {
+    return undefined;
+  }
   const collections: (PaymentLinkCollection | null)[] = data[0]?.payment_collections ?? [];
   return (
     collections.find(
@@ -102,11 +106,12 @@ export async function findCollectionByToken(
 ): Promise<{ collection: PaymentLinkCollection; orderId: string; status: PaymentLinkStatus }> {
   const { data } = await query.graph({
     entity: 'payment_collection',
-    fields: [...COLLECTION_FIELDS, 'order.id'],
+    fields: [...COLLECTION_FIELDS, 'order.id', 'order.is_draft_order'],
     filters: { id: collectionId },
   });
-  const collection: (PaymentLinkCollection & { order?: { id: string } | null }) | undefined = data[0];
-  const orderId = collection?.order?.id;
+  const collection: (PaymentLinkCollection & { order?: { id: string; is_draft_order?: boolean } | null }) | undefined =
+    data[0];
+  const orderId = collection?.order?.is_draft_order ? undefined : collection?.order?.id;
   const status = collection && paymentLinkStatusOf(collection.status);
   if (!orderId || !status || !isPaymentLinkToken(collection.metadata?.[PAYMENT_LINK_TOKEN_KEY], token)) {
     throw notFound();

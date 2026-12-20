@@ -145,6 +145,7 @@ in the order's side column then shows the open amount.
 - **Create:** click "Create and copy payment link" in the widget, not Medusa's own "Copy payment link for …" button. The
   link lands in the clipboard and in the widget. The payment link mail goes to the order's email address, if an
   [email provider](setup.md#email) is set up. Without an address there is no mail and no message.
+- **Draft orders** get no payment link (404 `Order <id> has no open payment collection`). Convert the draft order first.
 - **Create again** returns the same link. A new mail goes out only if the open amount changed or the first mail failed.
   There is no "send mail again" function.
 - **If creating fails,** the widget shows a short error with the backend's reason (English), for example
