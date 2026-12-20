@@ -278,7 +278,13 @@ describe('POST /admin/payments/:id/refund', () => {
     await gone.result;
     const other = call(answerWithJson, true);
     await other.result;
-    expect(gone.next).not.toHaveBeenCalled();
+    expect({
+      next: [gone.next.mock.calls.length, other.next.mock.calls.length],
+      sent: [gone.sent, other.sent],
+    }).toEqual({
+      next: [0, 0],
+      sent: [[], []],
+    });
     expect(state.events).toEqual(['acquire', 'release', 'acquire', 'release']);
 
     const { result, sent } = call();
@@ -289,11 +295,17 @@ describe('POST /admin/payments/:id/refund', () => {
   it('frees the place of a refund that answered busy', async () => {
     state.acquireError = new Error('taken');
     vi.useFakeTimers();
-    const busy = Promise.allSettled([call().result, call().result]);
+    const first = call();
+    const second = call();
+    const busy = Promise.allSettled([first.result, second.result]);
     await vi.advanceTimersByTimeAsync(31_000);
     vi.useRealTimers();
     await busy;
     state.acquireError = undefined;
+    expect([first.sent, second.sent]).toEqual([
+      [[409, expect.objectContaining({ code: 'payment_refund_busy' })]],
+      [[409, expect.objectContaining({ code: 'payment_refund_busy' })]],
+    ]);
 
     const { result, sent } = call();
     await result;
