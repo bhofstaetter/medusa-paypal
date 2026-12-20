@@ -1,6 +1,6 @@
 import { PAYPAL_PAYMENT_MESSAGES_DE, PayPalPayment } from '@bhofstaetter/medusa-paypal/storefront';
 import { useRouter } from '@tanstack/react-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { completePayPalCheckout, startPayPalPayment } from './checkout';
 
@@ -41,7 +41,9 @@ export function PayPalCheckout({ clientId, currencyCode, onPaid, onRedirectAvail
   const unavailable = useRef<'cartExpired' | 'paymentHeld' | { orderId: string }>('cartExpired');
   // PayPalPayment starts a new session whenever `start` changes, so `start` must not follow the callback's identity
   const redirectAvailable = useRef(onRedirectAvailable);
-  redirectAvailable.current = onRedirectAvailable;
+  useEffect(() => {
+    redirectAvailable.current = onRedirectAvailable;
+  }, [onRedirectAvailable]);
   const start = useCallback(async () => {
     const result = await startPayPalPayment();
     if (typeof result === 'object' && 'paypalOrderId' in result) {
