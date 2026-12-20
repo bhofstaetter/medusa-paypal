@@ -124,20 +124,22 @@ All limits: [Reference](docs/reference.md#limits). Requirements that may surpris
 
 ## Compatibility
 
-| Package version | Medusa peer range  | Tested with   | Node                  |
-| --------------- | ------------------ | ------------- | --------------------- |
-| >= 0.4.0        | `>=2.23.0 <2.24.1` | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
-| 0.2.x, 0.3.x    | `^2.23.0`          | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
-| 0.1.x           | `^2.23.0`          | Medusa 2.23.2 | 26+                   |
+| Package version | Medusa peer range | Tested with            | Node                  |
+| --------------- | ----------------- | ---------------------- | --------------------- |
+| >= 0.4.0        | `>=2.24.1`        | Medusa 2.24.1, 2.25.0  | 22.22.2+, 24.15+, 26+ |
+| 0.2.x, 0.3.x    | `^2.23.0`         | Medusa 2.23.2          | 22.22.2+, 24.15+, 26+ |
+| 0.1.x           | `^2.23.0`         | Medusa 2.23.2          | 26+                   |
 
-Medusa 2.24.1 and later do not work: from 2.24.1 on Medusa locks the cart while it creates a payment session, waits 5
-seconds for the lock the plugin already holds there, and the request fails with
-`Failed to acquire lock for key "cart_…"`. This also applies to 0.3.x and older, whose peer range allows these versions.
-Only 2.23.2 is tested; 2.24.0 passed the integration tests once. A new project from `create-medusa-app` gets the newest
-Medusa, so start it on the tested version (below). Before you use the plugin with a version other than 2.23.2, run the
-sandbox tests from [Update](docs/operations.md#update) and read which Medusa internals the plugin depends on. To start
-on the tested version, set every `@medusajs/*` package of the project except `@medusajs/ui` to `2.23.2`;
-`create-medusa-app --version 2.23.2` does this in the starter's backend `package.json`, not in its root `package.json`.
+The CI runs the integration tests on the lowest supported Medusa (2.24.1) and on the newest published one (2.25.0 when
+this was written) ([Contributing](docs/contributing.md#test-layers)). Medusa 2.24.1 is the lowest because from there on
+`createPaymentSessionsWorkflow` locks the cart while it replaces the old payment sessions, and the plugin relies on this
+lock for a payment collection with a cart: with 2.23.2 the race test ends with a capture and no order. Versions of
+Medusa before 2.24.1 are not supported. 0.3.x and older do not work with 2.24.1 and later: Medusa then waits 5 seconds
+for the cart lock that 0.3.x still holds, and every payment session request fails with
+`Failed to acquire lock for key "cart_…"`. A new project from `create-medusa-app` gets the newest Medusa. Before you use
+the plugin with a version other than the tested ones, run the sandbox tests from [Update](docs/operations.md#update) and
+read which Medusa internals the plugin depends on
+([Remaining Medusa internals](docs/reference.md#remaining-medusa-internals)).
 
 ## Requirements
 

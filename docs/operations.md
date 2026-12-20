@@ -26,11 +26,12 @@ does not know, the effects are harmless as long as nobody ships sandbox orders:
   days. Log alerting on `error` does not fire.
 - Sandbox payments can no longer be captured or refunded. Canceling a sandbox order with an authorized payment cancels
   the order and raises the alert `void-failed`; ignore it.
-- Open carts with a sandbox session get a new session when the buyer opens the checkout again. Reading the PayPal order
-  of the old one fails with 404 and logs `[paypal] ALERT delete`; the old session is deleted anyway (harmless). Carts
-  whose sandbox session is already paid answer changes with 500 and cannot be used any more.
-- Open payment links create a new live PayPal order when paid. Replacing the sandbox session logs
-  `[paypal] ALERT delete` (harmless).
+- Open carts with a sandbox session get a new session when the buyer opens the checkout again. Medusa then deletes the
+  old session, and the provider reads its PayPal order only if the session may hold money (it asked PayPal for money, or
+  its status is past approval). The live API answers such an order with 404 `INVALID_RESOURCE_ID`; the provider counts
+  that as holding no money and deletes the session without an alert. Any other error of PayPal, also a 404 without
+  PayPal's issue, keeps the session and fails the cart change.
+- Open payment links create a new live PayPal order when paid. Replacing the sandbox session goes the same way.
 
 To avoid these leftovers, go live with a database without sandbox orders: freshly set up and filled only with master
 data.
@@ -147,10 +148,13 @@ for the daily slice) and 2,678 are order reads (sessions of the last 6 hours, th
 sessions changed at PayPal). In the sandbox an order read took 0.8 s and a page 1.1 s (median; 1.1 s and 1.7 s for the
 slowest tenth of the calls). At 8 order reads in parallel, a run then takes about 5½ minutes (7½ minutes for the slowest
 tenth). With manual capture, the open authorizations add one call per payment not yet captured. A run holds the lock
-`paypal-reconciliation` through Medusa's locking module for at most 1 hour; a run that starts while it is held is
-skipped (`[paypal] reconciliation skipped`). A run can outlast the hour only when PayPal answers very slowly (a call
-waits up to 30 s and is tried up to 3 times); the next run then starts beside it. Each session is locked on its own, so
-the two runs never reconcile the same session at once, they only read some sessions twice.
+`paypal-reconciliation` through Medusa's locking module (`execute`) for as long as it runs; a run that starts while it is
+held waits at most 1 s and is skipped (`[paypal] reconciliation skipped`). The lock has no time limit of its own: the
+Redis provider renews its lease while the run lives, the in-memory provider never expires it, and the Postgres provider
+ends it with the database connection of the run, so a crashed process leaves no row behind (the plugin's other locks on
+Postgres: [Locking providers](setup.md#locking-providers)). The skip answers after about 6 s on Postgres (measured).
+Each session is locked on its own (`paypal-reconciliation:<session id>`), so a run and a webhook never reconcile the same
+session at once; one of them skips it. <!-- T: P2r5 -->
 
 ## Checklist before the first live purchase
 
@@ -186,22 +190,24 @@ the two runs never reconcile the same session at once, they only read some sessi
 
 ## Update
 
-- This package version requires Medusa 2.23.0 up to 2.24.0 (peer dependency `>=2.23.0 <2.24.1`) and is tested only with
-  2.23.2 ([compatibility](../README.md#compatibility)). What to do when updating, and the changes per version, are in
-  the [release notes](release-notes.md); the commit list is in the
+- This package version requires Medusa 2.24.1 or later (peer dependency `>=2.24.1`) and is tested with 2.24.1 and 2.25.0
+  ([compatibility](../README.md#compatibility)). What to do when updating, and the changes per version, are in the
+  [release notes](release-notes.md); the commit list is in the
   [GitHub releases](https://github.com/bhofstaetter/medusa-paypal/releases).
-- Several protections depend on Medusa internals of the tested version: the lists of guarded admin and store routes and
-  of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion and payment
-  processing, the webhook route and how it hands events to the provider, Medusa's admin refund route that the plugin
-  wraps, the refund workflows and steps, the error handling of payment cancel in Medusa, and the timeout message of the
-  locking module.
+- Several protections depend on Medusa internals of the tested versions: the lists of guarded admin and store routes and
+  of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion, payment
+  processing and payment session creation, the webhook route and how it hands events to the provider, the refund
+  workflows and steps, the error handling of payment cancel in Medusa, and the payment module's container. Each remaining
+  binding with its guard test is listed in
+  [Remaining Medusa internals](reference.md#remaining-medusa-internals).
 - Upgrade Medusa only when a package version names the new Medusa version. A new Medusa version can bring admin routes
   or workflows that the plugin's locks do not know, without anything failing.
 - After every update of the package or Medusa, test in the sandbox: a purchase, a purchase with a closed tab, a partial
   refund, a payment link, and in manual-capture mode a capture and a cancel.
-- The plugin creates no tables of its own and ships no migrations. It keeps two short-lived entries in Medusa's cache
-  module for the [PayPal status page](admin.md#paypal-status-page): the last reconciliation run (7 days) and the page's
-  last result (60 seconds).
+- The plugin creates no tables of its own and ships no migrations. It keeps two short-lived entries in Medusa's caching
+  module (`Modules.CACHING`) for the [PayPal status page](admin.md#paypal-status-page): the last reconciliation run (7
+  days) and the page's last result (60 seconds). Without that module the page works, uncached and without the last run
+  (`src/workflows/paypal-reconciliation/lib/status.ts`, `cacheOf`).
 
 ## Shutting down
 

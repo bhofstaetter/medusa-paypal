@@ -255,8 +255,16 @@ Alerts that also appear in the log:
 
 Only in the log, with no feed entry:
 
-- `[paypal] ALERT delete {…}` (error): Medusa wanted to delete a payment session while PayPal holds money, and the
-  plugin refused; or reading the order or the void failed during deletion. Check the payment in PayPal.
+- `[paypal] ALERT delete {…}` (error): Medusa wanted to delete a payment session while PayPal holds money for it
+  (`authorization_id` or `capture_id` in the line). The provider refuses with
+  `PayPal order <id> holds authorization <id> (<status>); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it`
+  (`capture` instead of `authorization` if PayPal holds a capture), and the session stays. The line comes also without
+  `authorization_id` when the void of an authorization failed; the session is then deleted and the line carries `error`.
+  Check the payment in PayPal. The provider asks PayPal only for a session that may hold money (`payment_requested_at` in
+  its data, or an order status past approval). If it cannot read the order, it raises no alert but fails the deletion
+  with the error of PayPal, and the session stays. For PayPal's 404 with the issue `INVALID_RESOURCE_ID` or
+  `RESOURCE_NOT_FOUND` it deletes the session: an order PayPal does not know holds no money. A 404 without that issue
+  (a proxy, an HTML page) counts as an error.
 - `[paypal] Cancel refused for session …` (error): PayPal has a capture. Check whether Medusa refunded.
 - `[paypal] reconciliation failed for session …` (error): every time the session is read. With `404` (warn), PayPal does
   not know the order; for an unknown order ID the line ends with `404 INVALID_RESOURCE_ID (debug id …)`. Harmless.
@@ -272,8 +280,8 @@ Only in the log, with no feed entry:
 - `[paypal] PAYPAL_TRANSACTION_SEARCH no longer has an effect: …` (info): once per process; remove the variable.
 - `[paypal] ALERT transaction-search-not-permitted: …` (error): the PayPal app lacks Transaction Search, on every run
   ([setup](setup.md#transaction-search)).
-- `[paypal] reconciliation skipped: the previous run is still going …` (warn): a run took more than an hour, or a
-  crashed run still holds its lock (it expires after an hour).
+- `[paypal] reconciliation skipped: the previous run is still going …` (warn): the previous hourly run is still going.
+  The lock ends with that run; a crashed process leaves none behind ([Operations](operations.md#reconciliation-load)). <!-- T: P2r5 -->
 - `[paypal] Webhook rejected: PayPal did not confirm the signature; …` (error):
   [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 - `[paypal] Webhook processing failed: …` (warn): webhook not processed, for example during a PayPal outage. The line

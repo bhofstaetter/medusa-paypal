@@ -20,7 +20,14 @@ or Docker is needed.
 
 `src/__tests__/medusa-internals.test.ts` and `integration-tests/medusa-internals.test.ts` guard the details of the
 installed Medusa that the plugin relies on without a public API (export names, hook and step ids, lock keys, the text of
-a lock conflict, routes); when one fails after a Medusa update, fix the plugin code that names the detail.
+a lock conflict, routes); when one fails after a Medusa update, fix the plugin code that names the detail. The bindings
+that remain, each with its guard test, are listed in
+[Remaining Medusa internals](reference.md#remaining-medusa-internals).
+
+The lint rules in `.oxlintrc.json` keep shipped code (`src/`, `storefront/`, `examples/`) on Medusa's public entry
+points: an import of `@medusajs/*/dist` or `@medusajs/*/src` is an error, and so are the global `require` and
+`createRequire` from `node:module` or `module`. Files named `*.test.*` and `_testing.*` are exempt, because the guard
+tests read Medusa's `dist` files on purpose.
 
 `pnpm run test` is `vitest run && vitest run --root storefront && vitest run --root examples/storefront`. Each run ends
 with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on 2026-12-19:
@@ -32,9 +39,9 @@ The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 - `check`, on Node 22, 24 and 26: `format:check`, `build`, `lint`, `typecheck` and `test`.
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
   `pnpm run test:integration` without Redis, then the test file `webhook-retry` again with `REDIS_URL` set. It runs
-  twice: on the lowest supported Medusa (the pinned versions, frozen lockfile) and on the newest published one, where a
-  step first sets every `@medusajs/*` package except `@medusajs/ui` to the version `npm view @medusajs/medusa version`
-  reports.
+  twice (matrix `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1, frozen
+  lockfile) and on the newest published one, where a step first sets every `@medusajs/*` package except `@medusajs/ui`
+  to the version `npm view @medusajs/medusa version` reports (2.25.0 when this was written).
 
 ## Integration tests
 
@@ -48,8 +55,10 @@ docker run -d --name medusa-paypal-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1
 DB_PASSWORD=postgres pnpm run test:integration
 ```
 
-With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine and locking, as several backend
-processes would. The test files then run one after another. `webhook-retry` checks with Redis that Medusa runs a failed
+With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine, caching and locking, as several
+backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking provider
+instead of the in-memory one. Two tests (a lock row of a dead owner in `reconciliation`, the lock of the payment link
+in `payment-link`) are written for that provider. The switch is only for these tests and is not set in CI. The test files then run one after another. `webhook-retry` checks with Redis that Medusa runs a failed
 webhook again and the order is placed once, and without Redis that the webhook is dropped.
 
 ## Recorded PayPal answers
