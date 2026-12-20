@@ -55,7 +55,9 @@ PAYMENT.REFUND.FAILED
 CUSTOMER.DISPUTE.CREATED
 ```
 
-Also `PAYMENT.CAPTURE.DENIED` whenever the dashboard offers it.
+Also `PAYMENT.CAPTURE.DENIED` whenever the dashboard offers it. It is optional because PayPal lists it under Payments v1
+and Marketplaces; for the Orders v2 checkout this plugin uses, a refused capture arrives as `PAYMENT.CAPTURE.DECLINED`
+(the Payments v2 capture status has no `DENIED`). The status page and the daily check do not require it.
 
 "Reconciles the payment at once" means: the plugin finds the payment session by the session ID or the PayPal IDs in the
 event and runs [reconciliation](alerts.md#reconciliation) for it right away, instead of waiting for Transaction Search.
