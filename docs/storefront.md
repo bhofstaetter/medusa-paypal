@@ -130,7 +130,9 @@ Responses of `POST /store/carts/:id/complete`:
     `APPROVED`, `PAYER_ACTION_REQUIRED`: PayPal holds money or has not completed the payment yet (`PENDING`). Show the
     `onCompletionUnconfirmed` text: do not pay again.
   - `status` is `pending` and `data.payment_requested_at` is set: the backend asked PayPal for the money and PayPal's
-    answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well.
+    answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well. The backend
+    never removes the mark, so after an answer that was lost, every 400 before the next authorization (sold out, cart
+    changed) gets this answer too, until a completion reaches PayPal and records its answer.
   - Otherwise PayPal declined and nothing was charged. Show a notice and call `restart()`.
 - **Outcome unclear.** Retry the completion once inside `onApprove` (the example's `completeWithOneRetry`); if that
   fails too, throw from `onApprove`. The component then calls `onCompletionUnconfirmed`.
