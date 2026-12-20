@@ -626,16 +626,18 @@ describe('deletePayment', () => {
   it('keeps the session when a 404 that is not from PayPal comes back', async () => {
     mockPayPal({});
     const proxied = globalThis.fetch;
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
-      url.endsWith('/v2/checkout/orders/ORDER1')
-        ? new Response('<html>Not Found</html>', { status: 404 })
-        : proxied(url, init),
-    );
-    const { service } = createService();
+    let reads = 0;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (!url.endsWith('/v2/checkout/orders/ORDER1')) return proxied(url, init);
+      reads += 1;
+      return new Response('<html>Not Found</html>', { status: 404 });
+    });
+    const { service, logged } = createService();
 
     await expect(service.deletePayment({ data: marked })).rejects.toThrow(
       'PayPal get order failed: 404 INVALID_JSON_RESPONSE',
     );
+    expect({ reads, logged }).toEqual({ reads: 1, logged: [] });
   });
 
   it('alerts instead of throwing when the void fails', async () => {
