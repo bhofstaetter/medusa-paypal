@@ -212,7 +212,7 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Medusa locks nothing for a collection without cart; the plugin's payment link workflows lock its id
+    // Medusa locks nothing for a collection without cart; the plugin's payment link workflows lock its plugin key
     it('starts a payment session on a collection without cart only after the payment link workflow on it', async () => {
       const container = getContainer();
       const collection = await container
@@ -220,7 +220,8 @@ medusaIntegrationTestRunner({
         .createPaymentCollections({ currency_code: 'eur', amount: 20 });
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve(Modules.LOCKING);
-      await locking.acquire(collection.id, { ownerId: 'payment-link' });
+      const key = `paypal:payment-collection:${collection.id}`;
+      await locking.acquire(key, { ownerId: 'payment-link' });
       let answered = false;
       const session = api
         .post(
@@ -234,7 +235,7 @@ medusaIntegrationTestRunner({
 
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const answeredWhileLocked = answered;
-      await locking.release(collection.id, { ownerId: 'payment-link' });
+      await locking.release(key, { ownerId: 'payment-link' });
 
       expect([answeredWhileLocked, (await session).status]).toEqual([false, 200]);
     });
