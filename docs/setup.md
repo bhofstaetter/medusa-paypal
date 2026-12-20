@@ -527,7 +527,8 @@ collection only:
   after 30 s, `POST /admin/payment-links/:id/abandon` after 10 s, `POST /admin/payment-links` for the order after 30 s.
 - Medusa's own workflows that lock the cart id fail; `POST /store/payment-collections/:id/payment-sessions` answers 500
   `unknown_error` (measured with 2.24.1 and 2.25.0).
-- The log shows `[paypal] lock of <key> not acquired: Error: Failed to acquire lock for key "<key>"`.
+- The log shows `[paypal] lock of <keys> not acquired: Error: Failed to acquire lock for key "<key>"`. The quoted key
+  after `for key` is the blocked one; `<keys>` can list several keys of one order.
 
 The plugin writes each row with an expiry of 120 s, and none of its jobs runs that long, so an expired row of the plugin
 belongs to no running job. The plugin's owner is `auto-` followed by 26 characters (`auto-01…`, the workflow transaction
@@ -537,14 +538,16 @@ Medusa locks the same cart id with its own rows, which may still belong to a run
 (`@medusajs/core-flows` 2.23.0 to 2.25.0). Look at the row, then delete it only if it is the plugin's and has expired:
 
 ```sql
--- <key> is the key from the log line: cart_… or paypal:payment-collection:…
+-- <key> is the quoted key after `for key` in the log line: cart_… or paypal:payment-collection:…
 SELECT id, owner_id, expiration FROM locking WHERE id = '<key>';
 DELETE FROM locking WHERE id = '<key>' AND expiration < NOW()
   AND owner_id ~ '^(auto-[0-9A-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$';
 ```
 
-A row of Medusa that stays (a crash during Medusa's own workflow) is Medusa's limit; delete it only once no request on
-that cart is running, for example with the backend stopped.
+Repeat this for every key that blocks; a crash while the plugin held several keys can leave a row on each. The owner
+formats are those of Medusa and of this plugin; another plugin that locks cart ids with UUID owners would match too, so
+check the owner against your installed plugins. A row of Medusa that stays (a crash during Medusa's own workflow) is
+Medusa's limit; delete it only once no request on that cart is running, for example with the backend stopped.
 
 The table and its columns are those of `@medusajs/locking-postgres` (`dist/services/advisory-lock.js`, lines 47, 60 and
 99 in 2.24.1 and 2.25.0). Another owner's row is refused without a look at its expiry (line 76). Do not call
