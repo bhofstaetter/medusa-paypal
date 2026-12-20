@@ -174,6 +174,33 @@ describe('completePayPalCheckout', () => {
 
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('soldOut');
   });
+
+  // The backend never clears the mark: after a capture whose answer was lost, a 400 before the next authorization keeps
+  // saying "do not pay again", until a completion reaches PayPal and records its answer
+  it('reports paymentPending for a cart-changed 400 while the session carries the payment mark', async () => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: {
+        id: 'cart_1',
+        completed_at: null,
+        payment_collection: {
+          payment_sessions: [
+            {
+              provider_id: 'pp_paypal_paypal',
+              status: 'pending',
+              data: { paypal_order_id: 'PP-1', status: 'APPROVED', payment_requested_at: '2026-12-20T10:00:00.000Z' },
+            },
+          ],
+        },
+      },
+    });
+    medusaFake.client.fetch.mockRejectedValue(
+      Object.assign(new Error('PayPal payment session ps_1: the shipping address changed after PayPal approval'), {
+        status: 400,
+      }),
+    );
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('paymentPending');
+  });
 });
 
 // Medusa gives this 400 no code, so the storefront matches its text; red when an upgrade changes it

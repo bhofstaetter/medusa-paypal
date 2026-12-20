@@ -228,6 +228,50 @@ medusaIntegrationTestRunner({
       });
     });
 
+    // Medusa's client-data route takes no lock and writes the session while a capture runs; the mark must survive it
+    it('keeps the payment mark when the storefront writes client data while the capture runs at PayPal', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      const session = await startPayPalSession(api, store, cartId);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      paypal.state.status = 'APPROVED';
+      let arrived: (() => void) | undefined;
+      const atPayPal = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      let release: (() => void) | undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = async () => {
+        arrived?.();
+        await held;
+        throw new TypeError('fetch failed');
+      };
+      const markOf = async () =>
+        (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions[0]?.data[
+          'payment_requested_at'
+        ];
+
+      const completion = completeCart(api, store, cartId);
+      await atPayPal;
+      const markedBefore = await markOf();
+      const written = await api.post(
+        `/store/payment-collections/${data.payment_collection.id}/payment-sessions/${session.id}`,
+        { client_data: { note: 'written during the capture' } },
+        { headers: store.headers, validateStatus: () => true },
+      );
+      release?.();
+      const completed = await completion;
+
+      expect({ markedBefore, written: written.status, completed: completed.status, mark: await markOf() }).toEqual({
+        markedBefore: expect.any(String),
+        written: 200,
+        completed: 500,
+        mark: markedBefore,
+      });
+    });
+
     // The plugin holds the cart id until answered; Medusa's createPaymentSessionsWorkflow skips its cart lock as a sub workflow
     it('marks the collection of a cart as paid while the plugin holds the cart lock', async () => {
       const container = getContainer();
