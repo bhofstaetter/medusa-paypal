@@ -139,9 +139,10 @@ next hourly run (`schedule: '0 * * * *'`), so after 1 to 2 hours ([alert](alerts
 - Neither the plugin nor the Medusa admin lists the carts that have a PayPal payment in progress, so no check shows that
   none is open. Make these changes while no checkout is running (the lost-answer case needs a capture that is about to
   complete its cart), and keep the [alert](alerts.md#alert-kinds) in view for the next 2 hours.
-- Nothing retries the completion afterwards: reconciliation only voids and records refunds. If PayPal's capture is
-  already in, restore the region's PayPal provider (`pp_paypal_paypal` in `payment_providers`), then
-  [resend the webhook](troubleshooting.md#resend-a-webhook) `PAYMENT.CAPTURE.COMPLETED` of that capture.
+- Nothing retries the completion afterwards: reconciliation only voids, records refunds and refunds the payments of
+  canceled orders. If PayPal's capture is already in, restore the region's PayPal provider (`pp_paypal_paypal` in
+  `payment_providers`), then [resend the webhook](troubleshooting.md#resend-a-webhook) `PAYMENT.CAPTURE.COMPLETED` of
+  that capture.
 - A deleted shipping option or variant cannot be restored: Medusa's admin API creates a new one with a new ID, which the
   cart does not reference. Refund the payment in PayPal and inform the buyer.
 
