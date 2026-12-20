@@ -555,6 +555,22 @@ describe('deletePayment', () => {
     expect({ calls: calls.length, logged }).toEqual({ calls: 1, logged: [] });
   });
 
+  // a proxy's 404 says nothing about the order; deleting the session could leave PayPal's money without one
+  it('keeps the session when a 404 that is not from PayPal comes back', async () => {
+    mockPayPal({});
+    const proxied = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      url.endsWith('/v2/checkout/orders/ORDER1')
+        ? new Response('<html>Not Found</html>', { status: 404 })
+        : proxied(url, init),
+    );
+    const { service } = createService();
+
+    await expect(service.deletePayment({ data: sessionData() })).rejects.toThrow(
+      'PayPal get order failed: 404 INVALID_JSON_RESPONSE',
+    );
+  });
+
   it('alerts instead of throwing when the void fails', async () => {
     mockPayPal({
       ...getOrder({ body: order('COMPLETED', authorizedPayments) }),
