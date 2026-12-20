@@ -21,6 +21,8 @@ export type PaymentHolder = 'cart' | 'payment_collection';
 
 const SESSION_FIELDS = ['id', 'provider_id', 'data'];
 const LOCK_TIMEOUT_SECONDS = 30;
+const CART_REFUSAL =
+  'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again';
 const ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 
 async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: string): Promise<Session[]> {
@@ -60,7 +62,7 @@ async function holdsMoneyAtPayPal(paypal: PayPal, orderId: string): Promise<bool
   return heldPaymentOf(order) !== undefined;
 }
 
-async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[]): Promise<void> {
+async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[], refusal: string): Promise<void> {
   const orderIds = sessions.flatMap(paidPayPalOrderIdOf);
   if (orderIds.length === 0) {
     return;
@@ -73,17 +75,13 @@ async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[]): 
   }
   const held = await Promise.all(orderIds.map(async (orderId) => holdsMoneyAtPayPal(paypal, orderId)));
   if (held.includes(true)) {
-    throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
-      'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again',
-      'paypal_payment_held',
-    );
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, refusal, 'paypal_payment_held');
   }
 }
 
 async function assertNoneHeldAndUnmark(deps: Deps, holder: PaymentHolder, id: string): Promise<void> {
   const sessions = await sessionsOfOpenCart(deps.query, holder, id);
-  await assertNoneHeld(deps.paypal, sessions);
+  await assertNoneHeld(deps.paypal, sessions, CART_REFUSAL);
   const unmarked = sessions
     .flatMap((session) => (session && isMarked(session) ? [session] : []))
     .map(async (session) => {
@@ -96,12 +94,17 @@ async function assertNoneHeldAndUnmark(deps: Deps, holder: PaymentHolder, id: st
 }
 
 // Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
-export async function assertPayPalHoldsNoPaymentOf(deps: Deps, holder: PaymentHolder, id: string): Promise<void> {
+export async function assertPayPalHoldsNoPaymentOf(
+  deps: Deps,
+  holder: PaymentHolder,
+  id: string,
+  refusal = CART_REFUSAL,
+): Promise<void> {
   const sessions = await sessionsOfOpenCart(deps.query, holder, id);
   // A new payment session replaces the marked one: Medusa deletes it under its cart lock and deletePayment asks PayPal
   // again, so this early refusal needs no lock and leaves the mark alone
   if (holder === 'payment_collection' || !sessions.some(isMarked)) {
-    await assertNoneHeld(deps.paypal, sessions);
+    await assertNoneHeld(deps.paypal, sessions, refusal);
     return;
   }
   // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check

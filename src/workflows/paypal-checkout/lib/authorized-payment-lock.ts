@@ -105,7 +105,7 @@ export function assertWorkflowIsNotLocked(workflowId: string): void {
   if (LOCKED_WORKFLOW_IDS.has(workflowId)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      `The workflow ${workflowId} can cancel a PayPal authorization or open a payment collection outside the payment link; use the dedicated admin route instead`,
+      `The workflow ${workflowId} can cancel a PayPal authorization, delete a payment session or open or remove a payment collection outside the payment link; use the dedicated admin route instead`,
     );
   }
 }

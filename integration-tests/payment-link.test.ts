@@ -204,7 +204,16 @@ medusaIntegrationTestRunner({
         validateStatus: () => true,
       });
 
-      expect([lost.status, deleted.status, deleted.data.code]).toEqual([500, 400, 'paypal_payment_held']);
+      expect([lost.status, deleted.status, deleted.data]).toEqual([
+        500,
+        400,
+        {
+          type: 'not_allowed',
+          code: 'paypal_payment_held',
+          message:
+            'PayPal already holds a payment for this payment collection, so it cannot be deleted. Wait until Medusa records the payment (the buyer completes the payment link again or PayPal sends its webhook)',
+        },
+      ]);
       expect(await collectionIdsOfOrder(orderId)).toContain(collectionId);
     });
 

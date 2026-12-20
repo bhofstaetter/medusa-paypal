@@ -76,9 +76,12 @@ function requireCapturedPayPalPayment(target: OrderEditTarget) {
   };
 }
 
+const DELETE_COLLECTION_REFUSAL =
+  'PayPal already holds a payment for this payment collection, so it cannot be deleted. Wait until Medusa records the payment (the buyer completes the payment link again or PayPal sends its webhook)';
+
 const HELD_PAYMENT_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
 
-function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder) {
+function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: string) {
   return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
     const deps = {
       query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
@@ -86,7 +89,7 @@ function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder) {
       locking: req.scope.resolve(Modules.LOCKING),
       payment: req.scope.resolve(Modules.PAYMENT),
     };
-    await assertPayPalHoldsNoPaymentOf(deps, holder, req.params['id'] ?? '');
+    await assertPayPalHoldsNoPaymentOf(deps, holder, req.params['id'] ?? '', refusal);
     next();
   };
 }
@@ -219,7 +222,10 @@ export default defineMiddlewares({
     {
       matcher: '/admin/payment-collections/:id',
       methods: ['DELETE'],
-      middlewares: [lockCompletionUntilAnswered, rejectChangeWhilePayPalHoldsPayment('payment_collection')],
+      middlewares: [
+        lockCompletionUntilAnswered,
+        rejectChangeWhilePayPalHoldsPayment('payment_collection', DELETE_COLLECTION_REFUSAL),
+      ],
     },
     { matcher: '/admin/payment-collections', methods: ['POST'], middlewares: [rejectNewOrderPaymentCollection] },
     ...storeOrderRoutes.map(({ matcher, method }) => ({
