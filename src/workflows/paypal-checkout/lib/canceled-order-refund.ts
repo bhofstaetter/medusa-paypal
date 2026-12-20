@@ -1,4 +1,4 @@
-import type { RefundDTO, RemoteQueryFunction } from '@medusajs/framework/types';
+import type { OrderTransactionDTO, RefundDTO, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, OrderStatus, PaymentEvents } from '@medusajs/framework/utils';
 import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
 import {
@@ -27,7 +27,13 @@ export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
   function (input: RefundPaymentWorkflowInput) {
     const { data: before } = useQueryGraphStep({
       entity: 'payment',
-      fields: ['refunds.id', 'payment_collection.order.id'],
+      fields: [
+        'refunds.id',
+        'refunds.idempotency_key',
+        'payment_collection.order.id',
+        'payment_collection.order.transactions.reference',
+        'payment_collection.order.transactions.reference_id',
+      ],
       filters: { id: input.payment_id },
       options: { isList: false, throwIfKeyNotFound: true },
     });
@@ -62,10 +68,18 @@ export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
         }));
     });
     addOrderTransactionStep(transactions);
-    // as refundPaymentWorkflow, not for a replay that refunded nothing new
-    const refundedNow = transform({ before, payment }, (data) => {
-      const earlierRefundIds = new Set(data.before.refunds.map((refund: Pick<RefundDTO, 'id'> | null) => refund?.id));
-      return (data.payment.refunds ?? []).some((refund) => !earlierRefundIds.has(refund.id));
+    // as refundPaymentWorkflow (refund-payment.js 2.24.1:155): a replay is a run whose refund was already booked in the order
+    const refundedNow = transform({ input, before }, (data) => {
+      const key = data.input.idempotency_key;
+      const earlier = data.before.refunds.find(
+        (refund: Pick<RefundDTO, 'id' | 'idempotency_key'> | null) =>
+          key !== undefined && refund?.idempotency_key === key,
+      );
+      const booked = (data.before.payment_collection.order?.transactions ?? []).some(
+        (trx: Pick<OrderTransactionDTO, 'reference' | 'reference_id'> | null) =>
+          trx?.reference === 'refund' && trx.reference_id === earlier?.id,
+      );
+      return earlier === undefined || !booked;
     });
     when('refunded-now', { refundedNow }, (data) => data.refundedNow).then(() =>
       emitEventStep({ eventName: PaymentEvents.REFUNDED, data: { id: payment.id } }),

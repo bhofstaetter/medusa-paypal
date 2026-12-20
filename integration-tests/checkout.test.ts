@@ -1,9 +1,12 @@
-import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
-import type { IEventBusModuleService } from '@medusajs/framework/types';
+import {
+  addCompleteCartValidation,
+  refundPaymentOfCanceledOrderWorkflow,
+} from '@bhofstaetter/medusa-paypal/paypal-checkout';
+import type { IEventBusModuleService, ILockingModule, IOrderModuleService } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { addToCartWorkflowId, refreshPaymentCollectionForCartWorkflowId } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import {
@@ -297,54 +300,89 @@ medusaIntegrationTestRunner({
       expect(after.data?.['paypal_refund_ids']).toEqual(['REF1']);
     });
 
-    it('refunds the PayPal capture of a canceled order through the admin refund route, which Medusa refuses', async () => {
+    // A captured PayPal payment of an order canceled without the refund of the cancel route, as when that refund failed;
+    // collects the payment.refunded events until the test ends
+    async function canceledOrderPayment(onTestFinished: (fn: () => void) => void) {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       const placed = await completeCart(api, store, cartId);
+      const orderId: string = placed.data.order.id;
       const payment = await paymentOfCart(getContainer(), cartId);
-      // canceled without the refund of the cancel route, as when that refund failed
-      await getContainer().resolve(Modules.ORDER).cancel(placed.data.order.id);
+      await getContainer().resolve(Modules.ORDER).cancel(orderId);
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const refundedEvents: unknown[] = [];
-      getContainer()
-        .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
-        .subscribe('payment.refunded', async (event) => void refundedEvents.push(event.data), {
-          subscriberId: 'test-payment-refunded-canceled-order',
-        });
+      const eventBus = getContainer().resolve<IEventBusModuleService>(Modules.EVENT_BUS);
+      const subscriber = async (event: { data: unknown }) => void refundedEvents.push(event.data);
+      const context = { subscriberId: `test-payment-refunded-${orderId}` };
+      eventBus.subscribe('payment.refunded', subscriber, context);
+      onTestFinished(() => eventBus.unsubscribe('payment.refunded', subscriber, context));
+      const refundCalls = () => paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
+      const refundTransactions = async () => {
+        const { data } = await getContainer()
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({
+            entity: 'order',
+            fields: ['transactions.amount', 'transactions.reference'],
+            filters: { id: orderId },
+          });
+        return data[0]?.transactions
+          ?.filter((trx: { reference: string } | null) => trx?.reference === 'refund')
+          .map((trx: { amount: unknown } | null) => Number(trx?.amount));
+      };
+      // the event bus delivers after the workflow; a second event would come as late as the first
+      const eventsSettled = async () => {
+        await eventually(async () => (refundedEvents.length > 0 ? true : undefined));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return refundedEvents;
+      };
+      return { payment, refundCalls, refundTransactions, eventsSettled };
+    }
 
-      const refunded = await api.post(
-        `/admin/payments/${payment.id}/refund?fields=id,refunds.amount`,
-        { amount: 30, note: 'canceled' },
-        { headers: await loginAsAdmin(api, getContainer()) },
-      );
+    it('refunds the PayPal capture of a canceled order through the admin refund route, which Medusa refuses, once per idempotency key', async ({
+      onTestFinished,
+    }) => {
+      const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+      const headers = await loginAsAdmin(api, getContainer());
+      const body = { amount: 30, note: 'canceled', idempotency_key: 'refund-canceled-1' };
+
+      const refunded = await api.post(`/admin/payments/${payment.id}/refund?fields=id,refunds.amount`, body, {
+        headers,
+      });
+      const replayed = await api.post(`/admin/payments/${payment.id}/refund`, body, { headers });
 
       // body and query as Medusa's validators left them in req.validatedBody and req.queryConfig
-      expect([refunded.status, refunded.data]).toEqual([
+      expect([refunded.status, refunded.data, replayed.status]).toEqual([
         200,
         { payment: { id: payment.id, refunds: [expect.objectContaining({ amount: 30 })] } },
+        200,
       ]);
-      const refundCalls = paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
-      expect(refundCalls.map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual([
+      expect(refundCalls().map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual([
         { value: '30.00', currency_code: 'EUR' },
       ]);
-      const { data } = await getContainer()
-        .resolve(ContainerRegistrationKeys.QUERY)
-        .graph({
-          entity: 'order',
-          fields: ['transactions.amount', 'transactions.reference'],
-          filters: { id: placed.data.order.id },
-        });
-      expect(
-        data[0]?.transactions
-          ?.filter((trx: { reference: string } | null) => trx?.reference === 'refund')
-          .map((trx: { amount: unknown } | null) => Number(trx?.amount)),
-      ).toEqual([-30]);
-      // as refundPaymentWorkflow does for an order that is not canceled
-      await eventually(async () => (refundedEvents.length > 0 ? true : undefined));
-      expect(refundedEvents).toEqual([{ id: payment.id }]);
+      expect(await refundTransactions()).toEqual([-30]);
+      // as refundPaymentWorkflow does for an order that is not canceled: once, not for the replay
+      expect(await eventsSettled()).toEqual([{ id: payment.id }]);
+    });
+
+    it('fires payment.refunded on the retry that books a refund whose first run failed after PayPal refunded', async ({
+      onTestFinished,
+    }) => {
+      const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+      const orders = getContainer().resolve<IOrderModuleService>(Modules.ORDER);
+      const failOnce = vi.spyOn(orders, 'addOrderTransactions').mockRejectedValueOnce(new Error('database gone'));
+      onTestFinished(() => failOnce.mockRestore());
+      const input = { payment_id: payment.id, amount: 30, idempotency_key: 'reconcile-REF1' };
+
+      const first = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
+      const retried = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
+
+      expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);
+      expect(refundCalls()).toHaveLength(1);
+      expect(await refundTransactions()).toEqual([-30]);
+      expect(await eventsSettled()).toEqual([{ id: payment.id }]);
     });
 
     it.each([
@@ -415,6 +453,18 @@ medusaIntegrationTestRunner({
 
       expect(second.status).toBe(400);
       expect(refundCalls()).toHaveLength(1);
+      // Medusa's route threw and its error handler answered: the refund lock is free again, not held until its ttl
+      const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
+      const key = `payment-refund:${payment.id}`;
+      await eventually(
+        () =>
+          locking.acquire(key, { ownerId: 'next-refund', expire: 5 }).then(
+            () => true,
+            () => undefined,
+          ),
+        2000,
+      );
+      await locking.release(key, { ownerId: 'next-refund' });
     });
 
     // Cart workflows run through the admin run route skip the cart routes' held check; refresh deletes the sessions in
