@@ -37,7 +37,7 @@ plugin's own middlewares, routes, workflows and reconciliation use them. The doc
 ## Admin API of the plugin
 
 These routes need an admin login. The payment-link widget and the PayPal status page use them, and your own tools may
-too. The refund route replaces Medusa's route of the same path.
+too. On Medusa's refund route the plugin adds a middleware.
 
 | Method and path                          | Input          | Response                                                                      |
 | ---------------------------------------- | -------------- | ----------------------------------------------------------------------------- |

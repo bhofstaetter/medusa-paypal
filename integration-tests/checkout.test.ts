@@ -296,6 +296,47 @@ medusaIntegrationTestRunner({
       expect(after.data?.['paypal_refund_ids']).toEqual(['REF1']);
     });
 
+    it('refunds the PayPal capture of a canceled order through the admin refund route, which Medusa refuses', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      const placed = await completeCart(api, store, cartId);
+      const payment = await paymentOfCart(getContainer(), cartId);
+      // canceled without the refund of the cancel route, as when that refund failed
+      await getContainer().resolve(Modules.ORDER).cancel(placed.data.order.id);
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
+
+      const refunded = await api.post(
+        `/admin/payments/${payment.id}/refund?fields=id,refunds.amount`,
+        { amount: 30, note: 'canceled' },
+        { headers: await loginAsAdmin(api, getContainer()) },
+      );
+
+      // body and query as Medusa's validators left them in req.validatedBody and req.queryConfig
+      expect([refunded.status, refunded.data]).toEqual([
+        200,
+        { payment: { id: payment.id, refunds: [expect.objectContaining({ amount: 30 })] } },
+      ]);
+      const refundCalls = paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
+      expect(refundCalls.map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual([
+        { value: '30.00', currency_code: 'EUR' },
+      ]);
+      const { data } = await getContainer()
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({
+          entity: 'order',
+          fields: ['transactions.amount', 'transactions.reference'],
+          filters: { id: placed.data.order.id },
+        });
+      expect(
+        data[0]?.transactions
+          ?.filter((trx: { reference: string } | null) => trx?.reference === 'refund')
+          .map((trx: { amount: unknown } | null) => Number(trx?.amount)),
+      ).toEqual([-30]);
+    });
+
     it.each([
       ['in full', 0],
       ['for the rest after a partial refund', 30],

@@ -1,26 +1,40 @@
 import { defineMiddlewares } from '@medusajs/framework/http';
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http';
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflowId, deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
 import { assertStoreSessionIsAllowed, withoutPaymentLinkTokens } from '../workflows/payment-links';
 import {
+  REFUND_BUSY_CODE,
   assertOrderPayPalPaymentIsCaptured,
   assertPayPalCaptureIsFull,
   assertPayPalHoldsNoPaymentOf,
   assertWorkflowIsNotLocked,
   deleteUnauthorizedPayPalSessionsOf,
   findOrderIdOf,
+  isOrderOfPaymentCanceled,
   payPalClientOf,
   paymentSessionDataWithCartDetails,
   recordCartFundingSource,
+  refundPaymentExclusively,
+  refundPaymentOfCanceledOrderWorkflow,
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
 
 const CaptureBody = z.object({ amount: z.number().optional() });
 const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(), z.unknown()).optional() });
+// what the refund of a canceled order takes from the request, after Medusa's authentication and body validator
+const RefundRequest = z.object({
+  auth_context: z.object({ actor_id: z.string() }),
+  validatedBody: z.object({
+    amount: z.number().optional(),
+    refund_reason_id: z.string().optional(),
+    note: z.string().optional(),
+    idempotency_key: z.string().optional(),
+  }),
+});
 
 async function requireFullPayPalCapture(req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) {
   const { amount } = CaptureBody.parse(req.validatedBody);
@@ -117,6 +131,43 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
   });
 }
 
+// Medusa's route refunds and answers within the lock; it refuses canceled orders (credit line), there the plugin answers
+async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  const answered = answeredOf(res);
+  const paymentId = req.params['id'] ?? '';
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY);
+  try {
+    await refundPaymentExclusively(
+      req.scope.resolve(Modules.LOCKING),
+      paymentId,
+      async () => {
+        if (!(await isOrderOfPaymentCanceled(query, paymentId))) {
+          next();
+          await answered;
+          return;
+        }
+        const { auth_context: auth, validatedBody } = RefundRequest.parse(req);
+        await refundPaymentOfCanceledOrderWorkflow(req.scope).run({
+          input: { payment_id: paymentId, created_by: auth.actor_id, ...validatedBody },
+        });
+        const { data } = await query.graph({
+          entity: 'payment',
+          fields: req.queryConfig.fields,
+          filters: { id: paymentId },
+        });
+        res.status(200).json({ payment: data[0] });
+      },
+      req.scope.resolve(ContainerRegistrationKeys.LOGGER),
+    );
+  } catch (error) {
+    // Medusa's error handler replaces the text of every CONFLICT with a generic retry message
+    if (!MedusaError.isMedusaError(error) || error.code !== REFUND_BUSY_CODE) {
+      throw error;
+    }
+    res.status(409).json({ code: error.code, type: error.type, message: error.message });
+  }
+}
+
 // From @medusajs/core-flows 2.24.1 createPaymentSessionsWorkflow locks the cart id itself while it deletes the old
 // sessions (timeout 5 s); holding it here would make it fail. Medusa locks nothing for a collection without cart
 async function lockCartlessCollectionUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
@@ -182,6 +233,7 @@ const cartChangeRoutes = [
 export default defineMiddlewares({
   routes: [
     { matcher: '/admin/payments/:id/capture', methods: ['POST'], middlewares: [requireFullPayPalCapture] },
+    { matcher: '/admin/payments/:id/refund', methods: ['POST'], middlewares: [refundExclusivelyUntilAnswered] },
     {
       matcher: '/store/payment-collections/:id/payment-sessions',
       methods: ['POST'],

@@ -257,16 +257,6 @@ describe('routes of Medusa that the plugin extends', () => {
     expect(missing).toStrictEqual([]);
   });
 
-  it('exports the refund route and its refetch helper as the plugin calls them', async () => {
-    const route = (await import('@medusajs/medusa/api/admin/payments/[id]/refund/route')) as {
-      POST: (...a: unknown[]) => unknown;
-    };
-    const helpers = (await import('@medusajs/medusa/api/admin/payments/helpers')) as {
-      refetchPayment: (...a: unknown[]) => unknown;
-    };
-    expect([route.POST.length, helpers.refetchPayment.length]).toStrictEqual([2, 3]);
-  });
-
   it('answers with an order only on the store routes that hide the payment-link token (middlewares.ts)', () => {
     const storeRoot = join(medusaRoot, 'dist/api/store');
     const answering = readdirSync(storeRoot, { recursive: true, encoding: 'utf8' })
