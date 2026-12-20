@@ -82,8 +82,10 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
   check PayPal first. The API route accepts `idempotency_key`; a retry with the same key refunds only once.
 - If a refund of the same payment is already running, the second one waits up to 30 s and then fails with 409
   `payment_refund_busy` and the text `Another refund of payment <id> is still running, this refund was not started; …`.
-  Nothing was refunded. Check, then send again. A refund whose request is aborted while it waits (page closed,
-  connection lost) is not started either. A refund aborted after it started may still have refunded: check first.
+  Nothing was refunded. Check, then send again. A refund whose connection the backend sees close while it waits (page
+  closed) is not started either. The backend does not see every abort: a connection that drops without closing, or a
+  proxy that keeps its connection to the backend open, still refunds. So after any aborted refund, check the refunds of
+  the payment before you send it again.
 - At most 2 refunds of PayPal payments run at once per backend process. A third answers 409 `payment_refund_busy` at
   once with the text
   `2 refunds of PayPal payments are already running in this server process, this refund was not started; …`. Nothing was
