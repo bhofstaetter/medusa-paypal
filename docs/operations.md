@@ -148,7 +148,9 @@ sessions changed at PayPal). In the sandbox an order read took 0.8 s and a page 
 slowest tenth of the calls). At 8 order reads in parallel, a run then takes about 5½ minutes (7½ minutes for the slowest
 tenth). With manual capture, the open authorizations add one call per payment not yet captured. A run holds the lock
 `paypal-reconciliation` through Medusa's locking module for at most 1 hour; a run that starts while it is held is
-skipped (`[paypal] reconciliation skipped`).
+skipped (`[paypal] reconciliation skipped`). A run can outlast the hour only when PayPal answers very slowly (a call
+waits up to 30 s and is tried up to 3 times); the next run then starts beside it. Each session is locked on its own, so
+the two runs never reconcile the same session at once, they only read some sessions twice.
 
 ## Checklist before the first live purchase
 
