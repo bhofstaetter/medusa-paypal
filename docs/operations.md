@@ -52,8 +52,8 @@ data.
 The backend holds one PayPal configuration. After the switch, every PayPal call for an old payment uses the new account:
 capture, refund and void from the admin, the order read when Medusa deletes a session that may hold money (it asked
 PayPal for money or its order is past approval; `mayHoldMoney` in `src/providers/paypal/lib/session-data.ts`), and
-reconciliation. What PayPal answers another account for these orders was not measured (the tests have one sandbox
-account). The plugin then acts by the answer:
+reconciliation. What PayPal answers another account for these orders was not measured (the tests have one app of one
+sandbox merchant; that answer needs a second sandbox merchant account). The plugin then acts by the answer:
 
 - **404 with the issue `INVALID_RESOURCE_ID` or `RESOURCE_NOT_FOUND`:** the order counts as unknown and holding no
   money. Medusa deletes the session without a void and without an alert (`deletePayment` in

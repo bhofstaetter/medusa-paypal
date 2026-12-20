@@ -413,10 +413,10 @@ Known limits that no test of Medusa can remove:
 
 - **Postgres locking provider.** A process that crashes between `acquire` and `release` leaves a row that never expires
   for another owner ([Locking providers](setup.md#locking-providers)).
-- **Foreign merchant.** A PayPal order of another app of the same merchant answers 200, an unknown ID 404
-  `INVALID_RESOURCE_ID`; what another merchant account answers is not measurable with one sandbox merchant. What a
-  switch does to open payments:
-  [Switching to another PayPal account](operations.md#switching-to-another-paypal-account).
+- **Foreign merchant.** Measured with both sandbox credential sets of the tests: they are one app of one merchant (same
+  client ID, same `payee.merchant_id`). Its own order answers 200, an unknown ID 404 `INVALID_RESOURCE_ID`. What another
+  app or merchant answers is not measured; another merchant needs a second sandbox merchant account. What a switch does
+  to open payments: [Switching to another PayPal account](operations.md#switching-to-another-paypal-account).
 - **Long parent step.** Medusa's cart lock for a new payment session lasts 10 s. If a step of Medusa's own parent
   workflow runs longer, the lock can end while `deletePayment` runs; measured window about 600 ms. The plugin bounds its
   own PayPal calls to 2.5 s each ([Deleting a payment session](#deleting-a-payment-session)) but cannot extend Medusa's
