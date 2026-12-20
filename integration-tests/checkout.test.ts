@@ -209,6 +209,38 @@ medusaIntegrationTestRunner({
       expect(after.data?.['paypal_refund_ids']).toEqual(['REF1']);
     });
 
+    it('refunds the whole captured amount through the admin refund route and refuses a second refund', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      await completeCart(api, store, cartId);
+      const payment = await paymentOfCart(getContainer(), cartId);
+      const total = Number(payment.data?.['amount']);
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
+      const headers = await loginAsAdmin(api, getContainer());
+
+      const refunded = await api.post(`/admin/payments/${payment.id}/refund`, { amount: total }, { headers });
+
+      expect(refunded.status).toBe(200);
+      const refundCalls = () => paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
+      expect(refundCalls().map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual([
+        { value: total.toFixed(2), currency_code: 'EUR' },
+      ]);
+      const after = await paymentOfCart(getContainer(), cartId);
+      expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([total]);
+
+      const second = await api.post(
+        `/admin/payments/${payment.id}/refund`,
+        { amount: 1 },
+        { headers, validateStatus: () => true },
+      );
+
+      expect(second.status).toBe(400);
+      expect(refundCalls()).toHaveLength(1);
+    });
+
     it('runs a shop validation added with addCompleteCartValidation before PayPal is charged', async () => {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);

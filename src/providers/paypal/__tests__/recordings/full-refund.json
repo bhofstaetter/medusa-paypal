@@ -1,0 +1,854 @@
+{
+  "scenario": "full-refund",
+  "exchanges": [
+    {
+      "name": "create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "AUTHORIZE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "authorize",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders/ORDER1/authorize",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-authorize",
+          "prefer": "return=representation"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "payments": {
+                "authorizations": [
+                  {
+                    "status": "CREATED",
+                    "id": "AUTH1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "custom_id": "payses_1",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "expiration_time": "2026-01-30T00:00:11Z",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                        "rel": "capture",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                        "rel": "void",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                        "rel": "reauthorize",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:11Z",
+                    "update_time": "2026-01-01T00:00:11Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:00Z",
+          "update_time": "2026-01-01T00:00:11Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "capture",
+      "request": {
+        "method": "POST",
+        "path": "/v2/payments/authorizations/AUTH1/capture",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-capture",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "final_capture": true
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        },
+        "body": {
+          "id": "CAP1",
+          "amount": {
+            "currency_code": "EUR",
+            "value": "10.50"
+          },
+          "final_capture": true,
+          "seller_protection": {
+            "status": "ELIGIBLE",
+            "dispute_categories": [
+              "ITEM_NOT_RECEIVED",
+              "UNAUTHORIZED_TRANSACTION"
+            ]
+          },
+          "seller_receivable_breakdown": {
+            "gross_amount": {
+              "currency_code": "EUR",
+              "value": "10.50"
+            },
+            "paypal_fee": {
+              "currency_code": "EUR",
+              "value": "0.55"
+            },
+            "net_amount": {
+              "currency_code": "EUR",
+              "value": "9.95"
+            },
+            "exchange_rate": {}
+          },
+          "custom_id": "payses_1",
+          "status": "COMPLETED",
+          "create_time": "2026-01-01T00:00:13Z",
+          "update_time": "2026-01-01T00:00:13Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+              "rel": "refund",
+              "method": "POST"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+              "rel": "up",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order captured",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "payments": {
+                "authorizations": [
+                  {
+                    "status": "CAPTURED",
+                    "id": "AUTH1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "custom_id": "payses_1",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "expiration_time": "2026-01-30T00:00:11Z",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                        "rel": "capture",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                        "rel": "void",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                        "rel": "reauthorize",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:11Z",
+                    "update_time": "2026-01-01T00:00:13Z"
+                  }
+                ],
+                "captures": [
+                  {
+                    "id": "CAP1",
+                    "status": "COMPLETED",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "final_capture": true,
+                    "disbursement_mode": "INSTANT",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "seller_receivable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "EUR",
+                        "value": "10.50"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "EUR",
+                        "value": "0.55"
+                      },
+                      "net_amount": {
+                        "currency_code": "EUR",
+                        "value": "9.95"
+                      }
+                    },
+                    "custom_id": "payses_1",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+                        "rel": "refund",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:13Z",
+                    "update_time": "2026-01-01T00:00:13Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:11Z",
+          "update_time": "2026-01-01T00:00:13Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "refund in full",
+      "request": {
+        "method": "POST",
+        "path": "/v2/payments/captures/CAP1/refund",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-refund-ref_1",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "amount": {
+            "value": "10.50",
+            "currency_code": "EUR"
+          },
+          "custom_id": "medusa-refund.ref_1"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug5"
+        },
+        "body": {
+          "id": "REF1",
+          "amount": {
+            "currency_code": "EUR",
+            "value": "10.50"
+          },
+          "seller_payable_breakdown": {
+            "gross_amount": {
+              "currency_code": "EUR",
+              "value": "10.50"
+            },
+            "paypal_fee": {
+              "currency_code": "EUR",
+              "value": "0.20"
+            },
+            "net_amount": {
+              "currency_code": "EUR",
+              "value": "10.30"
+            },
+            "total_refunded_amount": {
+              "currency_code": "EUR",
+              "value": "10.50"
+            }
+          },
+          "custom_id": "medusa-refund.ref_1",
+          "status": "COMPLETED",
+          "create_time": "2026-01-01T00:00:17+00:00",
+          "update_time": "2026-01-01T00:00:17+00:00",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REF1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+              "rel": "up",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get capture refunded",
+      "request": {
+        "method": "GET",
+        "path": "/v2/payments/captures/CAP1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug6"
+        },
+        "body": {
+          "id": "CAP1",
+          "amount": {
+            "currency_code": "EUR",
+            "value": "10.50"
+          },
+          "final_capture": true,
+          "seller_protection": {
+            "status": "ELIGIBLE",
+            "dispute_categories": [
+              "ITEM_NOT_RECEIVED",
+              "UNAUTHORIZED_TRANSACTION"
+            ]
+          },
+          "disbursement_mode": "INSTANT",
+          "seller_receivable_breakdown": {
+            "gross_amount": {
+              "currency_code": "EUR",
+              "value": "10.50"
+            },
+            "paypal_fee": {
+              "currency_code": "EUR",
+              "value": "0.55"
+            },
+            "net_amount": {
+              "currency_code": "EUR",
+              "value": "9.95"
+            }
+          },
+          "custom_id": "payses_1",
+          "status": "REFUNDED",
+          "supplementary_data": {
+            "related_ids": {
+              "order_id": "ORDER1",
+              "authorization_id": "AUTH1"
+            }
+          },
+          "payee": {
+            "email_address": "merchant@example.com",
+            "merchant_id": "MERCHANTAZZZZ"
+          },
+          "create_time": "2026-01-01T00:00:13Z",
+          "update_time": "2026-01-01T00:00:17Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+              "rel": "refund",
+              "method": "POST"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+              "rel": "up",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get order refunded",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug7"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "AUTHORIZE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "10.50",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "payments": {
+                "authorizations": [
+                  {
+                    "status": "CAPTURED",
+                    "id": "AUTH1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "custom_id": "payses_1",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "expiration_time": "2026-01-30T00:00:11Z",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                        "rel": "capture",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                        "rel": "void",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                        "rel": "reauthorize",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:11Z",
+                    "update_time": "2026-01-01T00:00:13Z"
+                  }
+                ],
+                "captures": [
+                  {
+                    "id": "CAP1",
+                    "status": "REFUNDED",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "final_capture": true,
+                    "disbursement_mode": "INSTANT",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "seller_receivable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "EUR",
+                        "value": "10.50"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "EUR",
+                        "value": "0.55"
+                      },
+                      "net_amount": {
+                        "currency_code": "EUR",
+                        "value": "9.95"
+                      }
+                    },
+                    "custom_id": "payses_1",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+                        "rel": "refund",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:13Z",
+                    "update_time": "2026-01-01T00:00:17Z"
+                  }
+                ],
+                "refunds": [
+                  {
+                    "id": "REF1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "10.50"
+                    },
+                    "seller_payable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "EUR",
+                        "value": "10.50"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "EUR",
+                        "value": "0.20"
+                      },
+                      "platform_fees": [
+                        {
+                          "amount": {
+                            "currency_code": "EUR",
+                            "value": "0.00"
+                          }
+                        }
+                      ],
+                      "net_amount": {
+                        "currency_code": "EUR",
+                        "value": "10.30"
+                      },
+                      "total_refunded_amount": {
+                        "currency_code": "EUR",
+                        "value": "10.50"
+                      }
+                    },
+                    "custom_id": "medusa-refund.ref_1",
+                    "status": "COMPLETED",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/refunds/REF1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:17+00:00",
+                    "update_time": "2026-01-01T00:00:17+00:00"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:11Z",
+          "update_time": "2026-01-01T00:00:13Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "refund again",
+      "request": {
+        "method": "POST",
+        "path": "/v2/payments/captures/CAP1/refund",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-refund-ref_2",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "amount": {
+            "value": "10.50",
+            "currency_code": "EUR"
+          },
+          "custom_id": "medusa-refund.ref_2"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "paypal-debug-id": "debug8"
+        },
+        "body": {
+          "name": "UNPROCESSABLE_ENTITY",
+          "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
+          "debug_id": "debug8",
+          "details": [
+            {
+              "issue": "CAPTURE_FULLY_REFUNDED",
+              "field": "capture_id",
+              "value": "CAP1",
+              "description": "The capture has already been fully refunded",
+              "location": "path"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://developer.paypal.com/docs/api/payments/v2/#error-CAPTURE_FULLY_REFUNDED",
+              "rel": "information_link"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

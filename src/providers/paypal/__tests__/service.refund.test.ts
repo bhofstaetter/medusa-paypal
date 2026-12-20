@@ -10,7 +10,7 @@ import {
   payPalRefund,
   sessionData,
 } from '../_testing';
-import { recordedBody, recordedReply } from './recorded';
+import { type Breakdown, recordedBody, recordedReply } from './recorded';
 import { refundOf, refundWithoutBreakdown } from './unrecordable';
 
 const { total_refunded_amount: _cumulative, ...storedBreakdown } = payableBreakdown;
@@ -134,6 +134,69 @@ describe('refundPayment', () => {
     ).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
       message: 'PayPal refund failed: 422 TRANSACTION_DISPUTED (debug id debug1); PayPal refunded nothing of 3.00 EUR',
+    });
+  });
+});
+
+const fullRefundReply = (step: string) => recordedReply('full-refund', step);
+type CapturedOrder = { purchase_units: { payments: { captures: { status: string; amount: { value: string } }[] } }[] };
+const capturedOf = (step: string) =>
+  recordedBody<CapturedOrder>('full-refund', step).purchase_units[0]?.payments.captures[0];
+
+// The order as PayPal answered before the refund (first refund) or after it (second refund)
+const refundRoute = (step: string, orderStep: string) => ({
+  'GET /v2/checkout/orders/ORDER1': fullRefundReply(orderStep),
+  'POST /v2/payments/captures/CAP1/refund': fullRefundReply(step),
+});
+
+describe('refundPayment of the whole captured amount', () => {
+  const captured = sessionData({ capture_id: 'CAP1', status: 'CAPTURED' });
+  const refundOfRecording = recordedBody<{
+    id: string;
+    amount: { value: string };
+    seller_payable_breakdown: Breakdown;
+  }>('full-refund', 'refund in full');
+
+  it('sends the captured amount, returns the refund and the capture is REFUNDED at PayPal', async () => {
+    const calls = mockPayPal(refundRoute('refund in full', 'get order captured'));
+    const { service } = createService();
+    const capturedValue = capturedOf('get order captured')?.amount.value ?? '';
+
+    const result = await service.refundPayment({
+      amount: Number(capturedValue),
+      data: captured,
+      context: { idempotency_key: 'ref_1' },
+    });
+
+    const post = calls.find((call) => call.method === 'POST');
+    expect(JSON.parse(post?.body ?? '')).toEqual({
+      amount: { value: capturedValue, currency_code: 'EUR' },
+      custom_id: 'medusa-refund.ref_1',
+    });
+    expect(refundOfRecording.amount.value).toBe(capturedValue);
+    const { total_refunded_amount: _total, ...stored } = refundOfRecording.seller_payable_breakdown;
+    expect(result.data).toEqual({
+      ...captured,
+      paypal_refund_ids: [refundOfRecording.id],
+      seller_payable_breakdowns: { [refundOfRecording.id]: stored },
+    });
+    expect(capturedOf('get order refunded')?.status).toBe('REFUNDED');
+  });
+
+  it('refuses a second refund of the fully refunded capture as not allowed with the issue PayPal names', async () => {
+    mockPayPal(refundRoute('refund again', 'get order refunded'));
+    const { service } = createService();
+    const refundedData = {
+      ...captured,
+      paypal_refund_ids: [recordedBody<{ id: string }>('full-refund', 'refund in full').id],
+    };
+
+    await expect(
+      service.refundPayment({ amount: 10.5, data: refundedData, context: { idempotency_key: 'ref_2' } }),
+    ).rejects.toMatchObject({
+      type: MedusaError.Types.NOT_ALLOWED,
+      message:
+        'PayPal refund failed: 422 CAPTURE_FULLY_REFUNDED (debug id debug8); PayPal refunded nothing of 10.50 EUR',
     });
   });
 });
