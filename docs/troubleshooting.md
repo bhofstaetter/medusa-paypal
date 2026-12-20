@@ -24,7 +24,7 @@ curl -s -H "Authorization: Bearer <admin-token>" \
 ```
 
 An empty list means Medusa has no payment for this session. The payment names its `payment_collection_id`. To find its
-order, query the database. Example for PostgreSQL with the schema of Medusa 2.23.2, read-only:
+order, query the database. Example for PostgreSQL with the schema of Medusa 2.24.1, read-only:
 
 ```sql
 -- Example: session, payment, cart and order for a session ID or PayPal ID

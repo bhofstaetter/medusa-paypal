@@ -138,9 +138,10 @@ this was written) ([Contributing](docs/contributing.md#test-layers)). Medusa 2.2
 lock for a payment collection with a cart: with 2.23.2 the race test ends with a capture and no order. Versions of
 Medusa before 2.24.1 are not supported. 0.3.x and older do not work with 2.24.1 and later: Medusa then waits 5 seconds
 for the cart lock that 0.3.x still holds, and every payment session request fails with
-`Failed to acquire lock for key "cart_…"`. A new project from `create-medusa-app` gets the newest Medusa. Before you use
-the plugin with a version other than the tested ones, run the sandbox tests from [Update](docs/operations.md#update) and
-read which Medusa internals the plugin depends on
+`Failed to acquire lock for key "cart_…"` (with the in-memory and Redis locking providers; on Postgres the requests go
+through, but 0.3's lock and Medusa's no longer exclude each other). A new project from `create-medusa-app` gets the
+newest Medusa. Before you use the plugin with a version other than the tested ones, run the sandbox tests from
+[Update](docs/operations.md#update) and read which Medusa internals the plugin depends on
 ([Remaining Medusa internals](docs/reference.md#remaining-medusa-internals)).
 
 ## Requirements
@@ -169,7 +170,7 @@ storefront reloads its data, for example `router.invalidate()` with TanStack Rou
 [Storefront](docs/storefront.md#checkout-example). The versions the examples are tested with are in
 [`examples/storefront/package.json`](examples/storefront/package.json) of the repository (the npm package ships the
 examples without it); replace its `workspace:*` with the published version. `@medusajs/types` is not listed there: the
-repository installs it at its root, as `2.23.2`. With another React framework, write the server calls yourself from
+repository installs it at its root, as `2.24.1`. With another React framework, write the server calls yourself from
 [Storefront](docs/storefront.md).
 
 ## Installation

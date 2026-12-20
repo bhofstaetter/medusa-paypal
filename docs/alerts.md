@@ -284,7 +284,8 @@ Only in the log, with no feed entry:
 - `[paypal] ALERT transaction-search-not-permitted: …` (error): the PayPal app lacks Transaction Search, on every run
   ([setup](setup.md#transaction-search)).
 - `[paypal] reconciliation skipped: the previous run is still going …` (warn): the previous hourly run is still going.
-  The lock ends with that run; a crashed process leaves none behind ([Operations](operations.md#reconciliation-load)).
+  The lock ends with that run; a crashed process leaves none behind (on Redis an `execute` key stays until its lease
+  runs out, 60 s by default; [Operations](operations.md#reconciliation-load)).
 - `[paypal] Webhook rejected: PayPal did not confirm the signature; …` (error):
   [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 - `[paypal] Webhook processing failed: …` (warn): webhook not processed, for example during a PayPal outage. The line

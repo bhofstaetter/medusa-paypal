@@ -10,7 +10,13 @@ For everyone who updates the plugin: what changed in each version and what to do
   ([Compatibility](../README.md#compatibility)). From 2.24.1 on Medusa takes the cart lock itself in
   `createPaymentSessionsWorkflow`, and the plugin relies on it for a payment collection with a cart; the plugin no
   longer holds that lock, so a payment session request no longer fails with `Failed to acquire lock for key "cart_…"`.
-  With Medusa 2.23.x, stay on 0.3.
+  With a Medusa below 2.24.1 (2.23.x, 2.24.0), stay on 0.3.
+- If you registered `@medusajs/medusa/cache-redis` on the advice of 0.3, register `@medusajs/medusa/caching` with the
+  provider `@medusajs/medusa/caching-redis` instead; the status page now reads Medusa's caching module
+  ([Redis](setup.md#redis)).
+- If your shop has links that 0.3 created for draft orders: 0.4 answers 404 on their link page, so they can no longer be
+  paid after the update. Let them be paid before you update, or convert the draft order
+  ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)).
 - Rolling deploy: an old (0.3) and a new instance lock a payment collection under different keys (0.3: the collection
   id; now the cart id, or `paypal:payment-collection:<id>` without cart), so while both run, their payment link requests
   for the same collection do not exclude each other.
@@ -67,7 +73,8 @@ For everyone who updates the plugin: what changed in each version and what to do
   `RESOURCE_NOT_FOUND` means "holds nothing", any other error keeps the session
   ([Deleting a payment session](reference.md#deleting-a-payment-session)).
 - The reconciliation reads 2 sessions at a time, no longer 8, and the plugin runs at most 2 chains of locked jobs per
-  process; webhooks and refund requests wait for a turn ([Reconciliation load](operations.md#reconciliation-load)).
+  process; webhooks wait for a turn, admin refunds take none: at most 2 run per process, a third answers 409
+  `payment_refund_busy` at once ([Reconciliation load](operations.md#reconciliation-load)).
 
 ### Fixed
 
@@ -77,13 +84,13 @@ For everyone who updates the plugin: what changed in each version and what to do
 - A refund that waits too long for another refund of the same payment answers with the plugin's own text, which says
   what to do, instead of Medusa's general conflict text ([Refund](admin.md#refund)).
 - A draft order gets no payment link; before, deleting the draft order unlinked its payment collections without a check
-  ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)). Links that 0.3 already created for
-  draft orders are not migrated: deleting such a draft order still unlinks its collection, so let those links be paid or
-  abandon them first.
+  ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)). 0.4 answers 404 on the link page of a
+  draft order, so links that 0.3 created for draft orders can no longer be paid after the update. Let them be paid
+  before you update, or convert the draft order. Deleting such a draft order still unlinks its collection without a
+  check.
 - The four workflows of the payment link and the workflows that delete payment sessions or capture or refund PayPal
-  money are refused on the admin run route, and the money workflows also on the steps routes;
-  `DELETE /admin/payment-collections/:id` is refused while PayPal holds money
-  ([Workflow routes](admin.md#workflow-routes-and-payment-collections)).
+  money are refused on the admin run route and on both steps routes; `DELETE /admin/payment-collections/:id` is refused
+  while PayPal holds money ([Workflow routes](admin.md#workflow-routes-and-payment-collections)).
 - The payment-link token is removed from every `/store/carts*` and `/store/orders*` response
   ([Storefront](storefront.md#checkout)).
 - Creating a payment link with an invalid `STOREFRONT_URL` fails before the link is stored and `payment_link.created` is

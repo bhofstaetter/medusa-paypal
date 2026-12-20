@@ -500,8 +500,9 @@ caching module the page works, uncached and without the last reconciliation run.
 The plugin takes its locks through Medusa's locking module and works with all three providers: in-memory (default, one
 process), Redis (`locking-redis`) and Postgres (`locking-postgres`). The plugin takes the cart id (or, for a payment
 collection without cart, `paypal:payment-collection:<id>`) with `acquire` and `release`, as Medusa's own
-`acquireLockStep` does, so that both exclude each other; the lock lives at most 120 s. Keys that only the plugin takes
-(`payment-refund:<payment id>`, `paypal-reconciliation`, `paypal-reconciliation:<session id>`) use `execute`.
+`acquireLockStep` does, so that both exclude each other; the lock lives at most 120 s (in memory and on Redis). Keys
+that only the plugin takes (`payment-refund:<payment id>`, `paypal-reconciliation`,
+`paypal-reconciliation:<session id>`) use `execute`.
 
 Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
 
@@ -528,8 +529,8 @@ Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
 
 The typical case is a backend that crashes during a payment link on a payment collection with a cart. Its lock key is
 the cart id (`cart_…`), or `paypal:payment-collection:<payment collection id>` for a collection without cart; the owner
-is the id of the payment link workflow's transaction (`auto-` and 26 characters). What you see, for that payment
-collection only:
+is the id of the payment link workflow's transaction (`auto-` and 26 characters; after a crash in
+`POST /admin/payment-links` a UUID). What you see, for that payment collection only:
 
 - `POST /store/payment-links/:id/paypal` and `POST /store/payment-links/:id/complete` answer 409 `payment_link_busy`
   after 30 s, `POST /admin/payment-links/:id/abandon` after 10 s, `POST /admin/payment-links` for the order after 30 s.
@@ -543,7 +544,7 @@ belongs to no running job. The plugin's owner is `auto-` followed by 26 characte
 id of a payment link) or a UUID (a store or admin route); both measured on the Postgres locking provider with 2.24.1.
 Medusa locks the same cart id with its own rows, which may still belong to a running workflow after their expiry (10 s,
 2 minutes for the completion of the cart): their owner is empty (`NULL`) or `create-payment-sessions:<uuid>`
-(`@medusajs/core-flows` 2.23.0 to 2.25.0). Look at the row, then delete it only if it is the plugin's and has expired:
+(`@medusajs/core-flows` 2.24.1 to 2.25.0). Look at the row, then delete it only if it is the plugin's and has expired:
 
 ```sql
 -- <key> is the quoted key after `for key` in the log line: cart_… or paypal:payment-collection:…

@@ -286,6 +286,7 @@ debug ID to PayPal support.
 
 **Limits of "Last reconciliation".** The job stores its last run for 7 days in Medusa's cache module. With the default
 in-memory cache, the value lives only in the process that ran the job and is lost on restart. The page then shows
-Unknown, also when the job runs in a separate worker process. Register `@medusajs/medusa/cache-redis` to share it
-between processes and keep it across restarts. Unknown here does not mean the job failed; a failed run logs
+Unknown, also when the job runs in a separate worker process. Register `@medusajs/medusa/caching` with the provider
+`@medusajs/medusa/caching-redis` ([Redis](setup.md#redis)) to share it between processes and keep it across restarts.
+Unknown here does not mean the job failed; a failed run logs
 `Scheduled job reconcile-paypal-payments failed with error: …`.
