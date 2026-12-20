@@ -31,7 +31,10 @@ The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 
 - `check`, on Node 22, 24 and 26: `format:check`, `build`, `lint`, `typecheck` and `test`.
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
-  `pnpm run test:integration` without Redis, then the test file `webhook-retry` again with `REDIS_URL` set.
+  `pnpm run test:integration` without Redis, then the test file `webhook-retry` again with `REDIS_URL` set. It runs
+  twice: on the lowest supported Medusa (the pinned versions, frozen lockfile) and on the newest published one, where a
+  step first sets every `@medusajs/*` package except `@medusajs/ui` to the version `npm view @medusajs/medusa version`
+  reports.
 
 ## Integration tests
 

@@ -39,8 +39,14 @@ jobs:
       - run: pnpm run test
 
   # Checkout flows against a real Medusa app (example backend) and Postgres; PayPal's HTTP API is stubbed
+  # Two Medusa states: the lowest supported (the pinned devDependencies) and the newest published one
   integration:
+    name: integration (Medusa ${{ matrix.medusa }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        medusa: [lowest, latest]
     timeout-minutes: 20
     services:
       postgres:
@@ -65,7 +71,22 @@ jobs:
           package-manager-cache: false
       # Node >= 25 ships without corepack; packageManager holds the exact pnpm version
       - run: npm install -g "$(node -p "require('./package.json').packageManager")"
-      - run: pnpm install --frozen-lockfile
+      - if: matrix.medusa == 'lowest'
+        run: pnpm install --frozen-lockfile
+      # @medusajs/ui has its own versioning and stays pinned
+      - if: matrix.medusa == 'latest'
+        run: |
+          V="$(npm view @medusajs/medusa version)"
+          node -e '
+            const fs = require("fs");
+            for (const f of ["package.json", ...fs.readdirSync("examples").map((d) => `examples/${d}/package.json`)]) {
+              const pkg = JSON.parse(fs.readFileSync(f, "utf8"));
+              for (const k of ["dependencies", "devDependencies"])
+                for (const n in pkg[k]) if (n.startsWith("@medusajs/") && n !== "@medusajs/ui") pkg[k][n] = process.argv[1];
+              fs.writeFileSync(f, JSON.stringify(pkg, null, 2) + "\n");
+            }
+          ' "$V"
+          pnpm install --no-frozen-lockfile
       - run: pnpm run test:integration
         env:
           DB_PASSWORD: postgres
