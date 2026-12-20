@@ -24,10 +24,14 @@ export function isPaymentLinkCollection(metadata: Record<string, unknown> | null
   return typeof token === 'string' && token !== '';
 }
 
-export function paymentLinkUrl(collectionId: string, token: string, storefrontUrl: string | undefined): string {
+export function assertStorefrontUrl(storefrontUrl: string | undefined): void {
   if (!/^https?:\/\/[^/\s]/.test(storefrontUrl ?? '')) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, 'STOREFRONT_URL must be an absolute http(s) URL');
   }
+}
+
+export function paymentLinkUrl(collectionId: string, token: string, storefrontUrl: string | undefined): string {
+  assertStorefrontUrl(storefrontUrl);
   const base = (storefrontUrl ?? '').replace(/\/+$/, '');
   return `${base}/pay/${collectionId}#token=${token}`;
 }

@@ -6,6 +6,7 @@ import { POST } from '../route';
 
 // A plain function instead of vi.fn: vitest fails the test when a vi.fn returns a rejected promise
 const workflow = vi.hoisted(() => ({
+  runs: 0,
   outcome: async (): Promise<object> => ({
     payment_collection_id: 'paycol_1',
     amount: 40,
@@ -16,7 +17,12 @@ const workflow = vi.hoisted(() => ({
 
 vi.mock('../../../../workflows/payment-links', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  createPaymentLinkWorkflow: () => ({ run: async () => ({ result: await workflow.outcome() }) }),
+  createPaymentLinkWorkflow: () => ({
+    run: async () => {
+      workflow.runs += 1;
+      return { result: await workflow.outcome() };
+    },
+  }),
 }));
 
 function call() {
@@ -35,6 +41,7 @@ const linkIssued = workflow.outcome;
 beforeEach(() => {
   vi.stubEnv('STOREFRONT_URL', 'https://shop.example');
   workflow.outcome = linkIssued;
+  workflow.runs = 0;
 });
 
 afterEach(() => {
@@ -75,6 +82,13 @@ describe('POST /admin/payment-links', () => {
       status: [[409]],
       body: [[{ code: 'payment_link_conflict', type: 'conflict', message: refusal }]],
     });
+  });
+
+  it('refuses an invalid STOREFRONT_URL before the workflow stores a token', async () => {
+    vi.stubEnv('STOREFRONT_URL', 'shop.example');
+
+    await expect(call().result).rejects.toThrow('STOREFRONT_URL must be an absolute http(s) URL');
+    expect(workflow.runs).toBe(0);
   });
 
   it('rethrows other errors to Medusa', async () => {

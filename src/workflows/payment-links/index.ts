@@ -35,7 +35,7 @@ export { ADMIN_BUSY_MESSAGE, answerPaymentLinkConflict } from './lib/conflict';
 export { PAYPAL_CHECK_LIMITS, stuckPaymentLinkOfOrder } from './lib/abandon-target';
 export { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
 export { assertStoreSessionIsAllowed } from './lib/cart-checkout-collection';
-export { isPaymentLinkCollection, paymentLinkUrl, withoutPaymentLinkTokens } from './lib/token';
+export { assertStorefrontUrl, isPaymentLinkCollection, paymentLinkUrl, withoutPaymentLinkTokens } from './lib/token';
 
 export const createPaymentLinkWorkflow = createWorkflow('create-payment-link', function (input: { order_id: string }) {
   const link = issuePaymentLinkTokenStep(input);

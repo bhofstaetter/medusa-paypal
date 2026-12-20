@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import {
   ADMIN_BUSY_MESSAGE,
   PAYPAL_CHECK_LIMITS,
+  assertStorefrontUrl,
   answerPaymentLinkConflict,
   createPaymentLinkWorkflow,
   orderIdOf,
@@ -14,6 +15,8 @@ import { payPalClientOf } from '../../../workflows/paypal-checkout';
 
 export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const order_id = orderIdOf(req.body);
+  // Before the workflow stores a token and emits the event
+  assertStorefrontUrl(process.env['STOREFRONT_URL']);
   try {
     const { result } = await createPaymentLinkWorkflow(req.scope).run({ input: { order_id } });
     const { token, ...link } = result;
