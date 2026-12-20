@@ -185,7 +185,7 @@ describe('names of Medusa that the plugin resolves by string', () => {
   it('keeps the container keys and the payment session statuses', () => {
     expect({
       locking: Modules.LOCKING,
-      cache: Modules.CACHE,
+      caching: Modules.CACHING,
       eventBus: Modules.EVENT_BUS,
       notification: Modules.NOTIFICATION,
       payment: Modules.PAYMENT,
@@ -194,7 +194,7 @@ describe('names of Medusa that the plugin resolves by string', () => {
       config: ContainerRegistrationKeys.CONFIG_MODULE,
     }).toStrictEqual({
       locking: 'locking',
-      cache: 'cache',
+      caching: 'caching',
       eventBus: 'event_bus',
       notification: 'notification',
       payment: 'payment',

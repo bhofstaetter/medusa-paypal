@@ -13,7 +13,7 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const keys = [
         Modules.LOCKING,
-        Modules.CACHE,
+        Modules.CACHING,
         Modules.EVENT_BUS,
         Modules.NOTIFICATION,
         Modules.PAYMENT,

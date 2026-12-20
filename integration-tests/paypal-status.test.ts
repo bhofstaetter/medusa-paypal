@@ -14,7 +14,7 @@ medusaIntegrationTestRunner({
       const store = await seedStore(container);
       const paypal = fakePayPal();
       paypal.routes['GET /v1/notifications/webhooks/WHTEST'] = recordedReply('webhook-lookup', 'get webhook');
-      // The hourly job, run once, leaves its mark in Medusa's cache module (in-memory here)
+      // The hourly job, run once, leaves its mark in Medusa's caching module
       await reconcilePayPalPayments(container, {});
       const before = paypal.calls.length;
       const forbidden = { validateStatus: () => true };

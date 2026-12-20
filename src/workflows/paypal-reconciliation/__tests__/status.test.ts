@@ -1,4 +1,4 @@
-import { Modules } from '@medusajs/framework/utils';
+import { MedusaError, Modules } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { recordedBody, recordedReply } from '../../../providers/paypal/__tests__/recorded';
@@ -38,7 +38,7 @@ const allOk = { [WEBHOOK]: recordedReply('webhook-lookup', 'get webhook'), [PROB
 
 function world(cache = cacheOf()) {
   const created = setup([], {});
-  created.registrations[Modules.CACHE] = cache;
+  created.registrations[Modules.CACHING] = cache;
   return { ...created, cache };
 }
 
@@ -53,7 +53,10 @@ afterEach(() => {
 describe('payPalStatusOf', () => {
   it('reports every check ok, reads PayPal in parallel and neither alerts nor logs', async () => {
     const { container, cache, logs, events } = world();
-    await cache.set('paypal:reconciliation:last-run', { at: HOURS_AGO(1).toISOString(), succeeded: true });
+    await cache.set({
+      key: 'paypal:reconciliation:last-run',
+      data: { at: HOURS_AGO(1).toISOString(), succeeded: true },
+    });
     const calls = mockPayPal(allOk);
 
     const status = await payPalStatusOf(container, NOW);
@@ -192,7 +195,7 @@ describe('payPalStatusOf', () => {
     [false, { state: 'failed', at: '2026-01-10T11:00:00.000Z' }],
   ])('shows the last reconciliation run, succeeded %s', async (succeeded, shown) => {
     const { container, cache } = world();
-    await cache.set('paypal:reconciliation:last-run', { at: HOURS_AGO(1).toISOString(), succeeded });
+    await cache.set({ key: 'paypal:reconciliation:last-run', data: { at: HOURS_AGO(1).toISOString(), succeeded } });
     mockPayPal(allOk);
 
     const { last_reconciliation } = await payPalStatusOf(container, NOW);
@@ -235,6 +238,32 @@ describe('payPalStatusOf', () => {
     const status = await payPalStatusOf(container, NOW);
 
     expect([status.credentials, status.last_reconciliation]).toStrictEqual([{ state: 'ok' }, NO_RUN]);
+  });
+
+  // medusa-config.ts may leave out Medusa's caching module
+  it.each([
+    ['not registered', undefined],
+    [
+      'failing to resolve',
+      {
+        get: () => {
+          throw new MedusaError(MedusaError.Types.NOT_FOUND, "Could not resolve 'caching'");
+        },
+      },
+    ],
+  ])('checks PayPal on every load without a recorded run when the caching module is %s', async (_name, property) => {
+    const { container, registrations } = world();
+    Object.defineProperty(registrations, Modules.CACHING, property ?? { value: undefined });
+    const calls = mockPayPal(allOk);
+
+    const first = await payPalStatusOf(container, NOW);
+    await payPalStatusOf(container, NOW);
+
+    expect({ credentials: first.credentials, run: first.last_reconciliation, calls: calls.length }).toStrictEqual({
+      credentials: { state: 'ok' },
+      run: NO_RUN,
+      calls: 4,
+    });
   });
 
   it('refuses without a PayPal provider', async () => {

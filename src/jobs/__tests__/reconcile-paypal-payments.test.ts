@@ -25,7 +25,7 @@ afterEach(() => {
 function withCache() {
   const world = setup([], {});
   const cache = cacheOf();
-  world.registrations[Modules.CACHE] = cache;
+  world.registrations[Modules.CACHING] = cache;
   return { ...world, marked: () => cache.entries.get('paypal:reconciliation:last-run') };
 }
 
@@ -102,7 +102,7 @@ describe('reconcilePayPalPaymentsJob', () => {
     it('and logs when the cache cannot store it, without failing the run', async () => {
       vi.useFakeTimers({ now: NOW });
       const { container, registrations, logs } = setup([], {});
-      registrations[Modules.CACHE] = { ...cacheOf(), set: async () => Promise.reject(new Error('redis down')) };
+      registrations[Modules.CACHING] = { ...cacheOf(), set: async () => Promise.reject(new Error('redis down')) };
       mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
 
       await reconcilePayPalPaymentsJob(container);
@@ -110,15 +110,15 @@ describe('reconcilePayPalPaymentsJob', () => {
       expect(logs).toStrictEqual(['warn [paypal] could not store the last reconciliation run: redis down']);
     });
 
-    // medusa-config.ts may disable the cache module (modules: { cache: false }); resolving it then throws
-    it('keeps the job’s own error and releases its lock when the cache module is not registered', async () => {
+    // medusa-config.ts may leave out the caching module; resolving it then throws
+    it('keeps the job’s own error and releases its lock when the caching module is not registered', async () => {
       vi.useFakeTimers({ now: NOW });
       const { container, registrations, logs } = setup([], {});
       const locking = lockingOf();
       registrations[Modules.LOCKING] = locking;
-      Object.defineProperty(registrations, Modules.CACHE, {
+      Object.defineProperty(registrations, Modules.CACHING, {
         get: () => {
-          throw new MedusaError(MedusaError.Types.NOT_FOUND, "Could not resolve 'cache'");
+          throw new MedusaError(MedusaError.Types.NOT_FOUND, "Could not resolve 'caching'");
         },
       });
       registrations[ContainerRegistrationKeys.QUERY] = { graph: async () => Promise.reject(new Error('db down')) };
@@ -127,7 +127,7 @@ describe('reconcilePayPalPaymentsJob', () => {
       await expect(reconcilePayPalPaymentsJob(container)).rejects.toThrow('db down');
       expect({ held: [...locking.held], logs }).toStrictEqual({
         held: [],
-        logs: ["warn [paypal] could not store the last reconciliation run: Could not resolve 'cache'"],
+        logs: [],
       });
     });
   });
