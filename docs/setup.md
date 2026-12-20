@@ -532,12 +532,15 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`, `cancel-payment-collection`,
   `create-payment-sessions`, `delete-payment-sessions`, `delete-order-payment-collectionworkflow` and the cart workflows
   that delete payment sessions: `update-cart`, `add-to-cart`, `update-line-item-in-cart`, `delete-line-items`,
-  `add-shipping-method-to-cart`, `update-cart-promotions`, `refresh-cart-promotion-adjustments` (changes the cart's
-  totals without refreshing its collection), `update-tax-lines`, `transfer-cart-customer`, `refresh-cart-items` and
-  `refresh-payment-collection-for-cart` (use the store cart routes). Workflows that capture or refund a PayPal payment
-  (`capture-payment-workflow`, `refund-payment-workflow`, `refund-payments-workflow`,
-  `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`, `process-payment-workflow`,
-  `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
+  `add-shipping-method-to-cart`, `update-cart-promotions`, `update-tax-lines`, `transfer-cart-customer`,
+  `refresh-cart-items` and `refresh-payment-collection-for-cart`, and those that change the cart's total without
+  refreshing its collection, so a capture whose answer was lost no longer matches the cart:
+  `refresh-cart-promotion-adjustments`, `create-cart-credit-lines`, `delete-cart-credit-lines`,
+  `refresh-cart-shipping-methods` and `upsert-tax-lines` (use the store cart routes; Medusa has no route that runs the
+  last four on their own). Workflows that capture or refund a PayPal payment (`capture-payment-workflow`,
+  `refund-payment-workflow`, `refund-payments-workflow`, `refund-captured-payments-workflow`,
+  `refund-payment-and-recreate-payment-session`, `process-payment-workflow`, `mark-payment-collection-as-paid` and
+  `refund-payment-of-canceled-order`) also answer 400:
   `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
   The four workflows of the payment link (`create-payment-link`, `start-payment-link-pay-pal-session`,
   `complete-payment-link`, `abandon-payment-link-payment`) answer 400
