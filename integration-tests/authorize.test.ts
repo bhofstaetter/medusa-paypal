@@ -3,6 +3,7 @@ import { Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
+import { recordedReply } from '../src/providers/paypal/__tests__/recorded';
 import { authorizationOf } from '../src/providers/paypal/__tests__/unrecordable';
 import {
   PAYPAL_ORDER_ID,
@@ -52,6 +53,51 @@ medusaIntegrationTestRunner({
       expect(after.captured_at).toEqual(expect.any(Date));
       expect(after.data).toMatchObject({ authorization_id: 'AUTH1', capture_id: 'CAP1', paypal_refund_ids: ['REF1'] });
       expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([30]);
+    });
+
+    it('voids the PayPal authorization when the admin cancels the order', async () => {
+      const store = await seedStore(getContainer());
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
+        paypal.state.status = 'COMPLETED';
+        paypal.state.payments = { authorizations: [paypal.authorization()] };
+        return { status: 201, body: paypal.orderBody() };
+      };
+      paypal.routes['POST /v2/payments/authorizations/AUTH1/void'] = () => recordedReply('void-authorization', 'void');
+      const placed = await completeCart(api, store, cartId);
+      const alerts: unknown[] = [];
+      getContainer()
+        .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
+        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+          subscriberId: 'test-paypal-alert-cancel',
+        });
+      const headers = await loginAsAdmin(api, getContainer());
+      const before = paypal.calls.length;
+
+      const canceled = await api.post(`/admin/orders/${placed.data.order.id}/cancel`, {}, { headers });
+
+      expect(canceled.status).toBe(200);
+      expect(paypal.calls.slice(before).filter((call) => call.path.endsWith('/void'))).toHaveLength(1);
+      const after = await paymentOfCart(getContainer(), cartId);
+      const {
+        data: [payment],
+      } = await getContainer()
+        .resolve('query')
+        .graph({
+          entity: 'payment',
+          fields: ['canceled_at', 'captured_at', 'payment_collection.status'],
+          filters: { id: after.id },
+        });
+      expect([payment.canceled_at, payment.captured_at, payment.payment_collection.status]).toEqual([
+        expect.any(Date),
+        null,
+        'canceled',
+      ]);
+      expect(after.data).toMatchObject({ status: 'VOIDED', authorization_id: 'AUTH1' });
+      expect(alerts).toEqual([]);
     });
 
     it('alerts when the authorization of a placed order is voided at PayPal', async () => {
