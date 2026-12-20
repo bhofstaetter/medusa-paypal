@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
@@ -111,10 +111,18 @@ const CART_AND_PAYMENT_WORKFLOWS = [
       }),
   ),
 ];
-// Steps that name the cart module or a payment collection id; the generic ones of common/ take the module from their
-// workflow, which the file scan above already reads
+// Every step file of the cart, line item, payment session and payment folders, so a step that only names Modules.PAYMENT
+// (update-payment-collection, delete-payment-sessions, cancel/capture/refund) counts, minus these, which write nothing:
+// validate-*, get-*, list-*, find-*, retrieve-*, confirm-* and prepare-* (it only queries, order previews run it) read or refuse; reserve-inventory only writes inventory reservations; the refund reason and account holder
+// steps change no cart, collection, session or PayPal payment (a refund reason is a label, an account holder is customer
+// data at the provider and only create-payment-session, which is locked, runs them)
+const READ_ONLY_OR_UNRELATED_STEP_FILE = /^(validate|get|list|find|retrieve|confirm|prepare)-|^reserve-inventory|refund-reasons|account-holder|^index\.js$/;
 const CART_OR_PAYMENT_COLLECTION_STEPS = filesOf('steps')
-  .filter(({ domain, source }) => domain !== 'common' && CART_OR_PAYMENT_COLLECTION.test(source))
+  .filter(
+    ({ domain, path }) =>
+      ['cart', 'line-item', 'payment', 'payment-collection'].includes(domain) &&
+      !READ_ONLY_OR_UNRELATED_STEP_FILE.test(basename(path)),
+  )
   .flatMap(({ source }) =>
     Array.from(
       source.matchAll(/StepId = "([^"]+)"|createStep\)\("([^"]+)"/g),
@@ -140,7 +148,8 @@ const OPEN_CART_AND_PAYMENT_WORKFLOWS = new Set([
   updatePaymentSessionClientDataWorkflowId,
 ]);
 
-// they run create-link only for links of product variants to inventory items (create-product-variants.js:14-21, 161)
+// they run create-link only for links of product variants to inventory items (create-product-variants.js:14-21, 161): a
+// variant is no payment data, and the link is fixed in Medusa's code, not taken from the caller's input
 const LINK_PRODUCTS_ONLY = new Set([
   'create-product-variants',
   'create-products',
@@ -148,6 +157,8 @@ const LINK_PRODUCTS_ONLY = new Set([
   'batch-products',
   'import-products',
 ]);
+
+const LINK_WORKFLOW_CALL = /(createLinks|batchLinks|updateLinks|dismissLinks)Workflow/;
 
 const workflowsRunning = (seeds: string[]) => {
   const flows = [...WorkflowManager.getWorkflows()].map(
@@ -239,18 +250,31 @@ describe('locked workflows follow Medusa', () => {
 
   // a workflow elsewhere that runs a cart or payment collection step without naming the module itself
   it('rejects every workflow that runs a core-flows step writing a cart or a payment collection, except the open ones', () => {
-    const running = [...WorkflowManager.getWorkflows()]
+    const withStep = [...WorkflowManager.getWorkflows()]
       .filter(([, workflow]) =>
         // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
         CART_OR_PAYMENT_COLLECTION_STEPS.some((step) => JSON.stringify(workflow.flow_).includes(`"${step}"`)),
       )
       .map(([id]) => id);
+    // a parent that runs such a workflow as a nested step writes the same cart or collection
+    const running = workflowsRunning(withStep);
 
     expect(CART_OR_PAYMENT_COLLECTION_STEPS).toEqual(
-      expect.arrayContaining(['update-carts', 'create-line-items-step', 'create-payment-session']),
+      expect.arrayContaining(['update-carts', 'create-line-items-step', 'create-payment-session', 'update-payment-collection', 'delete-payment-sessions']),
     );
     expect(running).toEqual(expect.arrayContaining(['update-cart', 'complete-cart', 'create-payment-sessions']));
-    expect(running.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id))).toEqual([]);
+    expect(running.filter((id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id))).toEqual([]);
+  });
+
+  it('lets the product workflows run link workflows only for variants and inventory items', () => {
+    const linking = filesOf('workflows').filter(
+      ({ domain, source }) => domain === 'product' && LINK_WORKFLOW_CALL.test(source),
+    );
+
+    expect(linking.map(({ path }) => basename(path))).toEqual(['create-product-variants.js']);
+    expect(new Set(linking[0]?.source.match(/Modules\.[A-Z_]+/g))).toEqual(
+      new Set(['Modules.PRODUCT', 'Modules.INVENTORY']),
+    );
   });
 
   it('reads the cart and payment workflows from core-flows, and keeps open only ids it still defines', () => {
