@@ -1,5 +1,6 @@
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
+  capturePaymentWorkflowId,
   confirmClaimRequestWorkflowId,
   confirmDraftOrderEditWorkflowId,
   confirmExchangeRequestWorkflowId,
@@ -8,6 +9,7 @@ import {
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
+  refundPaymentWorkflowId,
   requestDraftOrderEditId,
 } from '@medusajs/medusa/core-flows';
 import { describe, expect, it } from 'vitest';
@@ -31,6 +33,8 @@ const LOCKED_WORKFLOW_IDS = [
   confirmDraftOrderEditWorkflowId,
   requestDraftOrderEditId,
   'cancel-payment-collection',
+  capturePaymentWorkflowId,
+  refundPaymentWorkflowId,
 ];
 
 const workflowsChangingPaymentCollections = () =>

@@ -1,6 +1,7 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import {
+  capturePaymentWorkflowId,
   confirmClaimRequestWorkflowId,
   confirmDraftOrderEditWorkflowId,
   confirmExchangeRequestWorkflowId,
@@ -9,6 +10,7 @@ import {
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
+  refundPaymentWorkflowId,
   requestDraftOrderEditId,
 } from '@medusajs/medusa/core-flows';
 
@@ -64,6 +66,9 @@ const LOCKED_WORKFLOW_IDS = new Set([
   confirmDraftOrderEditWorkflowId,
   requestDraftOrderEditId,
   'cancel-payment-collection',
+  // the plugin's own routes guard these: full capture only, exclusive refund route
+  capturePaymentWorkflowId,
+  refundPaymentWorkflowId,
 ]);
 
 export function assertWorkflowIsNotLocked(workflowId: string): void {
