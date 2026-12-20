@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   answerPaymentLinkConflict,
+  paymentLinkBusy,
   paymentLinkConflict,
   paymentLinkConflictBodyOf,
   paymentLinkRefusal,
@@ -31,39 +32,20 @@ describe('paymentLinkConflictBodyOf', () => {
     });
   });
 
-  it('words a lock conflict with the given busy message', () => {
-    const lock = new MedusaError(MedusaError.Types.CONFLICT, 'Failed to acquire lock for key "x"');
-
-    expect(paymentLinkConflictBodyOf(lock, 'Bitte gleich erneut versuchen.')).toEqual({
-      code: 'payment_link_busy',
-      type: 'conflict',
+  it('answers a busy link with the busy body, worded as the caller wants', () => {
+    expect(paymentLinkConflictBodyOf(paymentLinkBusy())).toEqual(BUSY_BODY);
+    expect(paymentLinkConflictBodyOf(paymentLinkBusy(), 'Bitte gleich erneut versuchen.')).toEqual({
+      ...BUSY_BODY,
       message: 'Bitte gleich erneut versuchen.',
     });
   });
 
   it.each([
-    ['a lock conflict of Medusa', new MedusaError(MedusaError.Types.CONFLICT, 'Failed to acquire lock for key "x"')],
-    ['a conflict with a foreign code', new MedusaError(MedusaError.Types.CONFLICT, 'x', 'other')],
-    ['the in-memory lock failing to acquire', new Error('Failed to acquire lock for key "x"')],
-    [
-      'the in-memory lock error as a workflow hands it on',
-      { name: 'Error', message: 'Failed to acquire lock for key "x"' },
-    ],
-    ['the in-memory lock timing out', new Error('Timed-out acquiring lock.')],
-  ])('answers %s with the busy body, without its text', (_name, error) => {
-    expect(paymentLinkConflictBodyOf(error)).toEqual(BUSY_BODY);
-  });
-
-  it.each([
     ['another error type', new MedusaError(MedusaError.Types.NOT_ALLOWED, 'no', 'payment_link_conflict')],
     ['a plain error', new Error('boom')],
-    ['a string with the in-memory lock text', 'Failed to acquire lock for key "x"'],
     ['an object without a message', {}],
-    [
-      'an object whose message only converts to the in-memory lock text',
-      { message: { toString: (): string => 'Timed-out acquiring lock.' } },
-    ],
-    ['an error that only mentions the in-memory lock text', new Error('Retry: Failed to acquire lock for key "x"')],
+    ['a conflict with a foreign code', new MedusaError(MedusaError.Types.CONFLICT, 'x', 'other')],
+    ['a lock text of Medusa, which only the lock step turns into a busy link', new Error('"x" is already locked.')],
   ])('leaves %s to Medusa', (_name, error) => {
     expect(paymentLinkConflictBodyOf(error)).toBeUndefined();
   });

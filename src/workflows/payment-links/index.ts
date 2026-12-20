@@ -1,6 +1,5 @@
 import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
 import {
-  acquireLockStep,
   createOrderPaymentCollectionWorkflow,
   createPaymentSessionsWorkflow,
   emitEventStep,
@@ -11,6 +10,7 @@ import {
 import { PAYPAL_PROVIDER_ID } from '../paypal-checkout';
 import { PAYMENT_LINK_CREATED_EVENT } from './lib/events';
 import { storefrontSessionOf } from './lib/session';
+import { acquirePaymentLinkLockStep } from './steps/acquire-lock';
 import { assertPaymentLinkAbandonableStep } from './steps/assert-abandonable';
 import { assertPaymentLinkOpenStep } from './steps/assert-open';
 import { assertPaymentLinkPaidStep } from './steps/assert-paid';
@@ -50,7 +50,7 @@ export const createPaymentLinkWorkflow = createWorkflow('create-payment-link', f
 export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
   'start-payment-link-pay-pal-session',
   function (input: LinkAccess) {
-    acquireLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
+    acquirePaymentLinkLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
     const open = assertPaymentLinkOpenStep(input);
     const reusable = reusablePaymentLinkSessionStep(input);
     const created = when('payment-link-needs-new-pay-pal-session', { reusable }, (data) => !data.reusable).then(
@@ -72,7 +72,7 @@ export const startPaymentLinkPayPalSessionWorkflow = createWorkflow(
 );
 
 export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link', function (input: LinkCompletion) {
-  acquireLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
+  acquirePaymentLinkLockStep({ key: input.payment_collection_id, timeout: THIRTY_SECONDS, ttl: TWO_MINUTES });
   const settlement = preparePaymentLinkCompletionStep(input);
   const processInput = transform({ settlement }, (data) => ({
     action: data.settlement.action,
@@ -88,7 +88,7 @@ export const completePaymentLinkWorkflow = createWorkflow('complete-payment-link
 export const abandonPaymentLinkPaymentWorkflow = createWorkflow(
   'abandon-payment-link-payment',
   function (input: { payment_collection_id: string }) {
-    acquireLockStep({ key: input.payment_collection_id, timeout: TEN_SECONDS, ttl: TWO_MINUTES });
+    acquirePaymentLinkLockStep({ key: input.payment_collection_id, timeout: TEN_SECONDS, ttl: TWO_MINUTES });
     const target = assertPaymentLinkAbandonableStep(input);
     cancelStuckPaymentLinkPaymentStep(target);
     when('payment-link-needs-replacement-collection', { target }, (data) => data.target.needs_replacement).then(

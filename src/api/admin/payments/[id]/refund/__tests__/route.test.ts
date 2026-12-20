@@ -114,8 +114,10 @@ describe('POST /admin/payments/:id/refund', () => {
     ['a plain error with the busy code', Object.assign(new Error('x'), { code: 'payment_refund_busy' })],
     ['a plain error', new Error('boom')],
   ])('rethrows %s without answering', async (_name, error) => {
+    // the refund started, so the error does not come from a lock that was not acquired
     state.lock = {
-      execute: async () => {
+      execute: async (_key, job) => {
+        await job();
         throw error;
       },
     };

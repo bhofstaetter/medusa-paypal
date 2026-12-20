@@ -3,9 +3,9 @@ import { BigNumber, ContainerRegistrationKeys, Modules } from '@medusajs/framewo
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 import { deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
-import { withCompletionOfCollectionLocked } from '../../paypal-checkout';
+import { refusingLocking, withCompletionOfCollectionLocked } from '../../paypal-checkout';
 import { findOpenCollectionOfOrder, otherProviderSessionsToDeleteOf } from '../lib/collections';
-import { paymentLinkRefusal } from '../lib/conflict';
+import { paymentLinkBusy, paymentLinkRefusal } from '../lib/conflict';
 import { PAYMENT_LINK_TOKEN_KEY, newPaymentLinkToken } from '../lib/token';
 
 async function deleteSessionsOf(container: MedusaContainer, sessions: { id: string; provider_id: string }[]) {
@@ -33,7 +33,7 @@ export const issuePaymentLinkTokenStep = createStep(
     const { id: lockedId } = await findOpenCollectionOfOrder(query, input.order_id);
     // The completion lock keeps the store session route and the link workflows out between check, delete and token
     const issued = await withCompletionOfCollectionLocked(
-      { query, locking: container.resolve(Modules.LOCKING) },
+      { query, locking: refusingLocking(container.resolve(Modules.LOCKING), paymentLinkBusy) },
       lockedId,
       async () => {
         const collection = await findOpenCollectionOfOrder(query, input.order_id);

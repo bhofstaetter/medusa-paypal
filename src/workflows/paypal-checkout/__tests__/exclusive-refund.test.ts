@@ -10,6 +10,11 @@ const lockTimedOut = {
   },
 };
 
+// @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:66
+const lockAlreadyHeldByPostgres = {
+  execute: () => Promise.reject(new Error('"payment-refund:pay_1" is already locked.')),
+};
+
 describe('refundPaymentExclusively', () => {
   it('returns the result of the refund', async () => {
     await expect(refundPaymentExclusively(lockFree, 'pay_1', async () => 'refunded')).resolves.toBe('refunded');
@@ -34,14 +39,22 @@ describe('refundPaymentExclusively', () => {
     });
   });
 
-  it('passes on a failure of the lock itself unchanged', async () => {
-    const outage = new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'connect ECONNREFUSED 127.0.0.1:6379');
-    const lockUnreachable = {
-      execute: async () => {
-        throw outage;
-      },
-    };
+  it('answers with the conflict for the text of the Postgres locking provider too, without knowing it', async () => {
+    await expect(
+      refundPaymentExclusively(lockAlreadyHeldByPostgres, 'pay_1', async () => 'refunded'),
+    ).rejects.toMatchObject({
+      type: MedusaError.Types.CONFLICT,
+      code: 'payment_refund_busy',
+    });
+  });
 
-    await expect(refundPaymentExclusively(lockUnreachable, 'pay_1', async () => 'refunded')).rejects.toBe(outage);
+  it('passes on an error of the refund even if it looks like a lock text', async () => {
+    const refused = new Error('"pay_1" is already locked.');
+
+    await expect(
+      refundPaymentExclusively(lockFree, 'pay_1', async () => {
+        throw refused;
+      }),
+    ).rejects.toBe(refused);
   });
 });

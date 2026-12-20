@@ -246,12 +246,18 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      await locking.acquire('payment-refund:pay_busy', { ownerId: 'another-refund', expire: 120 });
+      // execute, as the refund route takes it: the Postgres locking provider does not see a lock taken with acquire
+      let finishOtherRefund: (() => void) | undefined;
+      const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
+      const holding = new Promise<void>((held) => {
+        void locking.execute('payment-refund:pay_busy', () => (held(), otherRefund), { timeout: 5 });
+      });
+      await holding;
 
       const busy = await api
         .post('/admin/payments/pay_busy/refund', { amount: 1 }, { headers })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
-      await locking.release('payment-refund:pay_busy', { ownerId: 'another-refund' });
+      finishOtherRefund?.();
 
       expect([busy.status, busy.data]).toEqual([
         409,

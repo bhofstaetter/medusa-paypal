@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { paymentLinkRefusal } from '../../../../../../workflows/payment-links/lib/conflict';
+import { paymentLinkBusy, paymentLinkRefusal } from '../../../../../../workflows/payment-links/lib/conflict';
 import { POST } from '../route';
 
 // A plain function instead of vi.fn: vitest fails the test when a vi.fn returns a rejected promise
@@ -49,7 +49,7 @@ describe('POST /admin/payment-links/:id/abandon', () => {
 
   it('answers a lock conflict with 409 and the admin busy message', async () => {
     workflow.outcome = async () => {
-      throw new MedusaError(MedusaError.Types.CONFLICT, 'Failed to acquire lock for key "paycol_1"');
+      throw paymentLinkBusy();
     };
 
     const { result, json, status, info } = call();

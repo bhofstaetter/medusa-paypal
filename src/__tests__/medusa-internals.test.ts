@@ -223,12 +223,8 @@ describe('names of Medusa that the plugin resolves by string', () => {
 });
 
 describe('errors of Medusa', () => {
-  const lockConflict = 'Failed to acquire lock for key "cart_1"';
-
   it('the error handler replaces the text and code of every CONFLICT (admin route, conflict.ts)', () => {
-    expect(
-      getHttpResponseFromError(new MedusaError(MedusaError.Types.CONFLICT, lockConflict, 'own_code')),
-    ).toStrictEqual({
+    expect(getHttpResponseFromError(new MedusaError(MedusaError.Types.CONFLICT, 'busy', 'own_code'))).toStrictEqual({
       statusCode: 409,
       body: {
         code: 'invalid_state_error',
@@ -236,49 +232,6 @@ describe('errors of Medusa', () => {
         message:
           'The request conflicted with another request. You may retry the request with the provided Idempotency-Key.',
       },
-    });
-  });
-
-  it('the in-memory locking provider refuses with a plain Error, only the Redis one with a CONFLICT', async () => {
-    const { InMemoryLockingProvider } = nodeRequire('@medusajs/locking/dist/providers/in-memory') as {
-      InMemoryLockingProvider: new () => { acquire: (key: string) => Promise<void> };
-    };
-    const memory = new InMemoryLockingProvider();
-    await memory.acquire('cart_1');
-    const refused = await memory.acquire('cart_1').catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(Error);
-    expect(MedusaError.isMedusaError(refused)).toBe(false);
-    expect((refused as Error).message).toBe(lockConflict);
-
-    const { RedisLockingProvider } = nodeRequire('@medusajs/locking-redis/dist/services/redis-lock') as {
-      RedisLockingProvider: new (deps: object, options: object) => { acquire: (key: string) => Promise<void> };
-    };
-    const redis = new RedisLockingProvider(
-      { redisClient: { defineCommand: () => undefined, acquireLock: () => 0 } },
-      {},
-    );
-    const conflict = await redis.acquire('cart_1').catch((error: unknown) => error);
-    expect(conflict).toBeInstanceOf(MedusaError);
-    expect({ type: (conflict as MedusaError).type, message: (conflict as MedusaError).message }).toStrictEqual({
-      type: 'conflict',
-      message: lockConflict,
-    });
-  });
-
-  it('both locking providers end a too long wait with "Timed-out acquiring lock." (exclusive-refund.ts, conflict.ts)', async () => {
-    type Waiting = { getTimeout: (seconds: number, token: object) => Promise<never> };
-    const { InMemoryLockingProvider } = nodeRequire('@medusajs/locking/dist/providers/in-memory') as {
-      InMemoryLockingProvider: new () => Waiting;
-    };
-    const { RedisLockingProvider } = nodeRequire('@medusajs/locking-redis/dist/services/redis-lock') as {
-      RedisLockingProvider: new (deps: object, options: object) => Waiting;
-    };
-    const redis = new RedisLockingProvider({ redisClient: { defineCommand: () => undefined } }, {});
-
-    await expect(new InMemoryLockingProvider().getTimeout(0.001, {})).rejects.toThrow(/^Timed-out acquiring lock\.$/);
-    await expect(redis.getTimeout(0.001, {})).rejects.toMatchObject({
-      type: 'conflict',
-      message: 'Timed-out acquiring lock.',
     });
   });
 });
