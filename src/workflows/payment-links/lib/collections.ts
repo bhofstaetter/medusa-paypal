@@ -1,5 +1,5 @@
 import type { BigNumberInput, RemoteQueryFunction } from '@medusajs/framework/types';
-import { MathBN, MedusaError } from '@medusajs/framework/utils';
+import { MathBN, MedusaError, PaymentSessionStatus } from '@medusajs/framework/utils';
 
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import { paymentLinkConflict, paymentLinkRefusal } from './conflict';
@@ -74,8 +74,11 @@ export async function findOpenCollectionOfOrder(query: Query, orderId: string): 
 
 // Medusa 2.23 PaymentSessionStatus: error and canceled are dead; pending and requires_more hold no money yet, while
 // pending_authorization (bank transfer, voucher …), authorized and captured hold or may already hold it
-const DEAD_SESSION_STATUSES = new Set(['error', 'canceled']);
-const SESSION_STATUSES_WITHOUT_MONEY = new Set(['pending', 'requires_more']);
+const DEAD_SESSION_STATUSES = new Set<string>([PaymentSessionStatus.ERROR, PaymentSessionStatus.CANCELED]);
+const SESSION_STATUSES_WITHOUT_MONEY = new Set<string>([
+  PaymentSessionStatus.PENDING,
+  PaymentSessionStatus.REQUIRES_MORE,
+]);
 
 // A link session replaces the other sessions only once the buyer opens the link; until then both could be paid
 export function otherProviderSessionsToDeleteOf(collection: PaymentLinkCollection): PaymentLinkSession[] {

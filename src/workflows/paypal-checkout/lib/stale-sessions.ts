@@ -1,4 +1,5 @@
 import type { PaymentCollectionDTO, PaymentSessionDTO, RemoteQueryFunction } from '@medusajs/framework/types';
+import { PaymentCollectionStatus, PaymentSessionStatus } from '@medusajs/framework/utils';
 
 import { PAYPAL_PROVIDER_ID } from './provider';
 
@@ -6,8 +7,8 @@ type Query = Pick<RemoteQueryFunction, 'graph'>;
 type CollectionSession = Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status'>;
 type OpenCollection = Pick<PaymentCollectionDTO, 'id' | 'status'> & { payment_sessions?: (CollectionSession | null)[] };
 
-const OPEN_COLLECTION_STATUSES = new Set(['not_paid', 'awaiting']);
-const SETTLED_SESSION_STATUSES = new Set(['authorized', 'captured']);
+const OPEN_COLLECTION_STATUSES = new Set<string>([PaymentCollectionStatus.NOT_PAID, PaymentCollectionStatus.AWAITING]);
+const SETTLED_SESSION_STATUSES = new Set<string>([PaymentSessionStatus.AUTHORIZED, PaymentSessionStatus.CAPTURED]);
 
 const LOCK_TIMEOUT_SECONDS = 30;
 

@@ -12,6 +12,7 @@ import {
   ContainerRegistrationKeys,
   MedusaError,
   Modules,
+  PaymentCollectionStatus,
   PaymentSessionStatus,
   createMedusaContainer,
 } from '@medusajs/framework/utils';
@@ -149,6 +150,12 @@ describe('workflow hooks and step ids of Medusa', () => {
     );
   });
 
+  it('retries a failed webhook 3 times unless the shop sets webhook_retries (call-budgets.ts WEBHOOK_LIMITS)', () => {
+    expect(readFileSync(join(medusaRoot, 'dist/api/hooks/payment/[provider]/route.js'), 'utf8')).toContain(
+      'attempts: options.webhook_retries || 3,',
+    );
+  });
+
   it('cancelPaymentStep swallows the error of the provider (service.ts alertVoidFailed relies on it)', async () => {
     const error = vi.fn<(message: string) => void>();
     const container = createMedusaContainer();
@@ -188,6 +195,17 @@ describe('names of Medusa that the plugin resolves by string', () => {
       logger: 'logger',
       config: 'configModule',
     });
+    // the status checks of the payment links and stale-sessions.ts use these enum members
+    expect(Object.values(PaymentCollectionStatus).toSorted()).toStrictEqual([
+      'authorized',
+      'awaiting',
+      'canceled',
+      'completed',
+      'failed',
+      'not_paid',
+      'partially_authorized',
+      'partially_captured',
+    ]);
     // collections.ts sorts sessions by these strings
     expect(Object.values(PaymentSessionStatus).toSorted()).toStrictEqual([
       'authorized',
