@@ -6,7 +6,9 @@ import type { IEventBusModuleService, ILockingModule, IOrderModuleService } from
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import {
   addToCartWorkflowId,
+  batchLinksWorkflowId,
   createCartCreditLinesWorkflowId,
+  dismissLinksWorkflowId,
   refreshPaymentCollectionForCartWorkflowId,
   updateRegionsWorkflow,
 } from '@medusajs/medusa/core-flows';
@@ -697,6 +699,19 @@ medusaIntegrationTestRunner({
         createCartCreditLinesWorkflowId,
         (cartId: string) => [{ cart_id: cartId, amount: 10, reference: 'goodwill', reference_id: 'goodwill-1' }],
       ],
+      // the generic link workflows would unlink the collection, and the capture webhook would find no cart to complete
+      [
+        dismissLinksWorkflowId,
+        (cart_id: string, _variantId: string, payment_collection_id: string) => [
+          { [Modules.CART]: { cart_id }, [Modules.PAYMENT]: { payment_collection_id } },
+        ],
+      ],
+      [
+        batchLinksWorkflowId,
+        (cart_id: string, _variantId: string, payment_collection_id: string) => ({
+          delete: [{ [Modules.CART]: { cart_id }, [Modules.PAYMENT]: { payment_collection_id } }],
+        }),
+      ],
     ])(
       'refuses to run %s through the admin run route and leaves the cart of a lost capture answer as it was',
       async (workflowId, inputOf) => {
@@ -731,7 +746,7 @@ medusaIntegrationTestRunner({
 
         const run = await api.post(
           `/admin/workflows-executions/${workflowId}/run`,
-          { input: inputOf(cartId, store.variantId) },
+          { input: inputOf(cartId, store.variantId, before.payment_collection.id) },
           { headers: await loginAsAdmin(api, getContainer()), validateStatus: () => true },
         );
 

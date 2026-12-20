@@ -3,6 +3,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import {
   addShippingMethodToCartWorkflowId,
   addToCartWorkflowId,
+  batchLinksWorkflowId,
   capturePaymentWorkflowId,
   confirmClaimRequestWorkflowId,
   confirmDraftOrderEditWorkflowId,
@@ -11,11 +12,13 @@ import {
   confirmReturnReceiveWorkflowId,
   confirmReturnRequestWorkflowId,
   createCartCreditLinesWorkflowId,
+  createLinksWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
   createPaymentSessionsWorkflowId,
   deleteCartCreditLinesWorkflowId,
   deleteLineItemsWorkflowId,
+  dismissLinksWorkflowId,
   deleteOrderPaymentCollectionsId,
   deletePaymentSessionsWorkflowId,
   markPaymentCollectionAsPaidId,
@@ -32,6 +35,7 @@ import {
   updateCartPromotionsWorkflowId,
   updateCartWorkflowId,
   updateLineItemInCartWorkflowId,
+  updateLinksWorkflowId,
   updateTaxLinesWorkflowId,
   upsertTaxLinesWorkflowId,
 } from '@medusajs/medusa/core-flows';
@@ -112,6 +116,12 @@ const LOCKED_WORKFLOW_IDS = new Set([
   updateCartWorkflowId,
   updateLineItemInCartWorkflowId,
   updateTaxLinesWorkflowId,
+  // the generic link workflows write any link their input names, e.g. dismiss the collection of a cart PayPal charged,
+  // so the capture webhook finds no cart to complete; Medusa's own routes run them in-process, not by this route
+  batchLinksWorkflowId,
+  createLinksWorkflowId,
+  dismissLinksWorkflowId,
+  updateLinksWorkflowId,
 ]);
 
 // These capture or refund PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route
