@@ -567,17 +567,20 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   `refresh-cart-items` and `refresh-payment-collection-for-cart`, and those that change the cart's total without
   refreshing its collection, so a capture whose answer was lost no longer matches the cart:
   `refresh-cart-promotion-adjustments`, `create-cart-credit-lines`, `delete-cart-credit-lines`,
-  `refresh-cart-shipping-methods` and `upsert-tax-lines` (use the store cart routes; Medusa has no route that runs the
-  last four on their own), and the generic link workflows `create-link`, `update-link`, `dismiss-link` and
-  `batch-links`, which write any link their input names, such as the one of a cart to its payment collection (Medusa's
-  admin and its JS SDK do not run workflows by ID). Workflows that capture or refund a PayPal payment
-  (`capture-payment-workflow`, `refund-payment-workflow`, `refund-payments-workflow`,
+  `refresh-cart-shipping-methods` and `upsert-tax-lines` (no Medusa route runs these five by themselves: the two
+  credit-line workflows run nowhere in Medusa, the other three only inside `refresh-cart-items` or
+  `update-cart-promotions`, which the store cart routes run with the held check), and the generic link workflows
+  `create-link`, `update-link`, `dismiss-link` and `batch-links`, which write any link their input names, such as the
+  one of a cart to its payment collection (Medusa's admin and its JS SDK do not run workflows by ID). Workflows that
+  capture or refund a PayPal payment (`capture-payment-workflow`, `refund-payment-workflow`, `refund-payments-workflow`,
   `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`, `process-payment-workflow`,
   `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
   `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
   The four workflows of the payment link (`create-payment-link`, `start-payment-link-pay-pal-session`,
   `complete-payment-link`, `abandon-payment-link-payment`) answer 400
-  `The workflow <id> belongs to the payment link; use the routes of the payment link instead`.
+  `The workflow <id> belongs to the payment link; use the routes of the payment link instead`. The check goes by ID
+  only: a workflow that your shop or another plugin registers under its own ID is not refused, even if it runs one of
+  these.
 - `DELETE /admin/payment-collections/:id` waits until a running completion of the collection ends and answers 400
   `paypal_payment_held` while PayPal holds money for a PayPal session that has started a charge, for example after a
   lost answer to a capture; otherwise the payment would stay at PayPal without an order.

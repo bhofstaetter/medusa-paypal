@@ -687,8 +687,8 @@ medusaIntegrationTestRunner({
     // Cart workflows run through the admin run route skip the cart routes' held check; refresh deletes the sessions in
     // parallel with raising the collection amount (refresh-payment-collection.js 2.24.1:114-116). deletePayment refuses
     // while PayPal holds the money, but Medusa keeps the raised amount (measured: 110 -> 210 after add-to-cart).
-    // create-cart-credit-lines deletes no session but lowers the cart total (110 -> 100) under the held collection, so the
-    // capture webhook could no longer complete the cart
+    // create-cart-credit-lines deletes no session but would lower the cart total under the held collection, and the link
+    // workflows would unlink the collection; either way the capture webhook could no longer complete the cart
     it.each([
       [
         addToCartWorkflowId,
