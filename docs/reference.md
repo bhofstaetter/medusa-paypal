@@ -28,8 +28,8 @@ The docs and examples use these exports:
 `@bhofstaetter/medusa-paypal/paypal-checkout` exports more: `assertPayPalCaptureIsFull`,
 `assertPayPalSessionsMatchCart`, `validateCartCompletion`, `paymentSessionDataWithCartDetails`,
 `paymentSessionDataWithOrderDetails`, `assertOrderPayPalPaymentIsCaptured`, `assertWorkflowIsNotLocked`,
-`findOrderIdOf`, `assertPayPalHoldsNoPaymentOf`, `withCompletionOfCollectionLocked`, `recordCartFundingSource`,
-`recordPayPalFundingSource`, `payPalClientOf`, `payPalSettingsOf`, `payPalWebhookIdOf`,
+`findOrderIdOf`, `assertPayPalHoldsNoPaymentOf`, `restoreCollectionAmountOfCart`, `withCompletionOfCollectionLocked`,
+`recordCartFundingSource`, `recordPayPalFundingSource`, `payPalClientOf`, `payPalSettingsOf`, `payPalWebhookIdOf`,
 `deleteUnauthorizedPayPalSessionsOf`, `refundPaymentExclusively`, `REFUND_BUSY_CODE`, `executeLocked`, `executeOnce`,
 `isOrderOfPaymentCanceled`, `refundPaymentOfCanceledOrderWorkflow`, `emitPayPalAlert` and the types `OrderEditTarget`
 and `PaymentHolder`. The plugin's own middlewares, routes, workflows and reconciliation use them. The docs describe no
