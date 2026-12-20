@@ -13,6 +13,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
+import { errorBody } from '../src/providers/paypal/__tests__/unrecordable';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -186,10 +187,14 @@ medusaIntegrationTestRunner({
       const started = new Promise<void>((resolve) => {
         captureStarted = resolve;
       });
-      // shorter than the 5 s that Medusa's create-payment-sessions waits for the cart lock
+      const orderCreations = () =>
+        paypal.calls.filter((call) => call.method === 'POST' && call.path === '/v2/checkout/orders').length;
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = async () => {
+        const before = orderCreations();
         captureStarted?.();
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        // Without a lock the new session replaces this one at once and creates its PayPal order; under Medusa's cart lock
+        // it waits, and the capture ends after 1.5 s, well within the 5 s Medusa's create-payment-sessions waits
+        await eventually(async () => (orderCreations() > before ? true : undefined), 1500).catch(() => false);
         return capture();
       };
 
@@ -298,6 +303,65 @@ medusaIntegrationTestRunner({
       await release();
 
       expect([answeredWhileLocked, (await session).status]).toEqual([false, 200]);
+    });
+
+    it('changes the cart and switches the provider while PayPal is down, for a session that holds no money', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      for (const route of [`GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`, 'POST /v2/checkout/orders']) {
+        paypal.routes[route] = { status: 503, body: errorBody('SERVICE_UNAVAILABLE') };
+      }
+      await updateRegionsWorkflow(getContainer()).run({
+        input: {
+          selector: { id: store.regionId },
+          update: { payment_providers: [PAYPAL_PROVIDER_ID, 'pp_system_default'] },
+        },
+      });
+      const callsBefore = paypal.calls.length;
+
+      const changed = await api.post(
+        `/store/carts/${cartId}/line-items`,
+        { variant_id: store.variantId, quantity: 1 },
+        { headers: store.headers, validateStatus: () => true },
+      );
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const switched = await api.post(
+        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        { provider_id: 'pp_system_default' },
+        { headers: store.headers, validateStatus: () => true },
+      );
+
+      expect({
+        changed: changed.status,
+        switched: switched.status,
+        providers: switched.data.payment_collection?.payment_sessions.map(
+          (session: { provider_id: string }) => session.provider_id,
+        ),
+        paypalCalls: paypal.calls.slice(callsBefore),
+      }).toEqual({ changed: 200, switched: 200, providers: ['pp_system_default'], paypalCalls: [] });
+    });
+
+    it('refuses to complete a cart whose shipping address no longer matches the PayPal session', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      const session = await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      // The session's details were read outside any lock, before the address changed
+      const cart = getContainer().resolve(Modules.CART);
+      const { shipping_address } = await cart.retrieveCart(cartId, { relations: ['shipping_address'] });
+      await cart.updateAddresses([{ id: shipping_address?.id ?? '', address_1: 'Other street 2' }]);
+
+      const refused = await completeCart(api, store, cartId);
+
+      expect([refused.status, refused.data.message]).toEqual([
+        400,
+        `PayPal payment session ${session.id}: the shipping address changed after PayPal approval; start a new payment`,
+      ]);
+      expect(paypal.calls.map((call) => `${call.method} ${call.path}`)).not.toContain(
+        `POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`,
+      );
     });
 
     it('keeps the cart open while the buyer has not approved, and completes it after approval', async () => {
