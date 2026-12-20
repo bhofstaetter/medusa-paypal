@@ -276,8 +276,9 @@ characters of RFC 3986 (letters, digits, `-._~!$&'()*+,;=:@/?` and `%` with two 
 other value at startup. The sandbox refused backslashes, white space, control characters, `|`, `^`, `{`, `[` in the path
 and a broken `%` only when an order was created, and it took `https://shop.example@evil.example/` and sent the buyer to
 `evil.example`. It took URLs of 8000 characters; the plugin sets no length limit. Then every new PayPal order gets the
-URLs with `user_action: PAY_NOW`, and the payment session's data has `approve_url`, PayPal's https link for the buyer.
-PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
+URLs with `user_action: PAY_NOW`, also an order the buyer pays with the buttons; the buttons' popup looks the same as
+without the options (measured in the sandbox). The payment session's data has `approve_url`, PayPal's https link for the
+buyer. PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
 payment-link route hands out no `approve_url`, and the buttons never use the URLs: after approval PayPal's popup, or the
 overlay the JS SDK opens when the popup is blocked, closes and `onApprove` runs; after cancel the popup closes and the
 page stays (measured in the sandbox, with and without the options). Keep `token` and `PayerID` out of the URLs' own
