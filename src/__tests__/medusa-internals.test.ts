@@ -266,17 +266,32 @@ describe('routes of Medusa that the plugin extends', () => {
     );
   });
 
-  it('answers with an order only on the store routes that hide the payment-link token (middlewares.ts)', () => {
+  it('hides the payment-link token on every store route whose fields reach a payment collection (middlewares.ts)', () => {
     const storeRoot = join(medusaRoot, 'dist/api/store');
-    const answering = readdirSync(storeRoot, { recursive: true, encoding: 'utf8' })
-      .filter((file) => file.endsWith('route.js') && /\borders?: /.test(readFileSync(join(storeRoot, file), 'utf8')))
-      .map((file) => `/store/${dirname(file).replace(/\[(\w+)\]/g, ':$1')}`);
+    const files = readdirSync(storeRoot, { recursive: true, encoding: 'utf8' });
+    const read = (file: string) => readFileSync(join(storeRoot, file), 'utf8');
+    // Store routes take their fields from the query config of their area; metadata comes along with *payment_collection(s)
+    const reaching = files
+      .filter((file) => file.endsWith('query-config.js') && /payment_collections?\b/.test(read(file)))
+      .map((file) => `/store/${dirname(file)}`);
     const { routes } = defineMiddlewares as unknown as {
       routes: { matcher: string; middlewares: { name: string }[] }[];
     };
     const hiding = routes
-      .filter(({ middlewares }) => middlewares.some(({ name }) => name === 'hidePaymentLinkFromStoreOrders'))
+      .filter(({ middlewares }) => middlewares.some(({ name }) => name === 'hidePaymentLinkTokens'))
       .map(({ matcher }) => matcher);
-    expect(answering.toSorted()).toStrictEqual(hiding.toSorted());
+    const covered = (path: string) =>
+      hiding.some((matcher) => (matcher.endsWith('*') ? path.startsWith(matcher.slice(0, -1)) : path === matcher));
+    const exposed = files
+      .filter((file) => file.endsWith('route.js'))
+      .map((file) => `/store/${dirname(file).replace(/\[(\w+)\]/g, ':$1')}`)
+      .filter((path) => reaching.some((area) => path.startsWith(area)))
+      .filter((path) => !covered(path));
+    expect({ reaching: reaching.toSorted(), exposed }).toStrictEqual({
+      reaching: ['/store/carts', '/store/orders'],
+      exposed: [],
+    });
+    // the payment-collection routes answer with the collection itself and allow no metadata field
+    expect(read('payment-collections/query-config.js')).not.toContain('metadata');
   });
 });

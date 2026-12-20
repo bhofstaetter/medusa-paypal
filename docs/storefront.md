@@ -140,9 +140,8 @@ checkout page shows the order on the next load if the cart was completed in the 
 completed cart creates nothing and returns its order. While the first completion still runs, a second one waits up to 30
 seconds for it. Otherwise the buyer learns about the order from the order confirmation.
 
-Store responses that contain an order have no `payment_link_token` in the `metadata` of their payment collections. This
-applies to `GET /store/orders`, `GET /store/orders/:id`, `POST /store/orders/:id/transfer/*` and
-`POST /store/carts/:id/complete`.
+Store responses of the cart and order routes (`/store/carts*`, `/store/orders*`) have no `payment_link_token` in the
+`metadata` of their payment collections.
 
 ### PayPal holds money
 

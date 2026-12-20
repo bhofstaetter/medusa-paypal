@@ -197,22 +197,12 @@ function rejectNewOrderPaymentCollection(_req: MedusaRequest, _res: MedusaRespon
   next();
 }
 
-function hidePaymentLinkFromStoreOrders(_req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
-  // filtering req.queryConfig.fields is not enough: getOrderDetailWorkflow always adds payment_collections.*
+function hidePaymentLinkTokens(_req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  // Filtering req.queryConfig.fields is not enough: the default fields and fields queries include payment collections
   const send = res.json.bind(res);
   res.json = (body: unknown) => send(withoutPaymentLinkTokens(body));
   next();
 }
-
-const storeOrderRoutes = [
-  { matcher: '/store/orders', method: 'GET' },
-  { matcher: '/store/orders/:id', method: 'GET' },
-  { matcher: '/store/orders/:id/transfer/request', method: 'POST' },
-  { matcher: '/store/orders/:id/transfer/cancel', method: 'POST' },
-  { matcher: '/store/orders/:id/transfer/accept', method: 'POST' },
-  { matcher: '/store/orders/:id/transfer/decline', method: 'POST' },
-  { matcher: '/store/carts/:id/complete', method: 'POST' },
-] as const;
 
 const orderChangeRoutes = [
   { matcher: '/admin/order-edits/:id/confirm', target: 'order' },
@@ -284,11 +274,9 @@ export default defineMiddlewares({
       ],
     },
     { matcher: '/admin/payment-collections', methods: ['POST'], middlewares: [rejectNewOrderPaymentCollection] },
-    ...storeOrderRoutes.map(({ matcher, method }) => ({
-      matcher,
-      methods: [method],
-      middlewares: [hidePaymentLinkFromStoreOrders],
-    })),
+    // Medusa's store fields reach payment collections with their metadata only under carts and orders
+    { matcher: '/store/carts*', middlewares: [hidePaymentLinkTokens] },
+    { matcher: '/store/orders*', middlewares: [hidePaymentLinkTokens] },
     ...orderChangeRoutes.map(({ matcher, target }) => ({
       matcher,
       methods: ['POST' as const],
