@@ -122,12 +122,18 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
   // the error handler that answers a refusal sees other req.params
   const cartId = req.params['id'] ?? '';
   const end = res.end.bind(res);
+  // headersSent stays false while the end is held back: a later end (next(err) after the answer) is ignored
+  let held = false;
   // res.end has three overloads; the arguments pass through unchanged
   Object.assign(res, {
     end: (...args: unknown[]): unknown => {
+      if (held) {
+        return res;
+      }
       if (res.statusCode < 400) {
         return Reflect.apply(end, res, args);
       }
+      held = true;
       // never rejects: a failed restore is logged
       void restoreCollectionAmountOfCart(deps, cartId).then(() => Reflect.apply(end, res, args));
       return res;
