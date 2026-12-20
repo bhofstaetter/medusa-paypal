@@ -180,7 +180,7 @@ When an alert advises it, or after an outage.
 Only when Medusa shows less refunded than PayPal. This is the case with the alert `refund-not-recorded`, or when
 reconciliation missed the refund ([limit](admin.md#refund)). **Do not use the refund button in the admin:** it starts a
 new refund at PayPal, and while PayPal holds an unrecorded refund the provider rejects it with 400. Recording through
-the API with the key `paypal-refund:<refund ID>` only books the refund; PayPal pays nothing.
+the API with the key `paypal-refund:<refund ID>:<amount>` only books the refund; PayPal pays nothing.
 
 Example with invented values: order of 49.90 €, 12.50 € refunded in the PayPal account.
 
@@ -200,15 +200,16 @@ Example with invented values: order of 49.90 €, 12.50 € refunded in the PayP
 
    ```sh
    curl -s -X POST -H "Authorization: Bearer <admin-token>" -H "Content-Type: application/json" \
-     --data '{"amount":12.5,"idempotency_key":"paypal-refund:1JU08902781691411"}' \
+     --data '{"amount":12.5,"idempotency_key":"paypal-refund:1JU08902781691411:12.50"}' \
      "https://<backend>/admin/payments/pay_01XYZ…/refund"
    ```
 
    The provider records only if the refund belongs to this capture, is `COMPLETED`, is not yet recorded and the amount
    matches. Otherwise it answers 400 with a reason, and nothing is booked.
 
-5. If Medusa says the key already exists with a different amount, an earlier attempt used a wrong amount. Repeat with a
-   suffix: `paypal-refund:1JU08902781691411:2`. Everything after the second `:` is ignored.
+5. If the provider names a smaller amount to send, send that amount and put it into the key as well. Medusa refuses a
+   key it already knows with a different amount, even after a failed attempt. Everything after the second `:` is ignored
+   by the provider.
 
 Afterwards the lock against new Medusa refunds of this payment is lifted.
 

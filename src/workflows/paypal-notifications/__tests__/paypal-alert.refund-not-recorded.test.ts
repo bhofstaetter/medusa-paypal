@@ -31,15 +31,17 @@ describe('instruction for a refund PayPal made that Medusa did not record', () =
     const [feed] = paypalAlertNotificationsOf(alertOf('refund-not-recorded'), undefined, 'de');
 
     expect(feed?.data?.['description']).toMatch(
-      /Admin-API.*paypal-refund:<Erstattungs-Id>.*als amount genau ihrem Betrag/,
+      /Admin-API.*paypal-refund:<Erstattungs-Id>:<Betrag>.*als amount genau ihrem Betrag/,
     );
   });
 
-  it('tells to record with a suffixed key when Medusa locked the plain one', () => {
+  it('puts the amount sent into the key, also a smaller one Medusa names, so that a key never meets another amount', () => {
     const [feed] = paypalAlertNotificationsOf(alertOf('refund-not-recorded'), undefined, 'de');
+    const description = String(feed?.data?.['description']);
 
-    expect(feed?.data?.['description']).toContain(
-      'Meldet Medusa, der Schlüssel existiere schon mit anderem Betrag, den Aufruf mit Zusatz wie paypal-refund:<Erstattungs-Id>:2 wiederholen.',
-    );
+    expect([
+      description.includes('genau diesen Betrag senden, auch im Schlüssel.'),
+      description.includes('Zusatz'),
+    ]).toEqual([true, false]);
   });
 });

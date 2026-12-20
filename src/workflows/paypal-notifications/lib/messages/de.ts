@@ -121,7 +121,7 @@ export const deMessages = {
     ],
     'refund-not-recorded': [
       'Eine Erstattung bei PayPal konnte nicht vollständig in Medusa verbucht werden.',
-      'Was tun: nicht im Admin erstatten, das zahlt erneut über PayPal aus; die Erstattungen zur capture_id in PayPal mit den in Medusa gebuchten vergleichen. Nur wenn Medusa weniger erstattet führt als PayPal, die fehlende Erstattung über die Admin-API nachtragen: POST /admin/payments/<payment_id>/refund (payment_id unten) mit idempotency_key paypal-refund:<Erstattungs-Id> und als amount genau ihrem Betrag in der Hauptwährungseinheit (4.5 = 4,50 €); PayPal erstattet dabei nicht erneut. Lehnt Medusa das ab und nennt einen kleineren Betrag, der nicht durch bei PayPal gescheiterte Erstattungen gedeckt ist, genau diesen Betrag senden. Meldet Medusa, der Schlüssel existiere schon mit anderem Betrag, den Aufruf mit Zusatz wie paypal-refund:<Erstattungs-Id>:2 wiederholen.',
+      'Was tun: nicht im Admin erstatten, das zahlt erneut über PayPal aus; die Erstattungen zur capture_id in PayPal mit den in Medusa gebuchten vergleichen. Nur wenn Medusa weniger erstattet führt als PayPal, die fehlende Erstattung über die Admin-API nachtragen: POST /admin/payments/<payment_id>/refund (payment_id unten) mit idempotency_key paypal-refund:<Erstattungs-Id>:<Betrag> und als amount genau ihrem Betrag in der Hauptwährungseinheit (4.5 = 4,50 €); PayPal erstattet dabei nicht erneut. Lehnt Medusa das ab und nennt einen kleineren Betrag, der nicht durch bei PayPal gescheiterte Erstattungen gedeckt ist, genau diesen Betrag senden, auch im Schlüssel.',
     ],
     'PAYMENT.CAPTURE.PENDING': [
       'PayPal prüft einen Einzug noch (PENDING); das Geld ist noch nicht beim Shop.',

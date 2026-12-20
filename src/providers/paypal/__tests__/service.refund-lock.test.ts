@@ -147,20 +147,23 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     mockPayPal({ ...capturedOrderRoute(otherMedusaRefund, payPalRefund({ id: 'REF8' })), ...refundRoute });
 
     await expect(refund()).rejects.toThrow(
-      'PayPal holds refund REF8 that Medusa has not booked; if Medusa shows less refunded for this payment than PayPal, record it first with idempotency key paypal-refund:REF8 (if Medusa answers that the key already exists for a different amount, append a suffix such as :2 to the key), then refund only what is still owed; if Medusa shows as much refunded as PayPal, refund further amounts of this payment directly in PayPal; reconciliation records them; PayPal also holds refund REF9 of another Medusa refund: do not record it now, once the refunds above are recorded a retry tells how to handle it (capture CAP1)',
+      'PayPal holds refund REF8 that Medusa has not booked; if Medusa shows less refunded for this payment than PayPal, record it first with idempotency key paypal-refund:REF8:3.00, then refund only what is still owed; if Medusa shows as much refunded as PayPal, refund further amounts of this payment directly in PayPal; reconciliation records them; PayPal also holds refund REF9 of another Medusa refund: do not record it now, once the refunds above are recorded a retry tells how to handle it (capture CAP1)',
     );
   });
 
   it.each([
     ['a foreign refund', payPalRefund({ id: 'REF9' })],
     ['an older Medusa refund without key', payPalRefund({ id: 'REF9', custom_id: 'medusa-refund' })],
-  ])('tells to retry recording %s with a suffixed key when Medusa locked the plain one', async (_name, held) => {
-    mockPayPal({ ...capturedOrderRoute(held), ...refundRoute });
+  ])(
+    'names the amount in the key to record %s, so that Medusa never sees the key with another amount',
+    async (_name, held) => {
+      mockPayPal({ ...capturedOrderRoute(held), ...refundRoute });
 
-    await expect(refund()).rejects.toThrow(
-      'if Medusa answers that the key already exists for a different amount, append a suffix such as :2 to the key',
-    );
-  });
+      await expect(refund()).rejects.toMatchObject({
+        message: expect.stringMatching(/^(?!.*suffix).*with idempotency key paypal-refund:REF9:3\.00[,;]/),
+      });
+    },
+  );
 
   const failedMedusaRefund = payPalRefund({ id: 'REF1', status: 'FAILED', custom_id: 'medusa-refund.refund_0' });
   const afterFailedRefund = sessionData({ capture_id: 'CAP1', paypal_refund_ids: ['REF1'] });
@@ -183,7 +186,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     const calls = mockPayPal({ ...capturedOrderRoute(failedMedusaRefund, replacement('5.00')), ...refundRoute });
 
     await expect(refund(afterFailedRefund)).rejects.toThrow(
-      'PayPal refunds REF2 exceed refunds REF1 that Medusa booked and that failed at PayPal; if Medusa shows less refunded for this payment than PayPal, record REF2 with idempotency key paypal-refund:REF2 and amount 2.00 EUR (if Medusa answers that the key already exists for a different amount, append a suffix such as :2 to the key) (capture CAP1)',
+      'PayPal refunds REF2 exceed refunds REF1 that Medusa booked and that failed at PayPal; if Medusa shows less refunded for this payment than PayPal, record REF2 with idempotency key paypal-refund:REF2:2.00 and amount 2.00 EUR (capture CAP1)',
     );
     expect(calls.map((call) => call.method)).toEqual(['GET']);
   });
@@ -197,7 +200,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     });
 
     await expect(refund(afterFailedRefund)).rejects.toThrow(
-      'PayPal refunds REF2 exceed refunds REF1 that Medusa booked and that failed at PayPal; if Medusa shows less refunded for this payment than PayPal, record REF2 with idempotency key paypal-refund:REF2 and amount 2.00 EUR (if Medusa answers that the key already exists for a different amount, append a suffix such as :2 to the key); PayPal also holds refund REF9 of another Medusa refund: do not record it now, once the refunds above are recorded a retry tells how to handle it (capture CAP1)',
+      'PayPal refunds REF2 exceed refunds REF1 that Medusa booked and that failed at PayPal; if Medusa shows less refunded for this payment than PayPal, record REF2 with idempotency key paypal-refund:REF2:2.00 and amount 2.00 EUR; PayPal also holds refund REF9 of another Medusa refund: do not record it now, once the refunds above are recorded a retry tells how to handle it (capture CAP1)',
     );
   });
 
@@ -232,7 +235,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     });
 
     await expect(refund(afterFailedRefund)).rejects.toThrow(
-      `with idempotency key ${hash} (without a key: with id ${hash}; a 64-character hex value is the SHA-256 of the key): if it is booked, do not record REF8 and refund further amounts of this payment directly in PayPal, reconciliation records them; if there is none, send the refund again with idempotency key ${hash} and amount 3.00 EUR (if only the SHA-256 is known: only if Medusa shows less refunded for this payment than PayPal, use idempotency key paypal-refund:REF8 instead, with a suffix such as :2 if Medusa answers that it already exists for a different amount) (capture CAP1)`,
+      `with idempotency key ${hash} (without a key: with id ${hash}; a 64-character hex value is the SHA-256 of the key): if it is booked, do not record REF8 and refund further amounts of this payment directly in PayPal, reconciliation records them; if there is none, send the refund again with idempotency key ${hash} and amount 3.00 EUR (if only the SHA-256 is known: only if Medusa shows less refunded for this payment than PayPal, use idempotency key paypal-refund:REF8:3.00 instead) (capture CAP1)`,
     );
   });
 
@@ -328,7 +331,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     }).toEqual({ methods: ['GET', 'POST'], ids: ['REF1', 'REF2', 'REF3'], booked: { REF2: '1.00' } });
   });
 
-  it.each(['paypal-refund:REF9', 'paypal-refund:REF9:2'])(
+  it.each(['paypal-refund:REF9', 'paypal-refund:REF9:2', 'paypal-refund:REF9:3.00'])(
     'refuses to take its own PayPal refund again after it was recorded under %s',
     async (recordKey) => {
       const own = payPalRefund({ id: 'REF9', custom_id: 'medusa-refund.refund_1' });
@@ -344,7 +347,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
       await expect(refund(recorded.data)).rejects.toMatchObject({
         type: MedusaError.Types.NOT_ALLOWED,
         message:
-          'PayPal refund REF9 of this Medusa refund is already booked in Medusa under idempotency key paypal-refund:REF9; do not retry it (capture CAP1)',
+          'PayPal refund REF9 of this Medusa refund is already booked in Medusa under an idempotency key starting with paypal-refund:REF9; do not retry it (capture CAP1)',
       });
       expect(calls.map((call) => call.method)).toEqual(['GET']);
     },
@@ -358,7 +361,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     const later = payPalRefund({ id: 'REF5', amount: { currency_code: 'EUR', value: '2.00' } });
     const calls = mockPayPal({ ...capturedOrderRoute(failedMedusaRefund, replacement('4.00'), later), ...refundRoute });
 
-    await expect(refund(recorded.data)).rejects.toThrow(/refunds REF5 .*paypal-refund:REF5 and amount 2.00 EUR/);
+    await expect(refund(recorded.data)).rejects.toThrow(/refunds REF5 .*paypal-refund:REF5:2.00 and amount 2.00 EUR/);
     expect(calls.map((call) => call.method)).toEqual(['GET']);
   });
 

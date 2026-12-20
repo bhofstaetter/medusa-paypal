@@ -121,7 +121,7 @@ export const enMessages = {
     ],
     'refund-not-recorded': [
       'A refund at PayPal could not be fully recorded in Medusa.',
-      'What to do: do not refund in the admin, that pays out again through PayPal; compare the refunds for the capture_id in PayPal with those recorded in Medusa. Only if Medusa lists less refunded than PayPal, record the missing refund through the admin API: POST /admin/payments/<payment_id>/refund (payment_id below) with idempotency_key paypal-refund:<refund id> and exactly its amount as amount in the main currency unit (4.5 = €4.50); PayPal does not refund again. If Medusa refuses and names a smaller amount not covered by refunds that failed at PayPal, send exactly that amount. If Medusa reports that the key already exists with a different amount, repeat the call with a suffix such as paypal-refund:<refund id>:2.',
+      'What to do: do not refund in the admin, that pays out again through PayPal; compare the refunds for the capture_id in PayPal with those recorded in Medusa. Only if Medusa lists less refunded than PayPal, record the missing refund through the admin API: POST /admin/payments/<payment_id>/refund (payment_id below) with idempotency_key paypal-refund:<refund id>:<amount> and exactly its amount as amount in the main currency unit (4.5 = €4.50); PayPal does not refund again. If Medusa refuses and names a smaller amount not covered by refunds that failed at PayPal, send exactly that amount, in the key as well.',
     ],
     'PAYMENT.CAPTURE.PENDING': [
       'PayPal is still reviewing a capture (PENDING); the money is not with the shop yet.',

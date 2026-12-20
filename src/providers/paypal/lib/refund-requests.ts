@@ -59,7 +59,7 @@ async function bookingGapOf(client: PayPalClient, data: Record<string, unknown>)
 const idsOf = (refunds: PayPalRefundDetails[]) => refunds.map((refund) => refund.id).join(', ');
 
 const recordedKeysOf = (refunds: PayPalRefundDetails[]) =>
-  refunds.map((refund) => recordedRefundKeyOf(refund.id)).join(', ');
+  refunds.map((refund) => recordedRefundKeyOf(refund.id, refund.amount?.value)).join(', ');
 
 type BookingGap = Awaited<ReturnType<typeof bookingGapOf>>;
 
@@ -97,22 +97,20 @@ export async function confirmExternalRefund(
 
 const ONLY_IF_MEDUSA_SHOWS_LESS = 'if Medusa shows less refunded for this payment than PayPal';
 const SHA256_HEX = /^[0-9a-f]{64}$/;
-const SUFFIX_IF_KEY_LOCKED =
-  'if Medusa answers that the key already exists for a different amount, append a suffix such as :2 to the key';
 const IF_MEDUSA_SHOWS_AS_MUCH =
   'if Medusa shows as much refunded as PayPal, refund further amounts of this payment directly in PayPal; reconciliation records them';
 
 function unbookedMedusaRefundAdviceOf(refund: PayPalRefundDetails): string {
   const intro = `PayPal holds refund ${refund.id} of another Medusa refund that Medusa has not booked yet; if a refund is in progress retry shortly, otherwise`;
-  const recordedKey = recordedRefundKeyOf(refund.id);
+  const recordedKey = recordedRefundKeyOf(refund.id, refund.amount?.value);
   const key = medusaRefundKeyOf(refund);
   if (key === undefined) {
-    return `${intro} ${ONLY_IF_MEDUSA_SHOWS_LESS}, record it with idempotency key ${recordedKey} (${SUFFIX_IF_KEY_LOCKED}); ${IF_MEDUSA_SHOWS_AS_MUCH}`;
+    return `${intro} ${ONLY_IF_MEDUSA_SHOWS_LESS}, record it with idempotency key ${recordedKey}; ${IF_MEDUSA_SHOWS_AS_MUCH}`;
   }
   const isHash = SHA256_HEX.test(key);
   const keyHint = `without a key: with id ${key}${isHash ? '; a 64-character hex value is the SHA-256 of the key' : ''}`;
   const hashFallback = isHash
-    ? ` (if only the SHA-256 is known: only ${ONLY_IF_MEDUSA_SHOWS_LESS}, use idempotency key ${recordedKey} instead, with a suffix such as :2 if Medusa answers that it already exists for a different amount)`
+    ? ` (if only the SHA-256 is known: only ${ONLY_IF_MEDUSA_SHOWS_LESS}, use idempotency key ${recordedKey} instead)`
     : '';
   return `${intro} look in Medusa for a refund of this payment with idempotency key ${key} (${keyHint}): if it is booked, do not record ${refund.id} and refund further amounts of this payment directly in PayPal, reconciliation records them; if there is none, send the refund again with idempotency key ${key} and amount ${refund.amount?.value} ${refund.amount?.currency_code}${hashFallback}`;
 }
@@ -135,16 +133,16 @@ function lockedMessageOf(gap: BookingGap, currencyCode: string): string {
       : '';
   if (replacesFailed) {
     const excess = valueOfCents(bookableCentsOf(bookable, gap), currencyCode);
-    return `PayPal refunds ${idsOf(madeInPayPal)} exceed refunds ${idsOf(gap.failedBooked)} that Medusa booked and that failed at PayPal; ${ONLY_IF_MEDUSA_SHOWS_LESS}, record ${bookable.id} with idempotency key ${recordedRefundKeyOf(bookable.id)} and amount ${excess} ${currencyCode} (${SUFFIX_IF_KEY_LOCKED})${otherMedusaNote}`;
+    return `PayPal refunds ${idsOf(madeInPayPal)} exceed refunds ${idsOf(gap.failedBooked)} that Medusa booked and that failed at PayPal; ${ONLY_IF_MEDUSA_SHOWS_LESS}, record ${bookable.id} with idempotency key ${recordedRefundKeyOf(bookable.id, excess)} and amount ${excess} ${currencyCode}${otherMedusaNote}`;
   }
-  return `PayPal holds refund ${idsOf(madeInPayPal)} that Medusa has not booked; ${ONLY_IF_MEDUSA_SHOWS_LESS}, record it first with idempotency key ${recordedKeysOf(madeInPayPal)} (${SUFFIX_IF_KEY_LOCKED}), then refund only what is still owed; ${IF_MEDUSA_SHOWS_AS_MUCH}${otherMedusaNote}`;
+  return `PayPal holds refund ${idsOf(madeInPayPal)} that Medusa has not booked; ${ONLY_IF_MEDUSA_SHOWS_LESS}, record it first with idempotency key ${recordedKeysOf(madeInPayPal)}, then refund only what is still owed; ${IF_MEDUSA_SHOWS_AS_MUCH}${otherMedusaNote}`;
 }
 
 function assertNotRecordedSeparately(refundId: string, data: Record<string, unknown>, captureId: string): void {
   if (Object.hasOwn(bookedRefundValuesOf(data), refundId)) {
     throw new MedusaError(
       MedusaError.Types.NOT_ALLOWED,
-      `PayPal refund ${refundId} of this Medusa refund is already booked in Medusa under idempotency key ${recordedRefundKeyOf(refundId)}; do not retry it (capture ${captureId})`,
+      `PayPal refund ${refundId} of this Medusa refund is already booked in Medusa under an idempotency key starting with ${recordedRefundKeyOf(refundId)}; do not retry it (capture ${captureId})`,
     );
   }
 }

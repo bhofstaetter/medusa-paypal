@@ -40,13 +40,15 @@ export function medusaRefundKeyOf(refund: { custom_id?: string }): string | unde
 
 const RECORDED_KEY_PREFIX = 'paypal-refund:';
 
-export const recordedRefundKeyOf = (paypalRefundId: string) => `${RECORDED_KEY_PREFIX}${paypalRefundId}`;
+// With the amount in the key, Medusa never meets the key with another amount, which it refuses even after a failed attempt
+export const recordedRefundKeyOf = (paypalRefundId: string, value?: string) =>
+  `${RECORDED_KEY_PREFIX}${paypalRefundId}${value === undefined ? '' : `:${value}`}`;
 
 export function recordedRefundIdOf(idempotencyKey: string | undefined): string | undefined {
   const suffixed = idempotencyKey?.startsWith(RECORDED_KEY_PREFIX)
     ? idempotencyKey.slice(RECORDED_KEY_PREFIX.length)
     : '';
-  // Medusa locks a key after a rejected booking for every other amount (resolveRefundRequest_)
+  // paypal-refund:<id>:<amount>; older keys carry nothing or a counter such as :2 after the id
   const id = suffixed.split(':')[0] ?? '';
   return id === '' ? undefined : id;
 }
