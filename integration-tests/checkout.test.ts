@@ -83,13 +83,13 @@ medusaIntegrationTestRunner({
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
       expect(hook.status).toBe(200);
 
+      // the order is linked before the workflow has set completed_at and written the captured payment
       const placed = await eventually(async () => {
         const cart = await sessionsOfCart(getContainer(), cartId);
-        return cart.order ? cart : undefined;
+        const [paying] = cart.payment_collection.payment_sessions;
+        return cart.order && cart.completed_at && paying.payment?.captured_at ? cart : undefined;
       });
       const [paidSession] = placed.payment_collection.payment_sessions;
-      expect(placed.completed_at).not.toBeNull();
-      expect(paidSession.payment.captured_at).not.toBeNull();
       expect(paidSession.payment.refunds).toEqual([]);
       expect(paypal.calls.filter((call) => call.path.includes('/refund'))).toEqual([]);
     });
