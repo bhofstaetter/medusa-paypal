@@ -495,35 +495,34 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const store = await seedStore(container);
       const paypal = fakePayPal();
-      const cartId = await createCart(api, store);
-      await startPayPalSession(api, store, cartId);
-      paypal.state.status = 'APPROVED';
-      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-      await completeCart(api, store, cartId);
+      const cartId = await paidPayPalCart(store, paypal);
       const payment = await paymentOfCart(container, cartId);
-      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      const key = `payment-refund:${payment.id}`;
       let finishOtherRefund: (() => void) | undefined;
       const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
       await new Promise<void>((held) => {
-        void locking.execute(`payment-refund:${payment.id}`, () => (held(), otherRefund), { timeout: 5 });
+        void locking.execute(key, () => (held(), otherRefund), { timeout: 5 });
       });
+      const execute = vi.spyOn(locking, 'execute');
       const hangUp = new AbortController();
       const refund = api
         .post(`/admin/payments/${payment.id}/refund`, { amount: 30 }, { headers, signal: hangUp.signal })
         .catch((error: unknown) => error);
-      // the request waits for the lock by now
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      // the request waits for the lock: the plugin asked for it while the other refund holds it
+      await vi.waitFor(() => expect(execute.mock.calls.map(([called]) => called)).toEqual([key]), { timeout: 30_000 });
       hangUp.abort();
       await refund;
-      // the server sees the hang-up, then the other refund ends
+      // the server sees the hang-up; were it later, the refund would start and the test fail, it cannot pass by it
       await new Promise((resolve) => setTimeout(resolve, 500));
       finishOtherRefund?.();
-      // the waiting refund takes the lock and ends before the test can take it
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      await locking.execute(`payment-refund:${payment.id}`, async () => {}, { timeout: 30 });
+      // the waiting refund takes the lock and ends
+      await execute.mock.results[0]?.value;
+      const keys = execute.mock.calls.map(([called]) => called);
+      execute.mockRestore();
 
+      expect(keys).toEqual([key]);
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
       expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
     }, 90_000);
