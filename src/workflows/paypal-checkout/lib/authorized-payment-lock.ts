@@ -73,8 +73,9 @@ const LOCKED_WORKFLOW_IDS = new Set([
   'cancel-payment-collection',
 ]);
 
-// these move PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route and the
-// completion lock (process-payment takes the amount from its input; mark-as-paid takes any provider_id)
+// These capture or refund PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route
+// and, for mark-as-paid, the completion lock its route holds (process-payment takes the amount from its input).
+// cancel-order stays open on purpose: the admin cancel route runs the same workflow (docs/admin.md "Cancel").
 const MONEY_WORKFLOW_IDS = new Set([
   capturePaymentWorkflowId,
   refundPaymentWorkflowId,

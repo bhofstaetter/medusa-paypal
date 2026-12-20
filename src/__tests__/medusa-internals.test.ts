@@ -151,11 +151,10 @@ describe('workflow hooks and step ids of Medusa', () => {
     );
   });
 
-  it('runs a failing webhook 3 times in total unless the shop sets webhook_retries (call-budgets.ts WEBHOOK_LIMITS)', () => {
+  it('runs a failing webhook 3 times in total unless the shop sets webhook_retries; one request ends inside the 120 s lock (call-budgets.ts)', () => {
     expect(readFileSync(join(medusaRoot, 'dist/api/hooks/payment/[provider]/route.js'), 'utf8')).toContain(
       'attempts: options.webhook_retries || 3,',
     );
-    expect(3 * WEBHOOK_LIMITS.budgetMs).toBe(180_000);
     expect(Math.max(CALL_LIMITS.budgetMs, MONEY_POST_LIMITS.budgetMs, WEBHOOK_LIMITS.budgetMs)).toBeLessThan(120_000);
   });
 

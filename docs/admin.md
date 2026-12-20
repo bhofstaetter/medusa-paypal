@@ -88,9 +88,9 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
 - The plugin also refunds on canceled orders through this route, although Medusa itself would refuse there. It records
   the refund in the order's transactions. Unlike Medusa's own refund, it books no credit line for the part of the refund
   that exceeds what the order owes the customer.
-- **Do not cancel an order while a refund of the same order is running.** Cancel and admin API workflow runs refund
-  without the lock against concurrent refunds. If they overlap with another refund of the same payment, Medusa can lose
-  a refund ID. The lock against unrecorded PayPal refunds then blocks further refunds.
+- **Do not cancel an order while a refund of the same order is running.** Cancel refunds without the lock against
+  concurrent refunds. If they overlap with another refund of the same payment, Medusa can lose a refund ID. The lock
+  against unrecorded PayPal refunds then blocks further refunds.
 
 **Refunded in PayPal after all.** Reconciliation records the refund in Medusa without refunding again, as soon as the
 webhook `PAYMENT.CAPTURE.REFUNDED` arrives. Without the webhook, it takes longer: PayPal lists the refund in Transaction

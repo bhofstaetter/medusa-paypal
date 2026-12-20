@@ -1,5 +1,6 @@
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
+  cancelOrderWorkflowId,
   capturePaymentStepId,
   capturePaymentWorkflowId,
   confirmClaimRequestWorkflowId,
@@ -58,12 +59,31 @@ const LOCKED_WORKFLOW_IDS = [
   REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
 ];
 
-const workflowsChangingPaymentCollections = () =>
-  [...WorkflowManager.getWorkflows()].flatMap(([id, workflow]) => {
+// Cancelling an order voids or refunds on purpose (docs/admin.md "Cancel"); the admin cancel route runs this same
+// workflow, so locking its id here would protect nothing
+const OPEN_ON_PURPOSE = new Set([cancelOrderWorkflowId]);
+
+const workflowsChangingPaymentCollections = () => {
+  const flows = [...WorkflowManager.getWorkflows()].map(
     // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
-    const flow = JSON.stringify(workflow.flow_);
-    return PAYMENT_COLLECTION_CHANGES.some((step) => id === step || flow.includes(step)) ? [id] : [];
-  });
+    ([id, workflow]) => [id, JSON.stringify(workflow.flow_)] as const,
+  );
+  const found = new Set(PAYMENT_COLLECTION_CHANGES);
+  // a nested workflow shows up as <id>-as-step, so follow the ids until nothing new turns up
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [id, flow] of flows) {
+      if (
+        !found.has(id) &&
+        [...found].some((known) => flow.includes(`"${known}"`) || flow.includes(`"${known}-as-step"`))
+      ) {
+        found.add(id);
+        grew = true;
+      }
+    }
+  }
+  return flows.map(([id]) => id).filter((id) => found.has(id) && !OPEN_ON_PURPOSE.has(id));
+};
 
 const isLocked = (workflowId: string) => {
   try {
@@ -89,4 +109,8 @@ describe('locked workflows follow Medusa', () => {
       expect(() => assertWorkflowIsNotLocked(id)).toThrow(/\/admin\/payments\/:id\/(capture|refund)/);
     },
   );
+
+  it('leaves cancel-order runnable on purpose', () => {
+    expect(isLocked(cancelOrderWorkflowId)).toBe(false);
+  });
 });
