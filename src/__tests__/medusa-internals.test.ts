@@ -163,6 +163,24 @@ describe('workflow hooks and step ids of Medusa', () => {
     expect(Math.max(CALL_LIMITS.budgetMs, MONEY_POST_LIMITS.budgetMs, WEBHOOK_LIMITS.budgetMs)).toBeLessThan(120_000);
   });
 
+  // cancelPayment (service.ts) leaves the authorization of a failed payment creation open for the retry or the webhook
+  it('cancels a payment with its id as idempotency_key, and the failed creation of one without a key', () => {
+    const payment = createRequire(join(medusaRoot, 'package.json')).resolve('@medusajs/payment');
+    const source = readFileSync(join(dirname(payment), 'services/payment-module.js'), 'utf8');
+    expect(source).toMatch(
+      /payment = await this\.authorizePaymentSession_\([^)]*\);\s*\}\s*catch \(error\) \{\s*await this\.paymentProviderService_\.cancelPayment\(session\.provider_id, \{\s*data,\s*context: \{\s*idempotency_key: payment\?\.id,\s*\.\.\.context,\s*\},/,
+    );
+    expect(source).toMatch(
+      /async cancelPayment\(paymentId, sharedContext\) \{[\s\S]{0,200}?cancelPayment\(payment\.provider_id, \{\s*data: payment\.data,\s*context: \{\s*idempotency_key: payment\.id,\s*\},/,
+    );
+    // ...context comes after the key: no caller in core-flows may pass an idempotency_key of its own
+    const calls = readdirSync(coreFlowsRoot, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.js'))
+      .flatMap((file) => Array.from(sourceOf(file).matchAll(/authorizePaymentSessionStep\)\(\{([^}]*)\}/g)));
+    expect(calls.length).toBeGreaterThanOrEqual(6);
+    expect(calls.filter(([, args]) => args?.includes('idempotency_key'))).toEqual([]);
+  });
+
   it('cancelPaymentStep swallows the error of the provider (only a note: alertVoidFailed alerts before it and does not rely on this)', async () => {
     const error = vi.fn<(message: string) => void>();
     const container = createMedusaContainer();
