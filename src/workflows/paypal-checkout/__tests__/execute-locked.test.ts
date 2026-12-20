@@ -122,6 +122,20 @@ describe('executeLocked', () => {
     expect(warn.mock.calls).toEqual([['[paypal] lock of k not acquired: Error: "k" is already locked.']]);
   });
 
+  it('gives up in the attempt that falls on the timeout, not one later', async () => {
+    vi.useFakeTimers();
+    const locking = { ...lockingOf(), acquire: vi.fn<() => Promise<void>>(() => Promise.reject(new Error('taken'))) };
+
+    const refused = executeLocked(locking, 'k', async () => 'done', { timeout: 0.9, busy }).catch(
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    await refused;
+
+    // attempts at 0, 300, 600 and 900 ms
+    expect(locking.acquire.mock.calls).toHaveLength(4);
+  });
+
   it('shows an outage as the original error when the caller names no busy error', async () => {
     const locking = { ...lockingOf(), acquire: () => Promise.reject(OUTAGE) };
 
