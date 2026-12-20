@@ -186,9 +186,9 @@ the two runs never reconcile the same session at once, they only read some sessi
 
 ## Update
 
-- This package version requires Medusa 2.23 or later (peer dependency `^2.23.0`) and is tested only with 2.23.2
-  ([compatibility](../README.md#compatibility)). What to do when updating, and the changes per version, are in the
-  [release notes](release-notes.md); the commit list is in the
+- This package version requires Medusa 2.23.0 up to 2.24.0 (peer dependency `>=2.23.0 <2.24.1`) and is tested only with
+  2.23.2 ([compatibility](../README.md#compatibility)). What to do when updating, and the changes per version, are in
+  the [release notes](release-notes.md); the commit list is in the
   [GitHub releases](https://github.com/bhofstaetter/medusa-paypal/releases).
 - Several protections depend on Medusa internals of the tested version: the lists of guarded admin and store routes and
   of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion and payment

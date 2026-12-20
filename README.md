@@ -125,16 +125,19 @@ All limits: [Reference](docs/reference.md#limits). Requirements that may surpris
 
 ## Compatibility
 
-| Package version | Medusa peer range | Tested with   | Node                  |
-| --------------- | ----------------- | ------------- | --------------------- |
-| >= 0.2.0        | `^2.23.0`         | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
-| 0.1.x           | `^2.23.0`         | Medusa 2.23.2 | 26+                   |
+| Package version | Medusa peer range  | Tested with   | Node                  |
+| --------------- | ------------------ | ------------- | --------------------- |
+| >= 0.4.0        | `>=2.23.0 <2.24.1` | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
+| 0.2.x, 0.3.x    | `^2.23.0`          | Medusa 2.23.2 | 22.22.2+, 24.15+, 26+ |
+| 0.1.x           | `^2.23.0`          | Medusa 2.23.2 | 26+                   |
 
-The peer range lets a package manager install the plugin next to any Medusa 2 version from 2.23.0 on. Only 2.23.2 is
-tested; newer versions are not. A new project from `create-medusa-app` gets the newest Medusa, which can be newer than
-the tested one. Before you use the plugin with a version other than 2.23.2, run the sandbox tests from
-[Update](docs/operations.md#update) and read which Medusa internals the plugin depends on. To start on the tested
-version instead, set every `@medusajs/*` package of the project except `@medusajs/ui` to `2.23.2`;
+Medusa 2.24.1 and later do not work: from 2.24.1 on Medusa locks the cart while it creates a payment session, waits 5
+seconds for the lock the plugin already holds there, and the request fails with
+`Failed to acquire lock for key "cart_…"`. This also applies to 0.3.x and older, whose peer range allows these versions.
+Only 2.23.2 is tested; 2.24.0 passed the integration tests once. A new project from `create-medusa-app` gets the newest
+Medusa, so start it on the tested version (below). Before you use the plugin with a version other than 2.23.2, run the
+sandbox tests from [Update](docs/operations.md#update) and read which Medusa internals the plugin depends on. To start
+on the tested version, set every `@medusajs/*` package of the project except `@medusajs/ui` to `2.23.2`;
 `create-medusa-app --version 2.23.2` does this in the starter's backend `package.json`, not in its root `package.json`.
 
 ## Requirements
