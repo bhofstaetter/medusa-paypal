@@ -100,11 +100,11 @@ async function rejectionOf(cartId: string, approvedPayPalOrderId: string) {
   const session = await payPalSessionOf(cartId);
   if (session && session.data['paypal_order_id'] !== approvedPayPalOrderId) return 'sessionReplaced';
   const paidInMedusa = session?.status === 'authorized' || session?.status === 'captured';
-  // payment_requested_at: the backend asked PayPal for the money and has not recorded the answer
+  // payment_requested_at: the backend asked PayPal for the money; the key counts, as in the backend (v0.3.0 set null)
   const paypalHoldsMoney =
     session?.status === 'pending' &&
     (!PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data['status'])) ||
-      typeof session.data['payment_requested_at'] === 'string');
+      Object.hasOwn(session.data, 'payment_requested_at'));
   return paidInMedusa || paypalHoldsMoney ? 'paymentPending' : 'paymentFailed';
 }
 

@@ -232,6 +232,35 @@ describe('completePayPalCheckout', () => {
 
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('paymentPending');
   });
+
+  // v0.3.0 cleared the mark with null; the backend still counts the key (hasAskedForMoney)
+  it('reports paymentPending for a cart-changed 400 while the session carries the cleared mark of v0.3.0', async () => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: {
+        id: 'cart_1',
+        completed_at: null,
+        payment_collection: {
+          payment_sessions: [
+            {
+              provider_id: 'pp_paypal_paypal',
+              status: 'pending',
+              data: { paypal_order_id: 'PP-1', status: 'APPROVED', payment_requested_at: null },
+            },
+          ],
+        },
+      },
+    });
+    medusaFake.client.fetch.mockRejectedValue(
+      Object.assign(
+        new Error(
+          'PayPal payment session ps_1: the shipping address changed after PayPal approval; start a new payment',
+        ),
+        { status: 400 },
+      ),
+    );
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('paymentPending');
+  });
 });
 
 // Medusa gives this 400 no code, so the storefront matches its text; red when an upgrade changes it
