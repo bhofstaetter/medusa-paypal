@@ -307,8 +307,8 @@ Missing or invalid values:
 - `disable_funding` not a list, empty, or with a value outside the list above: the start stops with
   `PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: card, …`.
 - Only one of `return_url` and `cancel_url`, or a value that is not an absolute http or https URL in the parser's own
-  spelling, or has user info or a `#`: the start stops with
-  `PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"`.
+  spelling, or has user info, a `#` or a character outside RFC 3986: the start stops with
+  `PayPal options "return_url" and "cancel_url" must be set together, each an absolute http or https URL written exactly as new URL(url).href writes it (lower-case scheme and host, "/" after a host without path, no default port, non-ASCII characters percent-encoded), without user info, without "#", and with only RFC 3986 characters ("%" only before two hex digits; no space, backslash, control character, | ^ [ ] { })`.
 
 ### Environment variables
 

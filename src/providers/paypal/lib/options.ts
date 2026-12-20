@@ -11,7 +11,7 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
   if ((return_url !== undefined || cancel_url !== undefined) && !(isBuyerUrl(return_url) && isBuyerUrl(cancel_url))) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"',
+      'PayPal options "return_url" and "cancel_url" must be set together, each an absolute http or https URL written exactly as new URL(url).href writes it (lower-case scheme and host, "/" after a host without path, no default port, non-ASCII characters percent-encoded), without user info, without "#", and with only RFC 3986 characters ("%" only before two hex digits; no space, backslash, control character, | ^ [ ] { })',
     );
   }
   if (

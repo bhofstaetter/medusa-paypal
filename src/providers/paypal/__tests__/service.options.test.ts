@@ -130,7 +130,7 @@ describe('validateOptions disable_funding', () => {
 
 describe('validateOptions return_url and cancel_url', () => {
   const message =
-    'PayPal options "return_url" and "cancel_url" must be set together, as absolute http or https URLs written as new URL() writes them, without user info or "#"';
+    'PayPal options "return_url" and "cancel_url" must be set together, each an absolute http or https URL written exactly as new URL(url).href writes it (lower-case scheme and host, "/" after a host without path, no default port, non-ASCII characters percent-encoded), without user info, without "#", and with only RFC 3986 characters ("%" only before two hex digits; no space, backslash, control character, | ^ [ ] { })';
   const cancel_url = 'https://shop.example/checkout';
 
   it.each([
