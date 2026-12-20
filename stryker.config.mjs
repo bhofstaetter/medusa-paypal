@@ -5,14 +5,18 @@ export default {
   testRunner: 'command',
   commandRunner: { command: 'pnpm exec vitest run --bail 1 -c vitest.mutation.config.mts' },
   coverageAnalysis: 'off',
+  // the module roots of checks.config.mjs and src/shared/ like coverage in vitest.config.mts, plus the job the project
+  // already mutated
   mutate: [
-    'src/providers/paypal/**/*.ts',
+    'src/providers/**/*.{ts,tsx}',
+    'src/workflows/**/*.{ts,tsx}',
+    'src/shared/**/*.{ts,tsx}',
     'src/jobs/reconcile-paypal-payments.ts',
-    'src/workflows/paypal-reconciliation/**/*.ts',
-    'src/workflows/paypal-notifications/**/*.ts',
+    '!src/workflows/hooks/**',
     '!src/**/__tests__/**',
-    '!src/**/_testing.ts',
+    '!src/**/_testing.{ts,tsx}',
   ],
+  thresholds: { high: 90, low: 80, break: 80 },
   reporters: ['html', 'json', 'clear-text', 'progress'],
   jsonReporter: { fileName: 'reports/mutation/mutation.json' },
   htmlReporter: { fileName: 'reports/mutation/mutation.html' },

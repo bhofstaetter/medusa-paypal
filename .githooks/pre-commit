@@ -1,0 +1,37 @@
+#!/bin/sh
+# Nur gestagte Dateien: hält den Hook kurz; alle Checks laufen, damit alle Meldungen auf einmal kommen
+failed=0
+
+# Commits aus der IDE laufen ohne Login-Shell und fänden node und pnpm sonst nicht; je Rechner einmal:
+# git config --global hooks.envFile <Datei, die node und pnpm in den PATH legt>
+env_file=$(git config --get hooks.envFile)
+if [ -n "$env_file" ] && [ -f "$env_file" ]; then
+    . "$env_file"
+fi
+
+staged() { git diff --cached --name-only --diff-filter=ACMR -z; }
+
+# oxfmt und oxlint lesen die Arbeitskopie; weicht sie vom gestagten Stand ab, prüften sie etwas anderes als den Commit
+if ! staged | xargs -0 -r git diff --quiet --; then
+    echo "Gestagte Dateien haben ungestagte Änderungen; ganz stagen oder den Rest stashen (git stash --keep-index)." >&2
+    failed=1
+fi
+
+node .guardrails/check-file-tokens.mjs || failed=1
+
+if ! staged | xargs -0 -r pnpm exec oxfmt --check --no-error-on-unmatched-pattern; then
+    echo >&2
+    echo "Formatieren, nur die Dateien dieses Commits: git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 pnpm exec oxfmt" >&2
+    echo "Danach die Dateien neu stagen und erneut committen." >&2
+    failed=1
+fi
+
+if ! staged | xargs -0 -r pnpm exec oxlint --no-error-on-unmatched-pattern; then
+    # --fix ohne --fix-dangerously: sichere Fixes ändern kein Verhalten
+    echo >&2
+    echo "Sichere Fixes automatisch: git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 pnpm exec oxlint --fix" >&2
+    echo "Danach die Dateien neu stagen und erneut committen; was übrig bleibt, von Hand beheben." >&2
+    failed=1
+fi
+
+exit $failed

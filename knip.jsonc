@@ -1,0 +1,108 @@
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  // knip finds tests, configs and scripts of package.json through its plugins
+  // "!" marks production code: knip --production does not count an import from tests only as use
+  // geparkt (19): unbenutzte Exporte und Typen (knip und knip --production)
+  "ignoreIssues": {
+    "src/providers/paypal/__tests__/recorder/record.ts": ["exports"],
+    "src/providers/paypal/__tests__/recorder/sanitize.ts": ["types"],
+    "src/workflows/paypal-checkout/_testing.ts": ["exports"],
+    "src/workflows/paypal-reconciliation/_testing.ts": ["exports"],
+    "src/workflows/paypal-reconciliation/lib/reconcile.ts": ["exports"],
+    "src/workflows/paypal-reconciliation/lib/sessions.ts": ["exports"],
+    "src/workflows/paypal-reconciliation/lib/transaction-search.ts": ["exports"],
+    "examples/storefront/checkout.ts": ["exports"],
+    "src/providers/paypal/lib/webhook.ts": ["exports"],
+    "src/workflows/payment-links/lib/abandon-target.ts": ["exports"],
+    "src/workflows/payment-links/lib/conflict.ts": ["exports"],
+    "src/workflows/paypal-checkout/lib/execute-locked.ts": ["exports"],
+    "src/workflows/paypal-checkout/lib/provider.ts": ["exports"],
+  },
+  "workspaces": {
+    ".": {
+      "entry": [
+        // Medusa loads .medusa/server/src of every plugin (= src/ compiled) by path, without an import:
+        // node_modules/@medusajs/utils/dist/common/get-resolved-plugins.js:13,96
+        // route.ts below api/: node_modules/@medusajs/framework/dist/http/routes-loader.js:17,134
+        "src/api/**/route.ts!",
+        // node_modules/@medusajs/framework/dist/http/middleware-file-loader.js:27,45 and router.js:146
+        "src/api/middlewares.ts!",
+        // every .ts at any depth: node_modules/@medusajs/medusa/dist/loaders/index.js:38,48 with
+        // node_modules/@medusajs/framework/dist/utils/resource-loader.js:38-46
+        "src/{subscribers,jobs}/**/*.ts!",
+        // Medusa imports every file below workflows/ including index; only module-level createWorkflow and hook
+        // handlers take effect: node_modules/@medusajs/medusa/dist/loaders/index.js:126,
+        // node_modules/@medusajs/framework/dist/workflows/workflow-loader.js:36-44. Those live in index.ts (with steps/
+        // and lib/ it imports) and in hooks/ (node_modules/@medusajs/workflows-sdk/AGENTS.md:80-87), which nothing
+        // imports; lib/ stays out so that its unused exports are reported
+        "src/workflows/*/index.ts!",
+        "src/workflows/hooks/**/*.ts!",
+        // the loaders skip these: node_modules/@medusajs/utils/dist/common/resource-files.js:8-12, resource-loader.js:43
+        "!src/**/__tests__/**!",
+        "!src/**/_*.ts!",
+        "!src/**/*.{test,spec}.ts!",
+        // package.json exports "./providers/*", resolved by medusa-config; Medusa takes the default export:
+        // node_modules/@medusajs/modules-sdk/dist/loaders/utils/load-internal.js:57
+        "src/providers/*/index.ts!",
+        // the admin bundle of medusa plugin:build crawls by path: node_modules/@medusajs/admin-vite-plugin/dist/index.js
+        // :1849 widgets, :1324 routes/**/page, :1132 i18n/index
+        "src/admin/widgets/**/*.tsx!",
+        "src/admin/routes/**/page.tsx!",
+        "src/admin/i18n/index.ts!",
+        // package.json exports "./storefront" is dist/storefront/PayPalPayment.js, built by storefront/tsconfig.build.json
+        "storefront/PayPalPayment.tsx!",
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}!",
+        "!src/**/__tests__/**!",
+        "!src/**/_testing.{ts,tsx}!",
+        "storefront/**/*.{ts,tsx}!",
+        "!storefront/__tests__/**!",
+        "integration-tests/**/*.{ts,mts}",
+        "*.{js,mjs,cjs,ts,mts,cts}",
+        ".guardrails/*.{js,mjs,cjs}",
+        ".github/*.mjs",
+      ],
+      "vitest": {
+        // package.json test runs vitest --root storefront, stryker.config.mjs runs vitest -c vitest.mutation.config.mts,
+        // test:integration runs vitest --config integration-tests/vitest.config.mts
+        "config": [
+          "vitest.config.mts",
+          "vitest.mutation.config.mts",
+          "storefront/vitest.config.ts",
+          "integration-tests/vitest.config.mts",
+        ],
+      },
+      // semantic-release loads plugins and preset by name, not by import:
+      // @semantic-release/core (pnpm store, node_modules/.pnpm/@semantic-release+core@1.0.0*) lib/plugins/utils.js:61-62 (plugins named in .github/next-release.mjs),
+      // node_modules/@semantic-release/commit-analyzer/lib/load-parser-config.js:23-25 (preset 'conventionalcommits')
+      "ignoreDependencies": [
+        "@semantic-release/commit-analyzer",
+        "@semantic-release/release-notes-generator",
+        "conventional-changelog-conventionalcommits",
+      ],
+    },
+    "examples/backend": {
+      "entry": [
+        // the Medusa app: medusa-config by path, node_modules/@medusajs/framework/dist/config/loader.js:28-30;
+        // the integration tests boot it: node_modules/@medusajs/test-utils/dist/medusa-test-runner-utils/config.js:14
+        "medusa-config.ts!",
+        // the app's own src/ as "project-plugin": node_modules/@medusajs/utils/dist/common/get-resolved-plugins.js:12,136;
+        // subscribers at any depth: node_modules/@medusajs/medusa/dist/loaders/index.js:38
+        "src/subscribers/**/*.ts!",
+      ],
+      "project": ["**/*.ts!"],
+    },
+    "examples/storefront": {
+      "entry": [
+        // TanStack Router loads every file below routesDirectory by path and reads its export Route:
+        // node_modules/@tanstack/router-generator/dist/cjs/config.cjs:27, template.cjs:39;
+        // docs/storefront.md tells users to take these files into their app's routes
+        "routes/**/*.tsx!",
+        // module augmentation in place of routeTree.gen.ts, tsc reads it through include in tsconfig.json
+        "route-types.ts",
+      ],
+      "project": ["**/*.{ts,tsx}!", "!__tests__/**!"],
+    },
+  },
+}

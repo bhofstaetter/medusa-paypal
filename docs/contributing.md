@@ -116,13 +116,13 @@ open one as the sandbox buyer in PayPal's Resolution Center on an order the plug
 the tests of `vitest.mutation.config.mts` against each mutant, in a fresh process
 (`pnpm exec vitest run --bail 1 -c vitest.mutation.config.mts`), 8 at a time.
 
-- Mutated: `src/providers/paypal/**/*.ts`, `src/jobs/reconcile-paypal-payments.ts`,
-  `src/workflows/paypal-reconciliation/**/*.ts` and `src/workflows/paypal-notifications/**/*.ts`, without `__tests__`
-  and `_testing.ts`.
+- Mutated: `src/providers/**`, `src/workflows/**` (without `hooks/`), `src/shared/**` and
+  `src/jobs/reconcile-paypal-payments.ts`, without `__tests__` and `_testing.ts`.
 - Reports: `reports/mutation/mutation.html` and `reports/mutation/mutation.json`.
-- There is no threshold: `stryker.config.mjs` sets no `thresholds`, so the run never fails because of its score. Read
-  the report.
-- It does not run in CI or before a release.
+- Threshold: `thresholds.break` in `stryker.config.mjs` is 80; a lower score fails the run.
+- `pnpm run test:mutation:changed` mutates only the files changed against `MUTATION_BASE` (default `origin/main`).
+- CI runs the full run every Monday (`.github/workflows/ci.yml`, job `mutation-full`) and `test:mutation:changed` for
+  every pull request; neither runs before a release.
 
 ## Commits and releases
 

@@ -3,6 +3,10 @@ name: CI
 on:
   push:
     branches: ['**']
+  pull_request:
+  schedule:
+    # Mondays 04:00 UTC: the full mutation run, too slow for every push
+    - cron: '0 4 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -32,11 +36,46 @@ jobs:
       # Node >= 25 ships without corepack; packageManager holds the exact pnpm version
       - run: npm install -g "$(node -p "require('./package.json').packageManager")"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run format:check
-      - run: pnpm run build
-      - run: pnpm run lint
-      - run: pnpm run typecheck
-      - run: pnpm run test
+      - run: pnpm run check
+
+  # Weak tests pass the coverage; only the files changed against the target branch, the full run is too slow per pull request
+  mutation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # test:mutation:changed compares with the target branch
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node >= 25 ships without corepack; packageManager holds the exact pnpm version
+      - run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:mutation:changed
+        env:
+          MUTATION_BASE: origin/${{ github.base_ref }}
+
+  mutation-full:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node >= 25 ships without corepack; packageManager holds the exact pnpm version
+      - run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:mutation
 
   # Checkout flows against a real Medusa app (example backend) and Postgres; PayPal's HTTP API is stubbed
   # Two Medusa states: the lowest supported (the pinned devDependencies) and the newest published one

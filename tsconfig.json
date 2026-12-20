@@ -13,13 +13,18 @@
     "declaration": true,
     "outDir": "./.medusa/server",
     "rootDir": "./",
-    "jsx": "react-jsx"
+    // geparkt (50): exactOptionalPropertyTypes (38 here, 12 in integration-tests, which extends this file)
+    "exactOptionalPropertyTypes": false
   },
+  // root configs and .guardrails/ (JS) get their types from tsconfig.tooling.json: this file emits CommonJS to outDir
+  "references": [{ "path": "./tsconfig.tooling.json" }],
   "ts-node": {
     "swc": true
   },
   "include": ["**/*"],
   "exclude": [
+    // root configs are typed by tsconfig.tooling.json; listed in both, tsc expects its output (TS6305)
+    "*.mts",
     "node_modules",
     ".medusa",
     "dist",

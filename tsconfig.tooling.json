@@ -1,0 +1,12 @@
+{
+  "extends": "./.guardrails/tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "outDir": "node_modules/.cache/tsconfig.tooling",
+    "types": ["node"]
+  },
+  "include": ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", ".dependency-cruiser.cjs", ".guardrails/*"]
+}

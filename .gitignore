@@ -8,7 +8,10 @@ dist/
 !.env.example
 .idea/
 coverage/
+.cache/
 .DS_Store
 *.log
 reports/mutation/
 .stryker-tmp/
+# pnpm-Store der GitLab-Pipeline (Cache)
+.pnpm-store/

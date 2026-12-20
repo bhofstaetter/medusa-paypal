@@ -1,0 +1,634 @@
+[
+  {
+    "type": "cycle",
+    "from": "src/providers/paypal/__tests__/recorder/approve.ts",
+    "to": "src/providers/paypal/__tests__/recorder/record.ts",
+    "unresolvedTo": "./record",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-circular"
+    },
+    "cycle": [
+      {
+        "name": "src/providers/paypal/__tests__/recorder/record.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "src/providers/paypal/__tests__/recorder/approve.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/authorize.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/authorize.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/checkout.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/helpers.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/helpers.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/paypal-status.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/webhook-retry.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/webhooks.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "integration-tests/webhooks.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../src/providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/__tests__/medusa-internals.test.ts",
+    "to": "src/providers/paypal/lib/call-budgets.ts",
+    "unresolvedTo": "../providers/paypal/lib/call-budgets",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/admin/__tests__/order-paypal-fees.test.tsx",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/api/admin/payment-links/__tests__/route.test.ts",
+    "to": "src/workflows/payment-links/lib/conflict.ts",
+    "unresolvedTo": "../../../../workflows/payment-links/lib/conflict",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/api/admin/payment-links/[id]/abandon/__tests__/route.test.ts",
+    "to": "src/workflows/payment-links/lib/conflict.ts",
+    "unresolvedTo": "../../../../../../workflows/payment-links/lib/conflict",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/api/middlewares.ts",
+    "to": "src/providers/paypal/lib/call-budgets.ts",
+    "unresolvedTo": "../providers/paypal/lib/call-budgets",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/payment-links/__tests__/steps.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/payment-links/__tests__/steps.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/payment-links/lib/abandon-target.ts",
+    "to": "src/providers/paypal/lib/call-budgets.ts",
+    "unresolvedTo": "../../../providers/paypal/lib/call-budgets",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/payment-links/steps/acquire-lock.ts",
+    "to": "src/workflows/paypal-checkout/lib/completion-lock.ts",
+    "unresolvedTo": "../../paypal-checkout/lib/completion-lock",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/payment-links/steps/acquire-lock.ts",
+    "to": "src/workflows/paypal-checkout/lib/execute-locked.ts",
+    "unresolvedTo": "../../paypal-checkout/lib/execute-locked",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-checkout/__tests__/execute-locked.test.ts",
+    "to": "src/providers/paypal/lib/call-budgets.ts",
+    "unresolvedTo": "../../../providers/paypal/lib/call-budgets",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/alerts.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/alerts.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/auto-void.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/auto-void.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/changes.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/changes.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/classify-boundaries.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/dispute-hold.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/dispute-hold.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/findings-edges.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/scale.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/scale.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/status.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/status.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/transaction-search.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/transaction-search.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/transactions.test.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/webhook-events-list.test.ts",
+    "to": "src/providers/paypal/lib/webhook.ts",
+    "unresolvedTo": "../../../providers/paypal/lib/webhook",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/webhook-trigger.test.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/__tests__/webhook-trigger.test.ts",
+    "to": "src/subscribers/paypal-reconcile-session.ts",
+    "unresolvedTo": "../../../subscribers/paypal-reconcile-session",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/_testing.ts",
+    "to": "src/providers/paypal/__tests__/recorded.ts",
+    "unresolvedTo": "../../providers/paypal/__tests__/recorded",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/_testing.ts",
+    "to": "src/providers/paypal/__tests__/unrecordable.ts",
+    "unresolvedTo": "../../providers/paypal/__tests__/unrecordable",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/workflows/paypal-reconciliation/lib/reconcile.ts",
+    "to": "src/providers/paypal/lib/call-budgets.ts",
+    "unresolvedTo": "../../../providers/paypal/lib/call-budgets",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "not-in-allowed"
+    }
+  }
+]
