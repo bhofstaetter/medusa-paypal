@@ -119,6 +119,7 @@ medusaIntegrationTestRunner({
     });
 
     it('records a refund made in PayPal from its PAYMENT.CAPTURE.REFUNDED event', async () => {
+      const logged = vi.spyOn(getContainer().resolve<Logger>(ContainerRegistrationKeys.LOGGER), 'info');
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
@@ -129,16 +130,19 @@ medusaIntegrationTestRunner({
       const { custom_id: _medusaMarker, ...dashboardRefund } = refundOf();
       const refund = { ...dashboardRefund, amount: { currency_code: 'EUR', value: '30.00' } };
       paypal.state.payments = { captures: [paypal.capture('PARTIALLY_REFUNDED')], refunds: [refund] };
+      // Booking a refund made outside Medusa reads it at PayPal first
+      paypal.routes[`GET /v2/payments/refunds/${String(refundOf()['id'])}`] = { body: refund };
 
       const hook = await api.post(HOOK, webhookEvent('WH-3', 'PAYMENT.CAPTURE.REFUNDED', refund), {
         headers: SIGNED_HEADERS,
       });
 
       expect(hook.status).toBe(200);
-      const payment = await eventually(async () => {
-        const current = await paymentOfCart(getContainer(), cartId);
-        return current.refunds.length > 0 ? current : undefined;
-      });
+      // Medusa writes the refund row before it asks the provider; wait for the end of the booking, not the row
+      await eventually(async () =>
+        logged.mock.calls.some(([message]) => message.includes('recorded PayPal refund REF1')) ? true : undefined,
+      );
+      const payment = await paymentOfCart(getContainer(), cartId);
       expect(payment.refunds.map((booked: { amount: unknown }) => Number(booked.amount))).toEqual([30]);
       expect(paypal.calls.filter((call) => call.method === 'POST' && call.path.includes('/refund'))).toEqual([]);
     });
