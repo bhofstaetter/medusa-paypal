@@ -493,7 +493,8 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Runs with every locking provider; with LOCKING_POSTGRES=true (the example backend then uses the Postgres one) against it
+    // Runs with every locking provider; CI runs this file once more with LOCKING_POSTGRES=true (the example backend then uses the
+    // Postgres one), see .github/workflows/ci.yml
     it('takes its lock the way Medusa does: excluded by a holder from acquire, free again after the job', async () => {
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });

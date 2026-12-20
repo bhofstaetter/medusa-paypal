@@ -115,7 +115,8 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Runs with every locking provider; on Postgres (LOCKING_POSTGRES=true) an acquire row of a dead owner would stop the run
+    // Runs with every locking provider; only CI's second run with LOCKING_POSTGRES=true (.github/workflows/ci.yml) can fail it:
+    // there an acquire row of a dead owner would stop the run
     it('runs although a lock row of a dead run is left (a restart in the middle of a run)', async () => {
       const container = getContainer();
       await seedStore(container);
