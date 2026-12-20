@@ -1,7 +1,7 @@
 import type { ILockingModule, IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 
-import { heldPaymentOf, pathId } from '../../../providers/paypal/client';
+import { heldPaymentOf, isUnknownToPayPal, pathId } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { executeLocked } from './execute-locked';
 import type { SessionWriter } from './funding-source';
@@ -58,8 +58,15 @@ function paidPayPalOrderIdOf(session: Session): string[] {
 }
 
 async function holdsMoneyAtPayPal(paypal: PayPal, orderId: string): Promise<boolean> {
-  const order = await paypal.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`);
-  return heldPaymentOf(order) !== undefined;
+  const order = await paypal
+    .request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`)
+    .catch((error: unknown) => {
+      if (isUnknownToPayPal(error)) {
+        return undefined;
+      }
+      throw error;
+    });
+  return order !== undefined && heldPaymentOf(order) !== undefined;
 }
 
 async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[], refusal: string): Promise<void> {

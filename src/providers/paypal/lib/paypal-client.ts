@@ -57,6 +57,11 @@ export class PayPalApiError extends MedusaError {
   }
 }
 
+// PayPal answers 404 for an order it no longer knows, e.g. one the buyer never approved and PayPal let expire
+export function isUnknownToPayPal(error: unknown): boolean {
+  return error instanceof PayPalApiError && error.httpStatus === 404;
+}
+
 type RequestOptions = { body?: object | string; requestId?: string; representation?: boolean; retry?: boolean };
 
 type Call = RequestOptions & { deadline: number };

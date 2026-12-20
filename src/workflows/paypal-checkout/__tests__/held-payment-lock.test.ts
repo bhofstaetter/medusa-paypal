@@ -1,6 +1,7 @@
 import type { IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PayPalApiError } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { authorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { assertPayPalHoldsNoPaymentOf } from '../index';
@@ -231,6 +232,20 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
         writes: [],
         reads: 1,
       });
+    });
+
+    // like deletePayment: PayPal answers 404 for an order it no longer knows, e.g. one it let expire unpaid
+    it('accepts the change when PayPal no longer knows the order', async () => {
+      const paypal = payPalWithCapture();
+      paypal.request.mockRejectedValue(new PayPalApiError('get order', 404, ['RESOURCE_NOT_FOUND']));
+      const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
+
+      await expect(
+        assertPayPalHoldsNoPaymentOf(depsOf(query, paypal).deps, 'payment_collection', 'pay_col_1'),
+      ).resolves.toBeUndefined();
+      await expect(
+        assertPayPalHoldsNoPaymentOf(depsOf(cartWith(marked()), paypal).deps, 'cart', 'cart_1'),
+      ).resolves.toBeUndefined();
     });
 
     it('refuses the change and keeps the mark when PayPal cannot be asked', async () => {

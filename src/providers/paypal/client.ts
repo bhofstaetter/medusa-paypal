@@ -1,4 +1,4 @@
-export { PayPalApiError, PayPalClient, isRetryable, pathId } from './lib/paypal-client';
+export { PayPalApiError, PayPalClient, isRetryable, isUnknownToPayPal, pathId } from './lib/paypal-client';
 export { formatAmount } from './lib/amount';
 export { errorMessageOf } from './lib/error-message';
 export { heldPaymentOf, holdsNoMoney } from './lib/orders';

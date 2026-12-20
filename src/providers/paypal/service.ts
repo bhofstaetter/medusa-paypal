@@ -50,7 +50,7 @@ import {
   paymentDataOf,
   paymentStatusOf,
 } from './lib/orders';
-import { PayPalApiError, PayPalClient, isRetryable, pathId } from './lib/paypal-client';
+import { PayPalApiError, PayPalClient, isRetryable, isUnknownToPayPal, pathId } from './lib/paypal-client';
 import { reauthorize } from './lib/reauthorize';
 import { confirmExternalRefund, createRefund } from './lib/refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './lib/refunds';
@@ -421,10 +421,9 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         error: errorMessageOf(error),
       });
     };
-    // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order. PayPal answers
-    // 404 for an order it no longer knows, e.g. one the buyer never approved and PayPal let expire
+    // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order
     const order = await this.getOrder(orderId, this.deleteClient).catch((error: unknown) => {
-      if (error instanceof PayPalApiError && error.httpStatus === 404) {
+      if (isUnknownToPayPal(error)) {
         return undefined;
       }
       throw error;
