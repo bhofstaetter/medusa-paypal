@@ -28,7 +28,7 @@ reconciliation with PayPal and alerts for what needs a person.
 **Admin**
 
 - Capture the full amount. An authorization older than 3 days is re-authorized first.
-- Refund, also in parts.
+- Refund, in full or in parts.
 - Cancel: an open authorization is voided at PayPal.
 - Edit lock: while a PayPal payment is only authorized, order edits, claims, exchanges and returns are refused, so
   Medusa does not void the authorization.
@@ -106,7 +106,7 @@ Medusa's database rows. This suite is not in the repository.
 
 ## Limits
 
-- **Full capture only,** one capture per authorization. Refunds may be partial.
+- **Full capture only,** one capture per authorization. Refunds may be full or partial.
 - **Only PayPal's buttons and checkout by redirect** (checkout by redirect: not in 0.3.0). No card fields, no Apple Pay,
   no Google Pay, no Fastlane. Card, SEPA or Pay Later appear only as buttons PayPal itself offers.
 - **No saved payment methods** (vault), **no subscriptions.**
