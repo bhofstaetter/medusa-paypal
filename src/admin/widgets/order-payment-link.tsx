@@ -42,9 +42,9 @@ const OrderPaymentLink = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
       requestJson(`/admin/payment-links/${paymentCollectionId}/abandon`, z.object({}).loose(), { method: 'POST' }),
     onSuccess: async () => {
       toast.success(t('abandoned'));
-      // Keys of the Medusa dashboard hooks (hooks/api/orders.tsx, payments.tsx): ['orders'] covers the widget queries
-      await queryClient.invalidateQueries({ queryKey: ['orders'] });
-      await queryClient.invalidateQueries({ queryKey: ['payment'] });
+      // All queries: the order page reads keys ['orders'] does not prefix (preview) and keys the dashboard does not
+      // export (payment-collection); importing @medusajs/dashboard/hooks would bundle a second copy into the plugin
+      await queryClient.invalidateQueries();
     },
     onError: (error) => toast.error(error.message),
   });

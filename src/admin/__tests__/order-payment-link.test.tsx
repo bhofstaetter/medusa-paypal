@@ -218,21 +218,6 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     expect(collectionReads().length).toBeGreaterThan(collectionReadsBefore);
   });
 
-  it('lädt nach dem Aufgeben auch Medusas Bestell- und Zahlungsabfragen neu', async () => {
-    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
-    stubBackend([authorized], undefined, stuckPayment);
-    renderWidget();
-    fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
-
-    fireEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Link-Zahlung aufgeben' }),
-    );
-
-    const invalidated = () => invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    await vi.waitFor(() => expect(invalidated()).toContainEqual(['payment']));
-    expect(invalidated()).toContainEqual(['orders']);
-  });
-
   it('gibt die Zahlung nach der Bestätigung auf, meldet den Erfolg und lädt neu', async () => {
     stubBackend([authorized], undefined, stuckPayment);
     renderWidget();
@@ -272,5 +257,27 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     );
 
     expect(await screen.findByText('PayPal hält die Autorisierung noch.')).toBeTruthy();
+  });
+
+  // Keys of the order page in @medusajs/dashboard 2.23.0-2.25.0: useOrderPreview (hooks/api/orders.tsx:24-26, read by
+  // order-detail.tsx:53), usePayment, and the payment collection keys, which the dashboard does not export
+  it.each([
+    [[['orders', 'detail', 'order_1'], 'preview']],
+    [[['orders', 'detail', 'order_1'], 'changes']],
+    [['orders', 'detail', 'order_1', { fields: '*payment_collections' }]],
+    [['payment', 'detail', 'pay_1']],
+    [['payment-collection', 'detail', 'paycol_1']],
+  ])('lädt nach dem Aufgeben Medusas Abfrage %j der Bestellseite neu', async (key) => {
+    stubBackend([authorized], undefined, stuckPayment);
+    const client = renderWidget();
+    client.setQueryData(key, {});
+    fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
+
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Link-Zahlung aufgeben' }),
+    );
+
+    await vi.waitFor(() => expect(abandonCalls()).toHaveLength(1));
+    await vi.waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
   });
 });
