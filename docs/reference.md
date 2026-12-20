@@ -38,8 +38,13 @@ use of them by a shop.
 ## Admin API of the plugin
 
 These routes need an admin login. The payment-link widget and the PayPal status page use them, and your own tools may
-too. The widgets send the session cookie of the dashboard; with `ADMIN_AUTH_TYPE=jwt` (token in the browser's local
-storage) their requests fail (`src/admin/lib/request-json.ts`). On Medusa's refund route the plugin adds a middleware.
+too. The widgets send the session cookie of the dashboard (`src/admin/lib/request-json.ts`). With `ADMIN_AUTH_TYPE=jwt`
+the dashboard keeps its token in the browser's local storage and has no session: measured with Medusa 2.24.1, every
+widget request answers 401 `Unauthorized` and the widget shows its load error, while the dashboard's own requests
+answer 200. Medusa offers widgets no public way to send the dashboard's token: `@medusajs/admin-sdk` 2.24.1 and 2.25.0
+export only `defineWidgetConfig`, `defineRouteConfig` and `defineLayoutConfig`, and `@medusajs/dashboard` exports no
+client. A shop on `jwt` switches the dashboard back to session auth (the default, `ADMIN_AUTH_TYPE` unset) or calls
+these routes from its own tool with its own admin login. On Medusa's refund route the plugin adds a middleware.
 
 | Method and path                          | Input          | Response                                                                      |
 | ---------------------------------------- | -------------- | ----------------------------------------------------------------------------- |

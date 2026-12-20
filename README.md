@@ -117,6 +117,8 @@ Medusa's database rows. This suite is not in the repository.
 All limits: [Reference](docs/reference.md#limits). Requirements that may surprise:
 
 - The Medusa admin runs on the same origin as the backend (Medusa's default `/app`).
+- The admin logs in with a session (Medusa's default, `ADMIN_AUTH_TYPE` unset). With `jwt` the widgets and the status
+  page fail with 401 ([Admin API of the plugin](docs/reference.md#admin-api-of-the-plugin)).
 - The PayPal REST app needs the feature "Transaction Search" ([Transaction Search](docs/setup.md#transaction-search)).
   Reconciliation needs it to find changes at PayPal without reading every order every hour.
 - Redis if you run more than one backend process ([Redis](docs/setup.md#redis)).

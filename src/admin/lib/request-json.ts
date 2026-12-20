@@ -4,8 +4,8 @@ import { z } from 'zod';
 const errorSchema = z.object({ message: z.string().optional() });
 
 // The dashboard authenticates via session cookie over the same origin (js-sdk client.js:60, dashboard hooks.js:163)
-// shortcut: fails with ADMIN_AUTH_TYPE=jwt (token in localStorage); the dashboard exports neither its sdk nor its auth
-// setting, upgrade when Medusa offers a public way to call the backend as the dashboard does
+// shortcut: fails with ADMIN_AUTH_TYPE=jwt (401, measured on 2.24.1: token in localStorage, no session); the dashboard
+// exports neither its sdk nor its auth setting, upgrade when Medusa offers a public way to call the backend as it does
 export async function requestJson<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: 'include',
