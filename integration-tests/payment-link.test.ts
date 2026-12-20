@@ -6,6 +6,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
 import PayPalProviderService from '../.medusa/server/src/providers/paypal/service';
+import { executeLocked } from '../.medusa/server/src/workflows/paypal-checkout/lib/execute-locked';
 import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
@@ -428,13 +429,18 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      // acquire, as Medusa's acquireLockStep takes a lock: the plugin must not wait on a different mechanism
-      await locking.acquire('payment-refund:pay_busy', { ownerId: 'another-refund', expire: 120 });
+      // another refund, which holds the key the way the plugin's refund takes it (execute, only the plugin uses this key)
+      let finishOtherRefund: (() => void) | undefined;
+      const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
+      const holding = new Promise<void>((held) => {
+        void locking.execute('payment-refund:pay_busy', () => (held(), otherRefund), { timeout: 5 });
+      });
+      await holding;
 
       const busy = await api
         .post('/admin/payments/pay_busy/refund', { amount: 1 }, { headers })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
-      await locking.release('payment-refund:pay_busy', { ownerId: 'another-refund' });
+      finishOtherRefund?.();
 
       expect([busy.status, busy.data]).toEqual([
         409,
@@ -469,6 +475,22 @@ medusaIntegrationTestRunner({
       expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
         reason: { type: 'conflict', code: 'payment_link_busy' },
       });
+    });
+
+    it('takes its lock the way Medusa does: excluded by a holder from acquire, free again after the job', async () => {
+      const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
+      await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });
+
+      const refused = await executeLocked(locking, 'cart_lock_key', async () => 'ran', { timeout: 0 }).catch(
+        (error: unknown) => error,
+      );
+      await locking.release('cart_lock_key', { ownerId: 'medusa-complete-cart' });
+      const ran = await executeLocked(locking, 'cart_lock_key', async () => 'ran', { timeout: 0 });
+      // the key is free again: Medusa's own acquire gets it
+      await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });
+      await locking.release('cart_lock_key', { ownerId: 'medusa-complete-cart' });
+
+      expect({ refused: refused instanceof Error, ran }).toEqual({ refused: true, ran: 'ran' });
     });
 
     it('does not let an old holder release the lock of the new holder', async () => {

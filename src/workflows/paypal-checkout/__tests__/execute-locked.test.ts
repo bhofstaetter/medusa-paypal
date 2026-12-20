@@ -1,7 +1,8 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { executeLocked } from '../lib/execute-locked';
+import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS } from '../../../providers/paypal/lib/call-budgets';
+import { LOCK_TTL_SECONDS, executeLocked } from '../lib/execute-locked';
 
 afterEach(() => vi.useRealTimers());
 
@@ -124,5 +125,72 @@ describe('executeLocked', () => {
     await executeLocked(locking, ['a', 'b'], async () => 1, { timeout: 0 }).catch(() => undefined);
 
     expect(locking.released).toEqual([{ keys: ['a', 'b'], ownerId: locking.acquired[0]?.ownerId }]);
+  });
+
+  it('warns when the release finds the lock gone (ttl over, job too slow)', async () => {
+    const warn = vi.fn<(message: string) => void>();
+    const locking = { ...lockingOf(), release: async () => false };
+
+    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 0, logger: { warn } })).resolves.toBe(
+      'done',
+    );
+
+    expect(warn.mock.calls).toEqual([
+      ['[paypal] lock of k was lost before the job ended, the job ran partly without it'],
+    ]);
+  });
+
+  it('takes several keys in sorted order and gives back the ones it holds before it waits for the others', async () => {
+    vi.useFakeTimers();
+    const held = new Set<string>();
+    const events: string[] = [];
+    let bFree = false;
+    const locking = {
+      acquire: async (keys: string | string[]) => {
+        for (const key of [keys].flat()) {
+          if (key === 'b' && !bFree) throw new MedusaError(MedusaError.Types.CONFLICT, 'taken');
+          held.add(key);
+          events.push(`take ${key}`);
+        }
+      },
+      release: async (keys: string | string[]) => {
+        for (const key of [keys].flat()) held.delete(key);
+        events.push(`give ${[keys].flat().join()}`);
+        return true;
+      },
+    };
+
+    const run = executeLocked(locking, ['b', 'a'], async () => 'done', { timeout: 30 });
+    await vi.advanceTimersByTimeAsync(100);
+    const heldWhileWaiting = [...held];
+    bFree = true;
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(run).resolves.toBe('done');
+    expect({ heldWhileWaiting, first: events[0] }).toEqual({ heldWhileWaiting: [], first: 'take a' });
+  });
+});
+// The ttl is not renewed: the PayPal calls one job makes one after the other (their budgets, call-budgets.ts) must end
+// well inside it. A new PayPal call in one of these jobs belongs in its sum.
+describe('the ttl of the lock', () => {
+  const jobs = {
+    // authorizePayment: read order, authorize or capture, read order again after a 422; a failed payment is voided (DELETE) and read
+    'completion of a payment link':
+      CALL_LIMITS.budgetMs +
+      MONEY_POST_LIMITS.budgetMs +
+      CALL_LIMITS.budgetMs +
+      DELETE_LIMITS.budgetMs +
+      CALL_LIMITS.budgetMs,
+    // read the open session, delete the old session at PayPal, create the new order
+    'start of a PayPal session of a payment link': CALL_LIMITS.budgetMs + DELETE_LIMITS.budgetMs + CALL_LIMITS.budgetMs,
+    // cancel at PayPal: read, void
+    'abandon of a payment link': CALL_LIMITS.budgetMs + DELETE_LIMITS.budgetMs,
+    // the checks run in parallel: one call
+    'check of a held PayPal payment': CALL_LIMITS.budgetMs,
+    // refund and capture are not under an acquire lock (execute renews)
+  };
+
+  it.each(Object.entries(jobs))('outlasts the worst case of the %s by a quarter', (_name, worstMs) => {
+    expect(worstMs * 1.25).toBeLessThanOrEqual(LOCK_TTL_SECONDS * 1000);
   });
 });

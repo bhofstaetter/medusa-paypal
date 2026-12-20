@@ -2,7 +2,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/frame
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
 import { paymentCollectionLockKeyOf } from '../../paypal-checkout/lib/completion-lock';
-import { acquireLocked } from '../../paypal-checkout/lib/execute-locked';
+import { acquireLocked, releaseLocked } from '../../paypal-checkout/lib/execute-locked';
 import { paymentLinkBusy } from '../lib/conflict';
 
 // Medusa's acquireLockStep and releaseLockStep skip in a sub workflow, but not in the same way for both in every version:
@@ -36,9 +36,13 @@ export const acquirePaymentLinkLockStep = createStep(
 export const releasePaymentLinkLockStep = createStep(
   'release-payment-link-lock',
   async (input: { payment_collection_id: string }, { container, transactionId }) => {
-    await container
-      .resolve(Modules.LOCKING)
-      .release(paymentCollectionLockKeyOf(input.payment_collection_id), { ownerId: ownerOf(transactionId) });
+    // A failing release must not fail the workflow: its compensation would cancel a payment that PayPal holds
+    await releaseLocked(
+      container.resolve(Modules.LOCKING),
+      paymentCollectionLockKeyOf(input.payment_collection_id),
+      ownerOf(transactionId),
+      container.resolve(ContainerRegistrationKeys.LOGGER),
+    );
     return new StepResponse();
   },
 );

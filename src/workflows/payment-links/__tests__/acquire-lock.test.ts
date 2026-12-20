@@ -20,7 +20,9 @@ const run = (locking: object, timeout = 0) => {
 
 type Args = { ownerId?: string; expire?: number };
 
-// The rule of the Postgres locking provider: a taken key is refused to every other owner
+// The owner rule of acquire in the Postgres locking provider (advisory-lock.js:70-78): a taken key is refused to every other
+// owner. It does not model the expiry, which that provider ignores for other owners: integration-tests/payment-link.test.ts
+// runs the steps against the real provider
 function ownedLocking() {
   const owners = new Map<string, string | undefined>();
   const calls: { call: string; key: string; ownerId: string | undefined; expire?: number | undefined }[] = [];
@@ -100,5 +102,20 @@ describe('the lock steps of a payment link', () => {
     await run({ acquire, release: async () => true }, 5);
 
     expect(acquire.mock.calls.length).toBe(3);
+  });
+
+  it('does not fail the workflow when the release fails, a payment that PayPal holds must not be canceled for it', async () => {
+    const warn = vi.fn<(message: string) => void>();
+    const locking = {
+      ...ownedLocking(),
+      release: () => Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'down')),
+    };
+    const container = createMedusaContainer();
+    container.register(Modules.LOCKING, asValue(locking));
+    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn }));
+
+    await expect(workflow(container).run({ input: { key: 'paycol_1', timeout: 0 } })).resolves.toBeDefined();
+
+    expect(warn.mock.calls[0]?.[0]).toContain('not released');
   });
 });

@@ -121,7 +121,22 @@ const MONEY_WORKFLOW_IDS = new Set([
   REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
 ]);
 
+// The lock of these is owned by the transaction id of the run, so a run by id (/admin/workflows-executions/:id/run) of the
+// same transaction could re-enter it; they run from the storefront and admin routes of the payment link only
+const PAYMENT_LINK_WORKFLOW_IDS = new Set([
+  'create-payment-link',
+  'start-payment-link-pay-pal-session',
+  'complete-payment-link',
+  'abandon-payment-link-payment',
+]);
+
 export function assertWorkflowIsNotLocked(workflowId: string): void {
+  if (PAYMENT_LINK_WORKFLOW_IDS.has(workflowId)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `The workflow ${workflowId} belongs to the payment link; use the routes of the payment link instead`,
+    );
+  }
   if (MONEY_WORKFLOW_IDS.has(workflowId)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,

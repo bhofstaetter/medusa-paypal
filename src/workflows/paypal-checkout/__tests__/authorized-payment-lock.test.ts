@@ -152,6 +152,15 @@ describe('assertWorkflowIsNotLocked', () => {
     expect(() => assertWorkflowIsNotLocked('confirm-order-edit-request')).toThrow(/dedicated admin route/);
   });
 
+  it.each([
+    'create-payment-link',
+    'start-payment-link-pay-pal-session',
+    'complete-payment-link',
+    'abandon-payment-link-payment',
+  ])('rejects %s: its lock is owned by the transaction id, a run by id could re-enter it', (id) => {
+    expect(() => assertWorkflowIsNotLocked(id)).toThrow(/payment link/);
+  });
+
   it('lets other workflows pass', () => {
     expect(() => assertWorkflowIsNotLocked('create-product')).not.toThrow();
   });
