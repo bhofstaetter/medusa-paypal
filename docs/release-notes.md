@@ -77,7 +77,9 @@ For everyone who updates the plugin: what changed in each version and what to do
 - A refund that waits too long for another refund of the same payment answers with the plugin's own text, which says
   what to do, instead of Medusa's general conflict text ([Refund](admin.md#refund)).
 - A draft order gets no payment link; before, deleting the draft order unlinked its payment collections without a check
-  ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)).
+  ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)). Links that 0.3 already created for
+  draft orders are not migrated: deleting such a draft order still unlinks its collection, so let those links be paid or
+  abandon them first.
 - The four workflows of the payment link and the workflows that delete payment sessions or capture or refund PayPal
   money are refused on the admin run route, and the money workflows also on the steps routes;
   `DELETE /admin/payment-collections/:id` is refused while PayPal holds money
