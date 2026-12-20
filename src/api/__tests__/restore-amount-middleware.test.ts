@@ -107,7 +107,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
   });
 
-  it('ends the held refusal unchanged when its headers were written meanwhile', async () => {
+  it('ends without the held body when a later answer already wrote its head', async () => {
     const { res, ended } = call(400);
 
     res.end('first');
@@ -121,7 +121,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     });
     state.finishRestore();
 
-    await vi.waitFor(() => expect(ended).toEqual([['first', 500, { 'content-length': '22' }]]));
+    await vi.waitFor(() => expect(ended).toEqual([[500, { 'content-length': '22' }]]));
   });
 
   it('logs instead of rejecting when the held end throws', async () => {

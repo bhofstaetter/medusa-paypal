@@ -122,8 +122,8 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
   // the error handler that answers a refusal sees other req.params
   const cartId = req.params['id'] ?? '';
   const end = res.end.bind(res);
-  // headersSent stays false while the end is held back: a later answer (next(err) after the answer) may set status and
-  // headers and end again; the held answer goes out with its own status and headers, the later end is ignored
+  // while the end is held back a later answer (next(err) after the answer) may set status and headers and end again; the
+  // held answer goes out with its own status and headers, the later end is ignored
   let held = false;
   // res.end has three overloads; the arguments pass through unchanged
   Object.assign(res, {
@@ -140,23 +140,24 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
       // the restore never rejects (a failed restore is logged); a throwing end must not become an unhandled rejection
       void restoreCollectionAmountOfCart(deps, cartId)
         .then(() => {
-          // headers written meanwhile cannot change any more; the answer still ends
-          if (!res.headersSent) {
-            res.statusCode = statusCode;
-            for (const name of res.getHeaderNames()) {
-              res.removeHeader(name);
-            }
-            for (const [name, value] of Object.entries(headers)) {
-              if (value !== undefined) {
-                res.setHeader(name, value);
-              }
+          // a later answer that already wrote its head owns the response: end it without the held body
+          if (res.headersSent) {
+            return end();
+          }
+          res.statusCode = statusCode;
+          for (const name of res.getHeaderNames()) {
+            res.removeHeader(name);
+          }
+          for (const [name, value] of Object.entries(headers)) {
+            if (value !== undefined) {
+              res.setHeader(name, value);
             }
           }
           return Reflect.apply(end, res, args);
         })
         .catch((error: unknown) =>
           deps.logger.error(
-            `[paypal] answer of a refused change of cart ${JSON.stringify(cartId)} failed: ${JSON.stringify(String(error))}`,
+            `[paypal] answer of a refused change of cart ${JSON.stringify(cartId)} failed: ${JSON.stringify(error instanceof Error ? `${error.name}: ${error.message}` : typeof error)}`,
           ),
         );
       return res;
