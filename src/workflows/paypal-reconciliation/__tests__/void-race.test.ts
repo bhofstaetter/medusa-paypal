@@ -44,14 +44,14 @@ it('voids an authorization without an order under the lock of the cart completio
 });
 
 it('voids an authorization of a cartless collection under the plugin key of the collection', async () => {
-  const { container, fetchStub, requests, lockKeys, row } = world(null);
+  const { container, fetchStub, requests, lockKeys } = world(null);
   vi.stubGlobal('fetch', fetchStub);
 
   await reconcilePayPalPayments(container, ENV, NOW);
 
   expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
     voids: 1,
-    lockKeys: [`paypal:payment-collection:${String((row['payment_collection'] as { id: string }).id)}`],
+    lockKeys: ['paypal:payment-collection:pay_col_1'],
   });
 });
 
