@@ -195,8 +195,8 @@ Either way the session stays and no second one is created. A cart change keeps i
 payment collection's amount for the change and keeps it after the refusal (measured: 110 to 210 after adding an item);
 the plugin sets it back to the cart total before the route answers. If PayPal's webhook takes the cart lock in the
 milliseconds between Medusa's refusal and this reset, Medusa records the payment against the raised amount: its payment
-collection stays `partially_authorized` until a later capture or refund on it (with intent CAPTURE the order shows
-`captured` once the amount is set back). No money is missing. If the reset fails, the server logs
+collection stays `partially_authorized` until a later capture or refund on it. No money is missing. If the reset fails,
+or the cart lock stays taken for 2 s (as long as Medusa's cart routes wait for it), the server logs
 `[paypal] payment collection amount of cart <id> not set back to the cart total: <error>`.
 
 ### What the backend checks
