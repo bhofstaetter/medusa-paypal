@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- the tests reach into Medusa's untyped internals (handlers_, dist files) */
 // Guards against the INSTALLED Medusa: each test pins one detail of Medusa that the plugin relies on and that no
 // public API promises. A failure here means Medusa changed; fix the plugin code that names the detail (see the notes).
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -265,5 +265,19 @@ describe('routes of Medusa that the plugin extends', () => {
       refetchPayment: (...a: unknown[]) => unknown;
     };
     expect([route.POST.length, helpers.refetchPayment.length]).toStrictEqual([2, 3]);
+  });
+
+  it('answers with an order only on the store routes that hide the payment-link token (middlewares.ts)', () => {
+    const storeRoot = join(medusaRoot, 'dist/api/store');
+    const answering = readdirSync(storeRoot, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('route.js') && /\borders?: /.test(readFileSync(join(storeRoot, file), 'utf8')))
+      .map((file) => `/store/${dirname(file).replace(/\[(\w+)\]/g, ':$1')}`);
+    const { routes } = defineMiddlewares as unknown as {
+      routes: { matcher: string; middlewares: { name: string }[] }[];
+    };
+    const hiding = routes
+      .filter(({ middlewares }) => middlewares.some(({ name }) => name === 'hidePaymentLinkFromStoreOrders'))
+      .map(({ matcher }) => matcher);
+    expect(answering.toSorted()).toStrictEqual(hiding.toSorted());
   });
 });
