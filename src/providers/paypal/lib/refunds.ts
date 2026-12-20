@@ -111,7 +111,7 @@ export function assertRecordable(
     throw refusal(
       refund,
       replacement
-        ? `amount ${expected.value} ${expected.currencyCode} differs from the ${replacement.bookableValue} ${expected.currencyCode} not covered by refunds ${replacement.failedIds} ${failedAt}`
+        ? `amount ${expected.value} ${expected.currencyCode} differs from the ${replacement.bookableValue} ${expected.currencyCode} not covered by refunds ${replacement.failedIds} ${failedAt}; record it with idempotency key ${recordedRefundKeyOf(refund.id, replacement.bookableValue)} and amount ${replacement.bookableValue} ${expected.currencyCode}`
         : `amount ${refund.amount?.value} ${refund.amount?.currency_code} differs from the request`,
     );
   }

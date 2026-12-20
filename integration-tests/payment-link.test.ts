@@ -156,7 +156,7 @@ medusaIntegrationTestRunner({
       return { store, headers, collectionId, token };
     }
 
-    // Medusa saves the session status before processPayment throws NOT_ALLOWED (payment-module.js authorizePaymentSession)
+    // authorizePaymentSession saves the session status itself and then throws NOT_ALLOWED (payment-module.js 2.24.1:255-262)
     it('answers a payment link that PayPal declines with 422 and asks for a new payment', async () => {
       const { store, collectionId, token } = await issuedPaymentLink();
       const paypal = fakePayPal();

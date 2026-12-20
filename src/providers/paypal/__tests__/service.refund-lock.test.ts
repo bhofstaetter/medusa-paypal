@@ -366,16 +366,35 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
   });
 
   it.each([
-    ['the whole refund', 4, 'amount 4.00 EUR differs from the 1.00 EUR not covered by refunds REF1'],
-    ['more than the excess', 2, 'amount 2.00 EUR differs from the 1.00 EUR not covered by refunds REF1'],
-  ])('refuses to record %s when it exceeds a booked refund that failed', async (_name, amount, reason) => {
-    mockPayPal({
-      ...capturedOrderRoute(failedMedusaRefund, replacement('4.00')),
-      'GET /v2/payments/refunds/REF2': { body: replacement('4.00') },
-    });
+    ['the whole refund', 4],
+    ['more than the excess', 2],
+  ])(
+    'refuses to record %s when it exceeds a booked refund that failed and names the key to use',
+    async (_name, amount) => {
+      mockPayPal({
+        ...capturedOrderRoute(failedMedusaRefund, replacement('4.00')),
+        'GET /v2/payments/refunds/REF2': { body: replacement('4.00') },
+      });
 
-    await expect(recordExcess(afterFailedRefund, 'REF2', amount)).rejects.toThrow(
-      `PayPal refund REF2 cannot be recorded in Medusa: ${reason}`,
+      await expect(recordExcess(afterFailedRefund, 'REF2', amount)).rejects.toThrow(
+        `PayPal refund REF2 cannot be recorded in Medusa: amount ${amount}.00 EUR differs from the 1.00 EUR not covered by refunds REF1 that Medusa booked and that failed at PayPal; record it with idempotency key paypal-refund:REF2:1.00 and amount 1.00 EUR`,
+      );
+    },
+  );
+
+  it('names the key with the smaller amount when the advised key of an older Medusa refund without key exceeds what is bookable', async () => {
+    const older = payPalRefund({
+      id: 'REF9',
+      custom_id: 'medusa-refund',
+      amount: { currency_code: 'EUR', value: '4.00' },
+    });
+    mockPayPal({ ...capturedOrderRoute(failedMedusaRefund, older), ...refundRoute });
+    await expect(refund(afterFailedRefund)).rejects.toThrow('record it with idempotency key paypal-refund:REF9:4.00;');
+    vi.unstubAllGlobals();
+    mockPayPal({ ...capturedOrderRoute(failedMedusaRefund, older), 'GET /v2/payments/refunds/REF9': { body: older } });
+
+    await expect(recordExcess(afterFailedRefund, 'REF9', 4)).rejects.toThrow(
+      'PayPal refund REF9 cannot be recorded in Medusa: amount 4.00 EUR differs from the 1.00 EUR not covered by refunds REF1 that Medusa booked and that failed at PayPal; record it with idempotency key paypal-refund:REF9:1.00 and amount 1.00 EUR',
     );
   });
 

@@ -169,7 +169,7 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
           input: {
             payment_id: paymentId,
             amount,
-            idempotency_key: recordedRefundKeyOf(refund.id),
+            idempotency_key: recordedRefundKeyOf(refund.id, refund.amount?.value),
             note: `PayPal refund ${refund.id} recorded from PayPal`,
           },
         });

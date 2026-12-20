@@ -137,23 +137,23 @@ The provider keeps these keys in the `data` of the PayPal payment session. Medus
 creates at authorization; capture and refund then update the payment's `data`. The admin API returns them with
 `fields=+data`, the store API with the cart field `payment_collection.payment_sessions.data`.
 
-| Key                           | Content                                                                                                                                                          |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_id`                  | The payment session ID (`payses_…`); also `custom_id` of the PayPal order                                                                                        |
-| `paypal_order_id`             | ID of the PayPal order                                                                                                                                           |
-| `intent`                      | `CAPTURE` (auto-capture) or `AUTHORIZE` (manual capture), fixed when the payment session is created                                                              |
-| `currency_code`, `amount`     | Currency (upper case) and amount as PayPal received them, amount as text                                                                                         |
-| `status`                      | PayPal status: of the PayPal order, after a capture in the admin of the capture, `VOIDED` after a void                                                           |
-| `authorization_id`            | ID of the authorization; after a re-authorization the new one; `null` without one                                                                                |
-| `capture_id`                  | ID of the capture, `null` before                                                                                                                                 |
-| `payment_requested_at`        | Payment session only: time the provider asked PayPal for the money; `null` once a check found that PayPal holds nothing                                          |
-| `funding_source`              | The button the buyer clicked as the storefront reported it ([Checkout](storefront.md#checkout))                                                                  |
-| `disable_funding`             | The option `disable_funding`, only if set                                                                                                                        |
-| `approve_url`                 | PayPal's https link for the buyer, only with `return_url` and `cancel_url` ([Checkout by redirect](storefront.md#checkout-by-redirect))                          |
-| `seller_receivable_breakdown` | Gross, fee and net of the capture, as PayPal returned it ([Fees for accounting](operations.md#fees-for-accounting-for-developers))                               |
-| `seller_payable_breakdowns`   | Per PayPal refund ID, the breakdown PayPal returned for that refund                                                                                              |
-| `paypal_refund_ids`           | IDs of the PayPal refunds booked in Medusa for this payment                                                                                                      |
-| `paypal_refund_booked_values` | Per PayPal refund ID, the amount booked with the key `paypal-refund:<refund ID>:<amount>` ([by hand](troubleshooting.md#record-a-refund-by-hand-for-developers)) |
+| Key                           | Content                                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_id`                  | The payment session ID (`payses_…`); also `custom_id` of the PayPal order                                                                                           |
+| `paypal_order_id`             | ID of the PayPal order                                                                                                                                              |
+| `intent`                      | `CAPTURE` (auto-capture) or `AUTHORIZE` (manual capture), fixed when the payment session is created                                                                 |
+| `currency_code`, `amount`     | Currency (upper case) and amount as PayPal received them, amount as text                                                                                            |
+| `status`                      | PayPal status: of the PayPal order, after a capture in the admin of the capture, `VOIDED` after a void                                                              |
+| `authorization_id`            | ID of the authorization; after a re-authorization the new one; `null` without one                                                                                   |
+| `capture_id`                  | ID of the capture, `null` before                                                                                                                                    |
+| `payment_requested_at`        | Payment session only: time the provider asked PayPal for the money; `null` once a check found that PayPal holds nothing                                             |
+| `funding_source`              | The button the buyer clicked as the storefront reported it ([Checkout](storefront.md#checkout))                                                                     |
+| `disable_funding`             | The option `disable_funding`, only if set                                                                                                                           |
+| `approve_url`                 | PayPal's https link for the buyer, only with `return_url` and `cancel_url` ([Checkout by redirect](storefront.md#checkout-by-redirect))                             |
+| `seller_receivable_breakdown` | Gross, fee and net of the capture, as PayPal returned it ([Fees for accounting](operations.md#fees-for-accounting-for-developers))                                  |
+| `seller_payable_breakdowns`   | Per PayPal refund ID, the breakdown PayPal returned for that refund                                                                                                 |
+| `paypal_refund_ids`           | IDs of the PayPal refunds booked in Medusa for this payment                                                                                                         |
+| `paypal_refund_booked_values` | Per PayPal refund ID, the amount booked with a key starting with `paypal-refund:<refund ID>` ([by hand](troubleshooting.md#record-a-refund-by-hand-for-developers)) |
 
 When a PayPal payment session is created, the plugin replaces the `data` the client sent with the details of the cart,
 or of the order for a payment link (items, totals, shipping address), under `paypal_checkout`. The provider builds the

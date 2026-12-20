@@ -5,11 +5,11 @@ import { ENV, HOURS_AGO, NOW, capture, paymentRow, paypalOrder, sessionRow, setu
 import { reconcilePayPalPayments } from '../index';
 import type { PayPalRefund } from '../lib/types';
 
-const recording = vi.hoisted(() => ({ run: async (): Promise<unknown> => ({}) }));
+const recording = vi.hoisted(() => ({ run: async (_args?: unknown): Promise<unknown> => ({}) }));
 
 vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  refundPaymentWorkflow: () => ({ run: () => recording.run() }),
+  refundPaymentWorkflow: () => ({ run: (args: unknown) => recording.run(args) }),
 }));
 
 const refundAt = (id: string, value: string, status = 'COMPLETED') => ({
@@ -43,6 +43,18 @@ describe('refund-not-recorded alert', () => {
 
   it('stays quiet when recording closes the whole difference', async () => {
     expect(await alertKindsAfterReconciling([refundAt('R1', '2.00')])).toEqual([]);
+  });
+
+  it('records a refund under a key carrying its PayPal amount', async () => {
+    const inputs: unknown[] = [];
+    recording.run = async (args) => {
+      inputs.push(args);
+      return {};
+    };
+
+    await alertKindsAfterReconciling([refundAt('R1', '2.00')]);
+
+    expect(inputs).toMatchObject([{ input: { idempotency_key: 'paypal-refund:R1:2.00', amount: 2 } }]);
   });
 
   it('alerts with the refund amount still unrecorded', async () => {
