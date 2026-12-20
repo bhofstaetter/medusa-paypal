@@ -82,7 +82,7 @@ const workflowsChangingPaymentCollections = () => {
       }
     }
   }
-  return flows.map(([id]) => id).filter((id) => found.has(id) && !OPEN_ON_PURPOSE.has(id));
+  return flows.map(([id]) => id).filter((id) => found.has(id));
 };
 
 const isLocked = (workflowId: string) => {
@@ -96,7 +96,7 @@ const isLocked = (workflowId: string) => {
 
 describe('locked workflows follow Medusa', () => {
   it('rejects every core-flows workflow that changes an order payment collection', () => {
-    expect(workflowsChangingPaymentCollections().filter((id) => !isLocked(id))).toEqual([]);
+    expect(workflowsChangingPaymentCollections().filter((id) => !OPEN_ON_PURPOSE.has(id) && !isLocked(id))).toEqual([]);
   });
 
   it('locks only ids that Medusa or the plugin still registers', () => {
@@ -112,5 +112,24 @@ describe('locked workflows follow Medusa', () => {
 
   it('leaves cancel-order runnable on purpose', () => {
     expect(isLocked(cancelOrderWorkflowId)).toBe(false);
+  });
+
+  it('finds cancel-order through the nested refund workflow, so the scan really recurses', () => {
+    expect(workflowsChangingPaymentCollections()).toContain(cancelOrderWorkflowId);
+  });
+
+  it('knows every payment step of cancel-order, so a new money step in Medusa shows up here', () => {
+    // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
+    const flow = JSON.stringify(WorkflowManager.getWorkflow(cancelOrderWorkflowId)?.flow_);
+    const paymentActions = [...flow.matchAll(/"action":"([^"]*)"/g)]
+      .map(([, action]) => action)
+      .filter((action) => /payment|refund|capture/.test(action ?? ''));
+    expect(paymentActions).toEqual([
+      'refund-captured-payments-workflow-as-step',
+      'cancel-payment-step',
+      'get-refunded-payment-refunds',
+      'create-order-refund-credit-lines-as-step',
+      'update-payment-collection',
+    ]);
   });
 });

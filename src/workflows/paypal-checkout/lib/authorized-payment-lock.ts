@@ -75,7 +75,8 @@ const LOCKED_WORKFLOW_IDS = new Set([
 
 // These capture or refund PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route
 // and, for mark-as-paid, the completion lock its route holds (process-payment takes the amount from its input).
-// cancel-order stays open on purpose: the admin cancel route runs the same workflow (docs/admin.md "Cancel").
+// cancel-order stays open on purpose: the admin cancel route runs the same workflow with the same money effect; the run
+// route only lets the caller choose canceled_by (an audit field, docs/admin.md "Cancel").
 const MONEY_WORKFLOW_IDS = new Set([
   capturePaymentWorkflowId,
   refundPaymentWorkflowId,
