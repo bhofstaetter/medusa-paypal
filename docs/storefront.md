@@ -313,8 +313,8 @@ What the page does with each response:
 - The 409 conflicts come with `code` and `type: 'conflict'`. The JS SDK passes on only status and text, so evaluate the
   text. The other `payment_link_conflict` texts are `… is not open for payment …` and
   `… has already completed the payment …`.
-- `payment_link_busy` comes with the text `… is being processed by another request …`. It needs a locking module that
-  reports a held lock as a conflict, such as Redis; with Medusa's in-memory locking the route answers 500 instead.
+- `payment_link_busy` comes with the text `… is being processed by another request …`, with Medusa's in-memory locking
+  and with Redis alike.
 - complete 400 also comes with Medusa's `Session: … was not authorized with the provider.` while PayPal has not
   confirmed the payment.
 - complete 422 comes with one of `PayPal declined the payment; start a new payment`,
