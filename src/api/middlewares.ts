@@ -159,7 +159,7 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
     res.status(409).json({
       code: REFUND_BUSY_CODE,
       type: MedusaError.Types.CONFLICT,
-      message: `${MAX_ADMIN_REFUNDS} refunds of PayPal payments are already running in this server process, this refund was not started; retry in a few seconds`,
+      message: `${MAX_ADMIN_REFUNDS} refunds of PayPal payments are already running or waiting in this server process, this refund was not started; retry in a few seconds, with the same idempotency key if you sent one`,
     });
     return;
   }

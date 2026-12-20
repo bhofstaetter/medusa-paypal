@@ -1,8 +1,6 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import middlewares from '../middlewares';
-
 const state = vi.hoisted(() => ({
   canceled: false,
   canceledChecks: [] as unknown[],
@@ -52,13 +50,12 @@ const locking = {
 };
 
 type Handler = (req: unknown, res: unknown, next: () => void) => Promise<void>;
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handlers are not exported, the config holds them untyped
-const { routes } = middlewares as unknown as {
-  routes: { matcher: string; methods?: string[]; middlewares?: Handler[] }[];
-};
-const refundRoute = routes.find((route) => route.matcher === '/admin/payments/:id/refund');
+type Route = { matcher: string; methods?: string[]; middlewares?: Handler[] };
+// the handler counts refunds in a module variable: every test gets a fresh module
+let refundRoute: Route | undefined;
 
 type Res = {
+  destroyed?: boolean;
   status: (status: number) => Res;
   json: (body: unknown) => Res;
   send: (body: string) => Res;
@@ -67,11 +64,12 @@ type Res = {
 const answerWithJson = (res: Res) => res.status(200).json({ payment: 'from medusa' });
 
 // next() stands for Medusa's route: it answers once, later
-function call(medusaAnswers: (res: Res) => unknown = answerWithJson) {
+function call(medusaAnswers: (res: Res) => unknown = answerWithJson, destroyed = false) {
   const sent: [number, unknown][] = [];
   let code = 200;
   // as Express: json calls send, send calls end, and a second answer throws ERR_HTTP_HEADERS_SENT
   const res: Res = {
+    destroyed,
     status: (status: number) => {
       code = status;
       return res;
@@ -103,7 +101,11 @@ function call(medusaAnswers: (res: Res) => unknown = answerWithJson) {
   return { result, sent, next };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handlers are not exported, the config holds them untyped
+  const { routes } = (await import('../middlewares.js')).default as unknown as { routes: Route[] };
+  refundRoute = routes.find((route) => route.matcher === '/admin/payments/:id/refund');
   state.canceled = false;
   state.canceledChecks = [];
   state.workflowInputs = [];
@@ -247,7 +249,7 @@ describe('POST /admin/payments/:id/refund', () => {
           code: 'payment_refund_busy',
           type: 'conflict',
           message:
-            '2 refunds of PayPal payments are already running in this server process, this refund was not started; retry in a few seconds',
+            '2 refunds of PayPal payments are already running or waiting in this server process, this refund was not started; retry in a few seconds, with the same idempotency key if you sent one',
         },
       ],
     ]);
@@ -269,5 +271,32 @@ describe('POST /admin/payments/:id/refund', () => {
     const { result, sent } = call();
     await result;
     expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10, provider_id: 'pp_paypal_paypal' } }]]);
+  });
+
+  it('starts nothing for a caller that hung up while it waited, and frees its place', async () => {
+    const gone = call(answerWithJson, true);
+    await gone.result;
+    const other = call(answerWithJson, true);
+    await other.result;
+    expect(gone.next).not.toHaveBeenCalled();
+    expect(state.events).toEqual(['acquire', 'release', 'acquire', 'release']);
+
+    const { result, sent } = call();
+    await result;
+    expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
+  });
+
+  it('frees the place of a refund that answered busy', async () => {
+    state.acquireError = new Error('taken');
+    vi.useFakeTimers();
+    const busy = Promise.allSettled([call().result, call().result]);
+    await vi.advanceTimersByTimeAsync(31_000);
+    vi.useRealTimers();
+    await busy;
+    state.acquireError = undefined;
+
+    const { result, sent } = call();
+    await result;
+    expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
   });
 });

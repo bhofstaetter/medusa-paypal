@@ -585,7 +585,7 @@ medusaIntegrationTestRunner({
             code: 'payment_refund_busy',
             type: 'conflict',
             message:
-              '2 refunds of PayPal payments are already running in this server process, this refund was not started; retry in a few seconds',
+              '2 refunds of PayPal payments are already running or waiting in this server process, this refund was not started; retry in a few seconds, with the same idempotency key if you sent one',
           },
         })),
         mostAtOnce: 2,
