@@ -221,7 +221,8 @@ medusaIntegrationTestRunner({
     it('deletes an unpaid payment-link collection only after the completion of the link has released its lock', async () => {
       const { headers, collectionId, orderId } = await issuedPaymentLink();
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
-      await locking.acquire(collectionId, { ownerId: 'completion', expire: 60 });
+      const key = `paypal:payment-collection:${collectionId}`;
+      await locking.acquire(key, { ownerId: 'completion', expire: 60 });
 
       const deleting = api.delete(`/admin/payment-collections/${collectionId}`, {
         headers,
@@ -229,7 +230,7 @@ medusaIntegrationTestRunner({
       });
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const whileLocked = await collectionIdsOfOrder(orderId);
-      await locking.release(collectionId, { ownerId: 'completion' });
+      await locking.release(key, { ownerId: 'completion' });
       const deleted = await deleting;
 
       expect([whileLocked.includes(collectionId), deleted.status]).toEqual([true, 200]);
