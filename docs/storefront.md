@@ -133,13 +133,20 @@ Responses of `POST /store/carts/:id/complete`:
     PayPal for the money. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well. The backend never
     removes the key, so every 400 (sold out, cart changed) gets this answer while the session stays `pending`, also
     after PayPal answered with a `PENDING` capture.
-  - After a shipping address change, every completion is refused before it reaches PayPal. The change went through only
-    because PayPal held no money at that moment ([PayPal holds money](#paypal-holds-money)). The buyer pays by starting
-    a new payment; the example starts one when the checkout page loads again. The backend replaces the marked session
-    only after PayPal shows no money for it, and answers `PayPal already holds a payment for this cart …` otherwise. If
-    a capture whose answer was lost still lands at PayPal after the change, no order follows: Medusa's completion after
-    the webhook is refused the same way. Reconciliation reports it after more than 1 hour as `capture-without-order`;
-    refund it in PayPal ([Money taken, but no order](troubleshooting.md#money-taken-but-no-order)).
+  - After a shipping address change, every completion is refused before it reaches PayPal, as long as the address
+    differs from the approved one. The change went through only because PayPal held no money at that moment
+    ([PayPal holds money](#paypal-holds-money)). In the example a marked session answers this 400 with
+    `onCompletionUnconfirmed`: the buyer contacts the shop and does not pay again. The shop looks for the buyer's
+    transaction in PayPal ([Money taken, but no order](troubleshooting.md#money-taken-but-no-order)). If PayPal holds
+    nothing, the buyer reloads the checkout page, which starts a new payment. The backend replaces the marked session
+    only after PayPal shows no money for it, and answers `PayPal already holds a payment for this cart …` otherwise (or
+    the provider's `… this payment cannot be replaced while PayPal holds the money …`, when a capture lands during the
+    replacement; the example answers both with `paymentHeld`). If a capture whose answer was lost still lands at PayPal
+    after the change, no order follows: the webhook makes Medusa authorize and capture the session first (it ends
+    `captured`), then its completion of the cart is refused the same way. Reconciliation reports it as
+    `capture-without-order` (`COMPLETED` capture) or `payment-pending-without-order` (`PENDING` capture) in the hourly
+    run after it is more than 1 hour old, so within 1 to 2 hours; refund it in PayPal
+    ([Money taken, but no order](troubleshooting.md#money-taken-but-no-order)).
   - Otherwise PayPal declined and nothing was charged. Show a notice and call `restart()`.
 - **Outcome unclear.** Retry the completion once inside `onApprove` (the example's `completeWithOneRetry`); if that
   fails too, throw from `onApprove`. The component then calls `onCompletionUnconfirmed`.
