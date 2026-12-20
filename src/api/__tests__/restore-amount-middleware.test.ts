@@ -15,6 +15,8 @@ vi.mock('../../workflows/paypal-checkout', async (importOriginal) => ({
   },
 }));
 
+const logger = { error: vi.fn<(message: string) => void>() };
+
 type Handler = (req: unknown, res: unknown, next: () => void) => unknown;
 type Route = { matcher: string; middlewares?: Handler[] };
 let restoreMiddleware: Handler | undefined;
@@ -31,14 +33,19 @@ beforeEach(() => {
 
 function call(statusCode: number) {
   const ended: unknown[][] = [];
+  const headers = new Map<string, unknown>([['content-length', '22']]);
   const res = {
     statusCode,
+    getHeaders: () => Object.fromEntries(headers),
+    getHeaderNames: () => [...headers.keys()],
+    setHeader: (name: string, value: unknown) => headers.set(name, value),
+    removeHeader: (name: string) => headers.delete(name),
     end: (...args: unknown[]) => {
-      ended.push(args);
+      ended.push([...args, res.statusCode, Object.fromEntries(headers)]);
       return res;
     },
   };
-  const req = { params: { id: 'cart_1' }, scope: { resolve: (key: string) => key } };
+  const req = { params: { id: 'cart_1' }, scope: { resolve: (key: string) => (key === 'logger' ? logger : key) } };
   const next = vi.fn<() => void>();
   restoreMiddleware?.(req, res, next);
   return { res, ended, next };
@@ -49,7 +56,11 @@ describe('restore of the collection amount after a refused cart change', () => {
     const { res, ended, next } = call(200);
 
     expect(res.end('body', 'utf8')).toBe(res);
-    expect([next.mock.calls.length, ended, state.restores]).toEqual([1, [['body', 'utf8']], []]);
+    expect([next.mock.calls.length, ended, state.restores]).toEqual([
+      1,
+      [['body', 'utf8', 200, { 'content-length': '22' }]],
+      [],
+    ]);
   });
 
   it('holds back the end of a refusal until the restore is done and passes its arguments unchanged', async () => {
@@ -60,7 +71,9 @@ describe('restore of the collection amount after a refused cart change', () => {
     expect([ended, state.restores.map(([, cartId]) => cartId)]).toEqual([[], ['cart_1']]);
 
     state.finishRestore();
-    await vi.waitFor(() => expect(ended).toEqual([['{"type":"not_allowed"}', 'utf8', callback]]));
+    await vi.waitFor(() =>
+      expect(ended).toEqual([['{"type":"not_allowed"}', 'utf8', callback, 400, { 'content-length': '22' }]]),
+    );
   });
 
   it('runs one restore and ends once when the refusal is sent a second time while held back', async () => {
@@ -69,9 +82,42 @@ describe('restore of the collection amount after a refused cart change', () => {
     res.end('first');
     res.end('second');
     state.finishRestore();
-    await vi.waitFor(() => expect(ended).toEqual([['first']]));
+    await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
     res.end('third');
 
-    expect([ended, state.restores.length]).toEqual([[['first']], 1]);
+    expect([ended, state.restores.length]).toEqual([[['first', 400, { 'content-length': '22' }]], 1]);
+  });
+
+  // Medusa's error handler sets status and headers of a second answer before its end; the held first answer keeps its own
+  it('ends the held refusal with its own status and headers when a second answer changes them meanwhile', async () => {
+    const { res, ended } = call(400);
+
+    res.end('first');
+    res.statusCode = 500;
+    res.setHeader('content-length', '99');
+    res.setHeader('etag', 'W/"second"');
+    res.end('second');
+    state.finishRestore();
+
+    await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
+  });
+
+  it('logs instead of rejecting when the held end throws', async () => {
+    const { res } = call(400);
+    const gone = new TypeError('socket gone');
+    Object.assign(res, {
+      getHeaderNames: () => {
+        throw gone;
+      },
+    });
+
+    res.end('first');
+    state.finishRestore();
+
+    await vi.waitFor(() =>
+      expect(logger.error.mock.calls).toEqual([
+        ['[paypal] answer of a refused change of cart cart_1 failed: TypeError: socket gone'],
+      ]),
+    );
   });
 });
