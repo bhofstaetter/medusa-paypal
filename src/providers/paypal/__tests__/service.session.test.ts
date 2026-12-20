@@ -472,6 +472,20 @@ describe('deletePayment', () => {
     expect(calls.length).toBeGreaterThan(0);
   });
 
+  // Not the code PAYMENT_SESSION_ALREADY_PAID: PayPal may hold nothing. Medusa's delete step skips the error and its
+  // workflow then fails on the session left over (integration-tests/checkout.test.ts)
+  it('fails the deletion of a marked session with the error of PayPal when it cannot read the order', async () => {
+    mockPayPal(getOrder({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
+    const { service, logged } = createService();
+
+    await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
+      type: MedusaError.Types.UNEXPECTED_STATE,
+      code: undefined,
+      message: expect.stringMatching(/^PayPal get order failed: 503 SERVICE_UNAVAILABLE/),
+    });
+    expect(logged).toEqual([]);
+  });
+
   it('asks PayPal for an unmarked session whose PayPal order went past payment', async () => {
     const calls = mockPayPal(getOrder({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
     const { service } = createService();
@@ -529,9 +543,11 @@ describe('deletePayment', () => {
       const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
       const { service, logged } = createService();
 
+      // Medusa's delete step ends the workflow with this error only for the code PAYMENT_SESSION_ALREADY_PAID
       await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
         type: MedusaError.Types.NOT_ALLOWED,
-        message: expect.stringContaining(`holds capture CAP1 (${status})`),
+        code: MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
+        message: `PayPal order ORDER1 holds capture CAP1 (${status}); this payment cannot be replaced while PayPal holds the money; do not pay again`,
       });
 
       expect(calls).toHaveLength(1);
@@ -552,7 +568,9 @@ describe('deletePayment', () => {
 
     await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining('holds authorization AUTH1 (PENDING)'),
+      code: MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
+      message:
+        'PayPal order ORDER1 holds authorization AUTH1 (PENDING); this payment cannot be replaced while PayPal holds the money; do not pay again',
     });
 
     expect(calls).toHaveLength(1);

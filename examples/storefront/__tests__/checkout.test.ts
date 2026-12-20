@@ -84,15 +84,27 @@ describe('startPayPalPayment', () => {
   });
 
   // The guard answers before the delete; the provider answers when a capture lands between the guard and the delete
-  it.each([
-    'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again',
-    'PayPal order PP-1 holds capture CAP-1 (COMPLETED); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it',
-  ])('returns paymentHeld when the backend refuses a new session with %j', async (message) => {
-    medusaFake.store.payment.initiatePaymentSession.mockRejectedValue(
-      Object.assign(new Error(message), { status: 400 }),
-    );
+  // (integration-tests/checkout.test.ts pins both codes over HTTP)
+  it.each(['paypal_payment_held', 'payment_session_already_paid'])(
+    'returns paymentHeld when the backend refuses a new session with 400 %s',
+    async (code) => {
+      medusaFake.store.payment.initiatePaymentSession.mockRejectedValue(
+        Object.assign(new Error('refused'), { status: 400, code }),
+      );
 
-    await expect(startPayPalPayment()).resolves.toBe('paymentHeld');
+      await expect(startPayPalPayment()).resolves.toBe('paymentHeld');
+    },
+  );
+
+  // A failed PayPal read in deletePayment ends as 500 without code: the outcome is unclear, not held
+  it.each([
+    [500, undefined],
+    [400, undefined],
+  ])('rethrows a refusal with status %s and code %s', async (status, code) => {
+    const refusal = Object.assign(new Error('refused'), { status, code });
+    medusaFake.store.payment.initiatePaymentSession.mockRejectedValue(refusal);
+
+    await expect(startPayPalPayment()).rejects.toBe(refusal);
   });
 });
 

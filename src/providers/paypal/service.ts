@@ -421,7 +421,8 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         error: errorMessageOf(error),
       });
     };
-    // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order
+    // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order. A read error
+    // needs no terminal code: Medusa's delete-payment-sessions workflow fails when a session is left over
     const order = await this.getOrder(orderId, this.deleteClient).catch((error: unknown) => {
       if (isUnknownToPayPal(error)) {
         return undefined;
@@ -442,7 +443,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       });
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
-        `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${held.id} (${held.status}); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it`,
+        `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${held.id} (${held.status}); this payment cannot be replaced while PayPal holds the money; do not pay again`,
         MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
       );
     }

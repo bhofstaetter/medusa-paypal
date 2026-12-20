@@ -11,6 +11,8 @@ const PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPRO
 // The only signal: Medusa answers 400 `not_allowed` without a code (@medusajs/inventory dist/services/inventory-module.js:86,
 // same text in 2.24.1 and 2.25.0). The unit test pins this text against the installed dist.
 export const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
+// Medusa's error handler passes the code of a 400 through (framework http/middlewares/error-handler.js, 2.24.1)
+const PAYMENT_HELD_CODES = new Set<unknown>(['paypal_payment_held', 'payment_session_already_paid']);
 const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];
 
 // Typed from the SDK, not from ./medusa: TanStack Start refuses the server-only module in the client build otherwise
@@ -26,6 +28,7 @@ const paypalSessionDataSchema = z.object({
 
 const statusOf = (error: unknown) => (error instanceof Error && 'status' in error ? error.status : undefined);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : '');
+const codeOf = (error: unknown) => (error instanceof Error && 'code' in error ? error.code : undefined);
 
 async function retrieveCart() {
   const cartId = getCookie('cart_id');
@@ -81,14 +84,8 @@ export const startPayPalPayment = createServerFn({ method: 'POST' }).handler(asy
       ...(data.approve_url && { approveUrl: data.approve_url }),
     };
   } catch (error) {
-    const message = messageOf(error);
     // the guard refuses before the delete; the provider refuses when a capture lands between the guard and the delete
-    if (
-      message.includes('PayPal already holds a payment for this cart') ||
-      message.includes('this payment cannot be replaced while PayPal holds the money')
-    ) {
-      return 'paymentHeld';
-    }
+    if (statusOf(error) === 400 && PAYMENT_HELD_CODES.has(codeOf(error))) return 'paymentHeld';
     throw error;
   }
 });

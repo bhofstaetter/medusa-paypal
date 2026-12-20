@@ -36,6 +36,12 @@ import type { Store } from './helpers';
 
 const REFUSED_EMAIL = 'refused@example.com';
 
+// refresh-payment-collection keeps the amount it raised for a cart change that fails (measured: 110 -> 210)
+const amountRaised = (cart: { payment_collection: object }) => ({
+  ...cart,
+  payment_collection: { ...cart.payment_collection, amount: 210 },
+});
+
 // Registered the way a shop does it, next to the plugin's own validate hook
 addCompleteCartValidation(({ cart }) => {
   if (cart.email === REFUSED_EMAIL) {
@@ -285,14 +291,13 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Medusa runs deletePayment inside its create-payment-sessions workflow; the example storefront matches this text
-    it('answers 400 with the provider text when a capture lands between the guard and the deletion of the old session', async () => {
+    // A cart whose capture answer was lost: the session carries the mark, so the held check and deletePayment ask PayPal
+    async function markedCart() {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
       paypal.state.status = 'APPROVED';
-      // a lost answer marks the session; only a marked session makes the guard ask PayPal
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
         throw new TypeError('fetch failed');
       };
@@ -300,28 +305,99 @@ medusaIntegrationTestRunner({
       const orderPath = `/v2/checkout/orders/${PAYPAL_ORDER_ID}`;
       const orderReads = () => paypal.calls.filter((call) => call.method === 'GET' && call.path === orderPath).length;
       const readsBefore = orderReads();
-      // the guard reads the order first and finds no money; deletePayment reads it next and finds the capture
-      paypal.routes[`GET ${orderPath}`] = () => {
-        if (orderReads() > readsBefore + 1) {
-          paypal.captureWith('COMPLETED')();
-        }
-        return { body: paypal.orderBody() };
+      const cartState = async () => {
+        const { data: carts } = await getContainer()
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({
+            entity: 'cart',
+            fields: [
+              'items.quantity',
+              'payment_collection.amount',
+              'payment_collection.payment_sessions.id',
+              'payment_collection.payment_sessions.data',
+            ],
+            filters: { id: cartId },
+          });
+        return JSON.parse(JSON.stringify(carts[0]));
       };
+      // reads after the first n answer with `later` (n = 1: the held check of the route reads first)
+      const answerReadsAfter = (n: number, later: () => { status?: number; body: object }) => {
+        paypal.routes[`GET ${orderPath}`] = () =>
+          orderReads() > readsBefore + n ? later() : { body: paypal.orderBody() };
+      };
+      const post = async (route: string) => {
+        const onCart = route.includes('/carts/');
+        const path = route.slice('POST '.length).replace(':id', onCart ? cartId : data.payment_collection.id);
+        const headers = route.startsWith('POST /admin') ? await loginAsAdmin(api, getContainer()) : store.headers;
+        const body = onCart ? { variant_id: store.variantId, quantity: 1 } : { provider_id: PAYPAL_PROVIDER_ID };
+        return api.post(path, body, { headers, validateStatus: () => true });
+      };
+      return { paypal, orderReads, readsBefore, cartState, answerReadsAfter, post };
+    }
 
-      const replaced = await api.post(
-        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
-        { provider_id: PAYPAL_PROVIDER_ID },
-        { headers: store.headers, validateStatus: () => true },
-      );
+    // Medusa deletes the old session inside create-payment-sessions or refresh-payment-collection; the code
+    // PAYMENT_SESSION_ALREADY_PAID ends its delete step with the provider's error (delete-payment-sessions.js 2.24.1:11-15).
+    // refresh-payment-collection raises the collection amount in parallel and keeps it (refresh-payment-collection.js
+    // 2.24.1:114-116): the line item is not added, the collection asks 210 for a cart of 110
+    it.each(['POST /store/payment-collections/:id/payment-sessions', 'POST /store/carts/:id/line-items'])(
+      'answers %s with 400 payment_session_already_paid and changes nothing when a capture lands between the held check and the deletion',
+      async (route) => {
+        const { paypal, orderReads, readsBefore, cartState, answerReadsAfter, post } = await markedCart();
+        const before = await cartState();
+        answerReadsAfter(1, () => {
+          paypal.captureWith('COMPLETED')();
+          return { body: paypal.orderBody() };
+        });
 
-      expect([replaced.status, replaced.data.message]).toEqual([
-        400,
-        expect.stringMatching(
-          /^PayPal order ORDER1 holds capture \S+ \(COMPLETED\); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it$/,
-        ),
-      ]);
-      expect(orderReads() - readsBefore).toBe(2);
-    });
+        const changed = await post(route);
+
+        expect({
+          answer: [changed.status, changed.data.code, changed.data.message],
+          reads: orderReads() - readsBefore,
+          cart: await cartState(),
+        }).toEqual({
+          answer: [
+            400,
+            'payment_session_already_paid',
+            expect.stringMatching(
+              /^PayPal order ORDER1 holds capture \S+ \(COMPLETED\); this payment cannot be replaced while PayPal holds the money; do not pay again$/,
+            ),
+          ],
+          reads: 2,
+          cart: route.includes('/carts/') ? amountRaised(before) : before,
+        });
+      },
+    );
+
+    // The admin route has no held check of its own; on the store routes PayPal fails between the check and the delete.
+    // The delete step skips the error, the next step fails the workflow (validate-deleted-payment-sessions.js 2.24.1:18-21)
+    it.each([
+      ['POST /admin/payment-collections/:id/payment-sessions', 0],
+      ['POST /store/payment-collections/:id/payment-sessions', 1],
+      ['POST /store/carts/:id/line-items', 1],
+    ])(
+      'keeps the marked session and changes nothing on %s when PayPal fails to answer deletePayment',
+      async (route, checkReads) => {
+        const { paypal, cartState, answerReadsAfter, post } = await markedCart();
+        const before = await cartState();
+        answerReadsAfter(checkReads, () => ({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
+
+        const changed = await post(route);
+
+        const orderCreations = paypal.calls.filter(
+          (call) => call.method === 'POST' && call.path === '/v2/checkout/orders',
+        );
+        expect({
+          answer: [changed.status, changed.data.code, changed.data.message],
+          cart: await cartState(),
+          orderCreations: orderCreations.length,
+        }).toEqual({
+          answer: [500, undefined, 'Could not delete all payment sessions'],
+          cart: route.includes('/carts/') ? amountRaised(before) : before,
+          orderCreations: 1,
+        });
+      },
+    );
 
     // The plugin holds the cart id until answered; Medusa's createPaymentSessionsWorkflow skips its cart lock as a sub workflow
     it('marks the collection of a cart as paid while the plugin holds the cart lock', async () => {
