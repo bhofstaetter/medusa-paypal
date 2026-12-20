@@ -120,6 +120,7 @@ describe('the lock steps of a payment link', () => {
     };
     const container = createMedusaContainer();
     container.register(Modules.LOCKING, asValue(locking));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [] }) }));
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn }));
 
     await expect(
