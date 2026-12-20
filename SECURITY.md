@@ -27,3 +27,17 @@ Only the latest release on npm receives security fixes.
 In scope is the code of this package: the payment provider, the API routes, the workflows, the scheduled job and the
 subscribers, the admin extensions, the storefront component and the examples. Problems in Medusa or at PayPal belong to
 their own security contacts.
+
+## Payment link token
+
+The token of a payment link is a secret that lets its holder pay the open amount of an order; it is not a login.
+
+- It is 32 random bytes in base64url, stored as plain text in `metadata.payment_link_token` of the payment collection
+  and compared in constant time. It does not expire.
+- It is part of the link only in the URL fragment (`#token=…`), which the browser does not send to a server. The store
+  routes of the link take it in the header `x-payment-link-token` or in the body, never from the query: Medusa's request
+  log records URLs with their query.
+- Store responses of `/store/carts*` and `/store/orders*` have it removed from the `metadata` of payment collections
+  (`hidePaymentLinkTokens` in `src/api/middlewares.ts`); the database holds it as plain text.
+
+Details: [Payment link page](docs/storefront.md#payment-link-page).

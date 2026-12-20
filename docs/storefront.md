@@ -129,8 +129,8 @@ Responses of `POST /store/carts/:id/complete`:
   - `status` is `authorized` or `captured`, or `status` is `pending` and `data.status` is none of `CREATED`, `SAVED`,
     `APPROVED`, `PAYER_ACTION_REQUIRED`: PayPal holds money or has not completed the payment yet (`PENDING`). Show the
     `onCompletionUnconfirmed` text: do not pay again.
-  - `status` is `pending` and `data.payment_requested_at` is set (not `null`): the backend asked PayPal for the money
-    and PayPal's answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well.
+  - `status` is `pending` and `data.payment_requested_at` is set: the backend asked PayPal for the money and PayPal's
+    answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well.
   - Otherwise PayPal declined and nothing was charged. Show a notice and call `restart()`.
 - **Outcome unclear.** Retry the completion once inside `onApprove` (the example's `completeWithOneRetry`); if that
   fails too, throw from `onApprove`. The component then calls `onCompletionUnconfirmed`.
@@ -161,11 +161,12 @@ session. The routes:
 
 The backend asks PayPal live, but only if the stored PayPal status of the session is past payment, or if
 `data.payment_requested_at` is set. Before the provider authorizes or captures, it sets `data.payment_requested_at` on
-the session. If PayPal's answer is lost (completion fails with 500, the session stays `pending` with the `data.status`
-from before the payment, such as `PAYER_ACTION_REQUIRED`), the next change asks PayPal. If PayPal holds no money, the
-change goes through and the backend sets `payment_requested_at` to `null`, so later changes ask PayPal nothing again.
-Changes before the buyer has approved cost no PayPal call. If PayPal does not answer within 5 s, the route fails with
-500 and nothing is changed.
+the session, and never clears it. If PayPal's answer is lost (completion fails with 500, the session stays `pending`
+with the `data.status` from before the payment, such as `PAYER_ACTION_REQUIRED`), the next change asks PayPal. If PayPal
+holds no money, the change goes through. Once a session carries the mark, every later cart change asks PayPal once under
+the cart lock, also after a declined card, and fails with 500 while PayPal does not answer: the plugin accepts this so
+that money that lands after a check is still found. Changes before the buyer has approved cost no PayPal call. If PayPal
+does not answer within 5 s, the route fails with 500 and nothing is changed.
 
 ### What the backend checks
 

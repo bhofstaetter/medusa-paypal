@@ -6,9 +6,14 @@ For everyone who updates the plugin: what changed in each version and what to do
 
 ### When updating from 0.3
 
-- Keep Medusa at 2.23.x or 2.24.0. From 2.24.1 on, every payment session request fails with
-  `Failed to acquire lock for key "cart_…"`, with 0.3 as well; the peer range is now `>=2.23.0 <2.24.1`
-  ([Compatibility](../README.md#compatibility)).
+- Use Medusa 2.24.1 or later; the peer range is now `>=2.24.1`, tested with 2.24.1 and 2.25.0
+  ([Compatibility](../README.md#compatibility)). From 2.24.1 on Medusa takes the cart lock itself in
+  `createPaymentSessionsWorkflow`, and the plugin relies on it for a payment collection with a cart; the plugin no
+  longer holds that lock, so a payment session request no longer fails with `Failed to acquire lock for key "cart_…"`.
+  With Medusa 2.23.x, stay on 0.3.
+- Rolling deploy: an old (0.3) and a new instance lock a payment collection under different keys (0.3: the collection
+  id; now the cart id, or `paypal:payment-collection:<id>` without cart), so while both run, their payment link requests
+  for the same collection do not exclude each other.
 - Install `@paypal/react-paypal-js` 11 in the storefront: `pnpm add @paypal/react-paypal-js@^11.0.0`. Version 10 no
   longer works with `PayPalPayment`, which now imports PayPal's JS SDK v5 components from
   `@paypal/react-paypal-js/sdk-v5`. If your own storefront code imports `PayPalScriptProvider` or `PayPalButtons` from
@@ -20,7 +25,17 @@ For everyone who updates the plugin: what changed in each version and what to do
 - To use checkout by redirect, set `return_url` and `cancel_url` and add the redirect button and return page
   ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 - A refund on a canceled order, through the admin or recorded by reconciliation, now fires `payment.refunded` like every
-  other refund. A subscriber that mails the customer on it mails here too ([Refund](admin.md#refund)).
+  other refund, unless the refund was already booked (a replay). A subscriber that mails the customer on it mails here
+  too ([Refund](admin.md#refund)).
+- If you import helpers from `@bhofstaetter/medusa-paypal/paypal-checkout`
+  ([Package entry points](reference.md#package-entry-points)): `withCompletionOfCollectionLocked` takes a `locking` with
+  `acquire` and `release` instead of `execute`, and locks a payment collection with a cart under the cart id and one
+  without cart under `paypal:payment-collection:<id>` (before: the collection id). `refundPaymentExclusively` takes an
+  optional logger as fourth argument and locks with `execute`. New exports: `executeLocked`, `executeOnce`,
+  `REFUND_BUSY_CODE`.
+- If your code calls `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` or `…/steps/failure` for
+  workflows that touch payment sessions, payment collections or PayPal money, they answer 400 now
+  ([Workflow routes](admin.md#workflow-routes-and-payment-collections)).
 
 ### New
 
@@ -31,6 +46,24 @@ For everyone who updates the plugin: what changed in each version and what to do
   lists both. Limits: payment links keep the buttons, and there is one return and cancel URL per backend
   ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
+### Changed
+
+- Medusa's refund route is no longer replaced by a route of the plugin; a middleware on
+  `POST /admin/payments/:id/refund` holds the same lock around Medusa's route and answers itself only for a canceled
+  order.
+- The status page keeps its data in Medusa's caching module (`Modules.CACHING`), registered by default from 2.24.1; it
+  works without it, uncached and without the last reconciliation run ([Redis](setup.md#redis)). The Redis example now
+  registers `@medusajs/medusa/caching` with `caching-redis`, not `cache-redis`.
+- All locks of the plugin are taken with an owner (`acquire` and `release`) or, for keys only the plugin takes, with
+  `execute`; the three locking providers and the limits of Postgres are in
+  [Locking providers](setup.md#locking-providers).
+- The payment mark `payment_requested_at` is never cleared any more. After a money request every cart change asks PayPal
+  once under the lock, and fails closed while PayPal is down ([PayPal holds money](storefront.md#paypal-holds-money)).
+- A payment session that never asked for money is deleted without a PayPal call; PayPal's 404 `INVALID_RESOURCE_ID` or
+  `RESOURCE_NOT_FOUND` means "holds nothing", any other error keeps the session
+  ([Deleting a payment session](reference.md#deleting-a-payment-session)).
+- The reconciliation reads 3 sessions at a time, no longer 8 ([Reconciliation load](operations.md#reconciliation-load)).
+
 ### Fixed
 
 - The payment link routes answer 409 `payment_link_busy` while another request holds the payment link, with Medusa's
@@ -38,6 +71,14 @@ For everyone who updates the plugin: what changed in each version and what to do
   ([Payment link page](storefront.md#payment-link-page)).
 - A refund that waits too long for another refund of the same payment answers with the plugin's own text, which says
   what to do, instead of Medusa's general conflict text ([Refund](admin.md#refund)).
+- A draft order gets no payment link; before, deleting the draft order unlinked its payment collections without a check
+  ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)).
+- The four workflows of the payment link and the workflows that delete payment sessions or capture or refund PayPal
+  money are refused on the admin run route, and the money workflows also on the steps routes;
+  `DELETE /admin/payment-collections/:id` is refused while PayPal holds money
+  ([Workflow routes](admin.md#workflow-routes-and-payment-collections)).
+- The payment-link token is removed from every `/store/carts*` and `/store/orders*` response
+  ([Storefront](storefront.md#checkout)).
 - Creating a payment link with an invalid `STOREFRONT_URL` fails before the link is stored and `payment_link.created` is
   emitted.
 - The example backend no longer passes an unused `name` to `notification-local`, and its order confirmation is in

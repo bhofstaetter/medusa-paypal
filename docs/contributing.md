@@ -38,10 +38,11 @@ The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 
 - `check`, on Node 22, 24 and 26: `format:check`, `build`, `lint`, `typecheck` and `test`.
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
-  `pnpm run test:integration` without Redis, then the test file `webhook-retry` again with `REDIS_URL` set. It runs
-  twice (matrix `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1, frozen
-  lockfile) and on the newest published one, where a step first sets every `@medusajs/*` package except `@medusajs/ui`
-  to the version `npm view @medusajs/medusa version` reports (2.25.0 when this was written).
+  `pnpm run test:integration` without Redis, then the test file `webhook-retry` again with `REDIS_URL` set, then
+  `payment-link` and `reconciliation` again with `LOCKING_POSTGRES=true`. It runs twice (matrix
+  `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1, frozen lockfile) and
+  on the newest published one, where a step first sets every `@medusajs/*` package except `@medusajs/ui` to the version
+  `npm view @medusajs/medusa version` reports (2.25.0 when this was written).
 
 ## Integration tests
 
@@ -55,11 +56,13 @@ docker run -d --name medusa-paypal-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1
 DB_PASSWORD=postgres pnpm run test:integration
 ```
 
-With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine, caching and locking, as several
-backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking provider
-instead of the in-memory one. Two tests (a lock row of a dead owner in `reconciliation`, the lock of the payment link
-in `payment-link`) are written for that provider. The switch is only for these tests and is not set in CI. The test files then run one after another. `webhook-retry` checks with Redis that Medusa runs a failed
-webhook again and the order is placed once, and without Redis that the webhook is dropped.
+With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine, caching and locking, as
+several backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking
+provider instead of the in-memory one. The CI runs the test files `payment-link` and `reconciliation` once more with it
+(a step after the `webhook-retry` step); two tests there (a lock row of a dead owner, the lock of the payment link) are
+written for that provider. Otherwise the switch is not set. The test files then run one after another. `webhook-retry`
+checks with Redis that Medusa runs a failed webhook again and the order is placed once, and without Redis that the
+webhook is dropped.
 
 ## Recorded PayPal answers
 

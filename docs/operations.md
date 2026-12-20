@@ -139,22 +139,25 @@ the calls of the action taken on it.
 Outside the hourly job, each webhook for a change Medusa does not book (for example a refund made in PayPal) reads the
 PayPal order of its session once or twice.
 
-Transaction Search pages are read one after another, sessions 8 at a time; the client retries PayPal's `429` and `5xx`
+Transaction Search pages are read one after another, sessions 3 at a time; the client retries PayPal's `429` and `5xx`
 and honors `Retry-After` ([PayPal calls](reference.md#timeouts-and-retries)).
 
 Example: a shop with 50,000 PayPal orders a month (about 70 an hour, 300,000 captured payments in 180 days) needs about
 2,730 calls per run. Of these, 49 are pages of Transaction Search (one row per order: 24 pages for the last 7 days, 25
 for the daily slice) and 2,678 are order reads (sessions of the last 6 hours, this hour's share of the weekly check and
 sessions changed at PayPal). In the sandbox an order read took 0.8 s and a page 1.1 s (median; 1.1 s and 1.7 s for the
-slowest tenth of the calls). At 8 order reads in parallel, a run then takes about 5½ minutes (7½ minutes for the slowest
+slowest tenth of the calls). At 3 order reads in parallel, a run then takes about 13 minutes (18 minutes for the slowest
 tenth). With manual capture, the open authorizations add one call per payment not yet captured. A run holds the lock
-`paypal-reconciliation` through Medusa's locking module (`execute`) for as long as it runs; a run that starts while it is
-held waits at most 1 s and is skipped (`[paypal] reconciliation skipped`). The lock has no time limit of its own: the
+`paypal-reconciliation` through Medusa's locking module (`execute`) for as long as it runs; a run that starts while it
+is held waits at most 1 s and is skipped (`[paypal] reconciliation skipped`). The lock has no time limit of its own: the
 Redis provider renews its lease while the run lives, the in-memory provider never expires it, and the Postgres provider
 ends it with the database connection of the run, so a crashed process leaves no row behind (the plugin's other locks on
-Postgres: [Locking providers](setup.md#locking-providers)). The skip answers after about 6 s on Postgres (measured).
-Each session is locked on its own (`paypal-reconciliation:<session id>`), so a run and a webhook never reconcile the same
-session at once; one of them skips it. <!-- T: P2r5 -->
+Postgres: [Locking providers](setup.md#locking-providers)). The skip answers after about 6 s on Postgres (measured). A
+skipped lock is logged with its key and reason and does not count the run as failed. Each session is locked on its own
+(`paypal-reconciliation:<session id>`), so a run and a webhook never reconcile the same session at once; one of them
+skips it. On Postgres every running `execute` holds one connection of the pool (maximum 10) for its whole job, so the
+run reads 3 sessions at a time and holds at most 1 + 3 × 2 = 7 connections (measured: with 10 held, a query waited 5005
+ms).
 
 ## Checklist before the first live purchase
 
@@ -197,8 +200,8 @@ session at once; one of them skips it. <!-- T: P2r5 -->
 - Several protections depend on Medusa internals of the tested versions: the lists of guarded admin and store routes and
   of locked workflow IDs, the hook `completeCartWorkflow.hooks.validate`, the lock keys of cart completion, payment
   processing and payment session creation, the webhook route and how it hands events to the provider, the refund
-  workflows and steps, the error handling of payment cancel in Medusa, and the payment module's container. Each remaining
-  binding with its guard test is listed in
+  workflows and steps, the error handling of payment cancel in Medusa, and the payment module's container. Each
+  remaining binding with its guard test is listed in
   [Remaining Medusa internals](reference.md#remaining-medusa-internals).
 - Upgrade Medusa only when a package version names the new Medusa version. A new Medusa version can bring admin routes
   or workflows that the plugin's locks do not know, without anything failing.

@@ -124,11 +124,11 @@ All limits: [Reference](docs/reference.md#limits). Requirements that may surpris
 
 ## Compatibility
 
-| Package version | Medusa peer range | Tested with            | Node                  |
-| --------------- | ----------------- | ---------------------- | --------------------- |
-| >= 0.4.0        | `>=2.24.1`        | Medusa 2.24.1, 2.25.0  | 22.22.2+, 24.15+, 26+ |
-| 0.2.x, 0.3.x    | `^2.23.0`         | Medusa 2.23.2          | 22.22.2+, 24.15+, 26+ |
-| 0.1.x           | `^2.23.0`         | Medusa 2.23.2          | 26+                   |
+| Package version | Medusa peer range | Tested with           | Node                  |
+| --------------- | ----------------- | --------------------- | --------------------- |
+| >= 0.4.0        | `>=2.24.1`        | Medusa 2.24.1, 2.25.0 | 22.22.2+, 24.15+, 26+ |
+| 0.2.x, 0.3.x    | `^2.23.0`         | Medusa 2.23.2         | 22.22.2+, 24.15+, 26+ |
+| 0.1.x           | `^2.23.0`         | Medusa 2.23.2         | 26+                   |
 
 The CI runs the integration tests on the lowest supported Medusa (2.24.1) and on the newest published one (2.25.0 when
 this was written) ([Contributing](docs/contributing.md#test-layers)). Medusa 2.24.1 is the lowest because from there on

@@ -373,7 +373,7 @@ SHOP_NOTIFICATION_LOCALE=
 ```
 
 Keep `REDIS_URL` commented out unless Redis runs: with the example `medusa-config.ts`, any value registers Medusa's
-event bus, workflow engine, cache and locking modules for Redis ([Redis](#redis)).
+event bus, workflow engine, caching and locking modules for Redis ([Redis](#redis)).
 
 Storefront. The names come from the [storefront example](storefront.md#checkout); the plugin reads none of them.
 
@@ -473,7 +473,14 @@ const redisUrl = process.env.REDIS_URL;
 },
 { resolve: '@medusajs/medusa/workflow-engine-redis', options: { redis: { redisUrl } } },
 // Shares the last reconciliation run of the PayPal status page between processes and across restarts
-{ resolve: '@medusajs/medusa/cache-redis', options: { redisUrl } },
+{
+  resolve: '@medusajs/medusa/caching',
+  options: {
+    providers: [
+      { resolve: '@medusajs/medusa/caching-redis', id: 'caching-redis', is_default: true, options: { redisUrl } },
+    ],
+  },
+},
 {
   resolve: '@medusajs/medusa/locking',
   options: {
@@ -483,6 +490,32 @@ const redisUrl = process.env.REDIS_URL;
   },
 },
 ```
+
+The status page keeps its data in Medusa's caching module (`Modules.CACHING`), which Medusa registers by default from
+2.24.1 on with an in-memory provider; the old cache module (`@medusajs/medusa/cache-redis`) is not used. Without a
+caching module the page works, uncached and without the last reconciliation run.
+
+### Locking providers
+
+The plugin takes its locks through Medusa's locking module and works with all three providers: in-memory (default, one
+process), Redis (`locking-redis`) and Postgres (`locking-postgres`). The plugin takes the cart id (or, for a payment
+collection without cart, `paypal:payment-collection:<id>`) with `acquire` and `release`, as Medusa's own
+`acquireLockStep` does, so that both exclude each other; the lock lives at most 120 s. Keys that only the plugin takes
+(`payment-refund:<payment id>`, `paypal-reconciliation`, `paypal-reconciliation:<session id>`) use `execute`.
+
+Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
+
+- A row that `acquire` writes never expires for another owner. A process that crashes between `acquire` and `release`
+  blocks that cart or collection until the row is deleted. When a release fails, the log names the repair:
+  `DELETE FROM locking WHERE owner_id = '<owner>'`. Medusa's own `acquireLockStep` has the same limit. `execute` leaves
+  no row.
+- A waiting `execute` that is refused answers about 5 s after its timeout (measured 6.0 s for a timeout of 1 s, 7.0 s
+  for 2 s). A refund that finds another refund of the same payment running answers 409 `payment_refund_busy` after about
+  35 s instead of 30 s.
+- Each running `execute` holds one connection of the database pool (maximum 10 by default). The reconciliation reads 3
+  sessions at a time for this reason ([Reconciliation load](operations.md#reconciliation-load)).
+- A crash during a payment link on a payment collection with a cart leaves the cart lock on Postgres, until the row is
+  deleted.
 
 ### Effects on the rest of the shop
 
@@ -506,6 +539,9 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`, `process-payment-workflow`,
   `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
   `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
+  The four workflows of the payment link (`create-payment-link`, `start-payment-link-pay-pal-session`,
+  `complete-payment-link`, `abandon-payment-link-payment`) answer 400
+  `The workflow <id> belongs to the payment link; use the routes of the payment link instead`.
 - `DELETE /admin/payment-collections/:id` waits until a running completion of the collection ends and answers 400
   `paypal_payment_held` while PayPal holds money for a PayPal session that has started a charge, for example after a
   lost answer to a capture; otherwise the payment would stay at PayPal without an order.

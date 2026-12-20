@@ -137,6 +137,34 @@ neither captured nor canceled:
 
 Message: `The PayPal payment of order <id> is only authorized; capture it first …`. Capture first, then confirm.
 
+## Workflow routes and payment collections
+
+Medusa's routes `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` and `…/steps/failure` run a
+workflow by its ID, past the checks and locks of the dedicated routes. The plugin refuses them with 400 for these IDs
+(the list is `authorized-payment-lock.ts`; all IDs and texts:
+[Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)):
+
+- Workflows that open, change or remove a payment collection, or delete payment sessions: the order change workflows
+  (`confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
+  `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`), `create-order-payment-collection`,
+  `create-or-update-order-payment-collection`, `cancel-payment-collection`, `create-payment-sessions`,
+  `delete-payment-sessions`, `delete-order-payment-collectionworkflow`, and the cart workflows that delete a cart's
+  sessions (`update-cart`, `add-to-cart` and the others listed there). With money at PayPal, a cart change through the
+  run route would skip the held-payment check of the store routes.
+- Workflows that capture or refund PayPal money: `capture-payment-workflow`, `refund-payment-workflow`,
+  `refund-payments-workflow`, `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`,
+  `process-payment-workflow`, `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`. Use
+  `POST /admin/payments/:id/capture`, `POST /admin/payments/:id/refund` or
+  `POST /admin/payment-collections/:id/mark-as-paid` instead.
+- The four workflows of the payment link: use the routes of the payment link.
+
+`cancel-order` stays runnable on purpose: the admin cancel route runs the same workflow with the same effect on the
+money ([Cancel](#cancel)). `create-cart` stays runnable too; a new cart has no payment session.
+
+`DELETE /admin/payment-collections/:id` waits for a running completion of the collection and answers 400
+`paypal_payment_held` while PayPal holds money for a session of the collection that started a charge. Otherwise the
+money would stay at PayPal without an order.
+
 ## Payment links
 
 If a confirmed order edit raises the order total, Medusa creates an open payment collection. The "open payment" widget
