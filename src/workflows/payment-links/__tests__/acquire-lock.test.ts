@@ -1,6 +1,6 @@
 import { asValue } from '@medusajs/framework/awilix';
 import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
-import { WorkflowResponse, createWorkflow } from '@medusajs/framework/workflows-sdk';
+import { WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
 import { acquirePaymentLinkLockStep, releasePaymentLinkLockStep } from '../steps/acquire-lock';
@@ -128,5 +128,37 @@ describe('the lock steps of a payment link', () => {
     ).resolves.toBeDefined();
 
     expect(warn.mock.calls[0]?.[0]).toContain('not released');
+  });
+});
+
+describe('the lock steps of a payment link, failure paths', () => {
+  const failingStep = createStep('failing', async (_lock: { key: string }) => {
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'later step failed');
+  });
+  const failingAfterAcquire = createWorkflow(
+    'failing-after-acquire',
+    (input: { payment_collection_id: string; timeout: number }) => {
+      const lock = acquirePaymentLinkLockStep(input);
+      return new WorkflowResponse(failingStep(lock));
+    },
+  );
+
+  it('releases the key with the owner of the acquire when a later step fails', async () => {
+    const locking = ownedLocking();
+    const container = createMedusaContainer();
+    container.register(Modules.LOCKING, asValue(locking));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{}] }) }));
+    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+
+    await expect(
+      failingAfterAcquire(container).run({ input: { payment_collection_id: 'paycol_1', timeout: 0 } }),
+    ).rejects.toMatchObject({ message: 'later step failed' });
+
+    const [acquire, release] = locking.calls;
+    expect(locking.calls.map(({ call, key }) => `${call} ${key}`)).toEqual([
+      'acquire paypal:payment-collection:paycol_1',
+      'release paypal:payment-collection:paycol_1',
+    ]);
+    expect(release?.ownerId).toBe(acquire?.ownerId);
   });
 });

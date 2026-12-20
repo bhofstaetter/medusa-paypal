@@ -204,3 +204,53 @@ describe('abandonTargetOf', () => {
     );
   });
 });
+
+const openCollection = { id: 'paycol_2', status: 'not_paid', amount: 30, currency_code: 'eur', metadata: {} };
+
+function target(pending: number, openCollections: object[]) {
+  const graph = ({ entity, filters }: Graph) => {
+    if (entity === 'payment_collection') {
+      return Promise.resolve({
+        data: filters['id'] === 'paycol_1' ? [{ ...hangingCollection(), order: { id: 'order_1' } }] : [],
+      });
+    }
+    return Promise.resolve({
+      data: [{ id: 'order_1', summary: { pending_difference: pending }, payment_collections: openCollections }],
+    });
+  };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
+  const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only request, which the function uses
+  const paypal = {
+    request: async () => orderWith({ authorizations: [authorization('VOIDED')] }),
+  } as unknown as Parameters<typeof abandonTargetOf>[1];
+  return abandonTargetOf(query, paypal, 'paycol_1');
+}
+
+describe('abandonTargetOf of a stuck payment whose authorization is gone', () => {
+  const base = {
+    payment_id: 'pay_1',
+    paypal_order_id: 'ORDER1',
+    canceled: false,
+    order_id: 'order_1',
+    payment_collection_id: 'paycol_1',
+    amount: 100,
+    currency_code: 'eur',
+  };
+
+  it('asks for a replacement collection when money is open and no collection is open', async () => {
+    await expect(target(70, [])).resolves.toEqual({ ...base, replacement_amount: 70, needs_replacement: true });
+  });
+
+  it('asks for none when the order already has an open collection', async () => {
+    await expect(target(70, [openCollection])).resolves.toEqual({
+      ...base,
+      replacement_amount: 70,
+      needs_replacement: false,
+    });
+  });
+
+  it('asks for none when nothing is open', async () => {
+    await expect(target(0, [])).resolves.toEqual({ ...base, replacement_amount: 0, needs_replacement: false });
+  });
+});
