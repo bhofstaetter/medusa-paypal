@@ -28,6 +28,7 @@ describe('refundPaymentExclusively', () => {
   it('answers with a conflict that tells how to retry when another refund holds the payment too long', async () => {
     await expect(refundPaymentExclusively(lockTimedOut, 'pay_1', async () => 'refunded')).rejects.toMatchObject({
       type: MedusaError.Types.CONFLICT,
+      code: 'payment_refund_busy',
       message:
         'Another refund of payment pay_1 is still running, this refund was not started; wait until it is done, check the refunds of the payment, then retry with the same idempotency key',
     });

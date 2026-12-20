@@ -80,8 +80,9 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
   account.
 - **Do not submit twice.** The admin sends no idempotency key, so a second submit refunds a second time. If in doubt,
   check PayPal first. The API route accepts `idempotency_key`; a retry with the same key refunds only once.
-- If a refund of the same payment is already running, the second one waits up to 30 s and then fails with 409. Nothing
-  was refunded. Check, then send again.
+- If a refund of the same payment is already running, the second one waits up to 30 s and then fails with 409
+  `payment_refund_busy` and the text `Another refund of payment <id> is still running, this refund was not started; …`.
+  Nothing was refunded. Check, then send again.
 - Medusa refuses more than captured minus refunded. If PayPal refuses, for example during a dispute, the backend answers
   400 `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`. No money moved.
 - The plugin also refunds on canceled orders through this route, although Medusa itself would refuse there. It records

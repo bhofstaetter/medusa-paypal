@@ -183,5 +183,26 @@ medusaIntegrationTestRunner({
         },
       ]);
     });
+
+    it('tells the caller of a refund that another refund of the payment is still running', async () => {
+      const container = getContainer();
+      const headers = await loginAsAdmin(api, container);
+      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      await locking.acquire('payment-refund:pay_busy', { ownerId: 'another-refund', expire: 120 });
+
+      const busy = await api
+        .post('/admin/payments/pay_busy/refund', { amount: 1 }, { headers })
+        .catch((error: { response: { status: number; data: unknown } }) => error.response);
+      await locking.release('payment-refund:pay_busy', { ownerId: 'another-refund' });
+
+      expect([busy.status, busy.data]).toEqual([
+        409,
+        {
+          code: 'payment_refund_busy',
+          type: 'conflict',
+          message: expect.stringContaining('Another refund of payment pay_busy is still running'),
+        },
+      ]);
+    }, 90_000);
   },
 });
