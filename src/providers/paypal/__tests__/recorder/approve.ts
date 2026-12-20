@@ -14,7 +14,8 @@ const STATE_FILE =
 const APPROVE_BUTTONS = '[data-testid="submit-button-initial"], #payment-submit-btn';
 const TIMEOUT_MS = 120_000;
 
-// PayPal locks the buyer after a few failed logins; never submit the password twice in one run
+// PayPal locks the buyer after a few failed logins; never submit the password twice in one scenario file (each *.record.ts
+// runs in its own module scope, so a full run of several files can log in once per file)
 let passwordSubmitted = false;
 
 async function logIn(page: Page): Promise<void> {
