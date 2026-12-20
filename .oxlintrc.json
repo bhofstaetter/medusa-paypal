@@ -74,6 +74,23 @@
       }
     },
     {
+      // Medusa's dist/src folders are not its public API (S.md); the guard tests read them on purpose and are exempt below
+      "files": ["src/**/*.{ts,tsx,js}", "storefront/**/*.{ts,tsx}", "examples/**/*.{ts,tsx,js}"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@medusajs/*/dist", "@medusajs/*/dist/**", "@medusajs/*/src", "@medusajs/*/src/**"],
+                "message": "dist/ and src/ of a Medusa package are not public API; import from an exported entry point"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/**/*.{ts,js}", "examples/backend/**/*.{ts,js}"],
       "rules": {
         "@medusajs/no-async-workflow-constructor": "error",
@@ -222,6 +239,10 @@
         "@medusajs/scheduled-job-default-export-required": "error",
         "@medusajs/scheduled-job-schedule-valid-cron": "error"
       }
+    },
+    {
+      "files": ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "**/_testing.*"],
+      "rules": { "eslint/no-restricted-imports": "off" }
     }
   ],
   "jsPlugins": ["@medusajs/eslint-plugin"]
