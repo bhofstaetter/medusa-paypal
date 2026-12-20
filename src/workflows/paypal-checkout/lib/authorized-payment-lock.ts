@@ -10,6 +10,9 @@ import {
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
+  createPaymentSessionsWorkflowId,
+  deleteOrderPaymentCollectionsId,
+  deletePaymentSessionsWorkflowId,
   markPaymentCollectionAsPaidId,
   processPaymentWorkflowId,
   refundPaymentAndRecreatePaymentSessionWorkflowId,
@@ -71,6 +74,10 @@ const LOCKED_WORKFLOW_IDS = new Set([
   confirmDraftOrderEditWorkflowId,
   requestDraftOrderEditId,
   'cancel-payment-collection',
+  // run directly they skip the completion lock of the routes and may delete a session PayPal is charging
+  createPaymentSessionsWorkflowId,
+  deletePaymentSessionsWorkflowId,
+  deleteOrderPaymentCollectionsId,
 ]);
 
 // These capture or refund PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route

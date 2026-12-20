@@ -490,16 +490,21 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 
 - `POST /admin/payment-collections` always answers 400. New collections come from confirmed order changes (order edits,
   claims, exchanges, returns, draft order edits) or from abandoning a payment-link payment.
-- `POST /admin/workflows-executions/:workflow_id/run` answers 400 for workflows that can void an authorization or create
-  a collection (not `cancel-order`: cancelling voids or refunds on purpose, see [Cancel](admin.md#cancel)):
+- `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` and `…/steps/failure` answer 400 for workflows
+  that can void an authorization, delete a payment session or create or delete a collection (not `cancel-order`:
+  cancelling voids or refunds on purpose, see [Cancel](admin.md#cancel)):
   `The workflow <id> can cancel a PayPal authorization or open a payment collection outside the payment link; use the dedicated admin route instead`.
   The workflow IDs are `create-or-update-order-payment-collection`, `create-order-payment-collection`,
   `confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
-  `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit` and `cancel-payment-collection`.
-  Workflows that capture or refund a PayPal payment (`capture-payment-workflow`, `refund-payment-workflow`,
-  `refund-payments-workflow`, `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`,
-  `process-payment-workflow`, `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
+  `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`, `cancel-payment-collection`,
+  `create-payment-sessions`, `delete-payment-sessions` and `delete-order-payment-collectionworkflow`. Workflows that
+  capture or refund a PayPal payment (`capture-payment-workflow`, `refund-payment-workflow`, `refund-payments-workflow`,
+  `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`, `process-payment-workflow`,
+  `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
   `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
+- `DELETE /admin/payment-collections/:id` waits until a running completion of the collection ends and answers 400
+  `paypal_payment_held` while PayPal holds money for one of its PayPal sessions, for example after a lost answer to a
+  capture; otherwise the payment would stay at PayPal without an order.
 - `POST /store/payment-collections/:id/payment-sessions` answers 400 for a collection with a payment link, whatever the
   provider, and for PayPal on an order collection without link. Other providers can pay order collections without link
   through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.

@@ -1,7 +1,7 @@
 import type { ILockingModule, IPaymentModuleService, IPaymentProvider } from '@medusajs/framework/types';
-import { Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
-import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
+import { capturePaymentWorkflowId, createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
@@ -158,8 +158,132 @@ medusaIntegrationTestRunner({
       const { data } = await api.post('/admin/payment-links', { order_id: placed.order.id }, { headers });
       const collectionId: string = data.payment_link.payment_collection_id;
       const token = new URL(data.payment_link.url).hash.replace('#token=', '');
-      return { store, headers, collectionId, token };
+      const orderId: string = placed.order.id;
+      return { store, headers, collectionId, token, orderId };
     }
+
+    // A link whose buyer has started the PayPal payment
+    async function startedPaymentLink() {
+      const link = await issuedPaymentLink();
+      const paypal = fakePayPal();
+      await api.post(
+        `/store/payment-links/${link.collectionId}/paypal`,
+        { token: link.token },
+        { headers: link.store.headers },
+      );
+      paypal.state.status = 'APPROVED';
+      const payment = getContainer().resolve<IPaymentModuleService>(Modules.PAYMENT);
+      const [session] = await payment.listPaymentSessions({ payment_collection_id: link.collectionId });
+      return { ...link, paypal, payment, session: session ?? { id: '' } };
+    }
+
+    async function collectionIdsOfOrder(orderId: string): Promise<string[]> {
+      const { data } = await getContainer()
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({ entity: 'order', fields: ['payment_collections.id'], filters: { id: orderId } });
+      return (data[0]?.payment_collections ?? []).map((collection: { id: string } | null) => collection?.id);
+    }
+
+    // delete-order-payment-collection (2.23.0-2.25.0) unlinks any not_paid collection from its order without a lock or
+    // a look at PayPal; the link would then answer 404 while PayPal holds the buyer's money
+    it('refuses to delete a payment-link collection while PayPal holds the money of a capture whose answer was lost', async () => {
+      const { store, headers, collectionId, token, orderId, paypal } = await startedPaymentLink();
+      const capture = paypal.captureWith('COMPLETED');
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
+        capture();
+        throw new TypeError('fetch failed');
+      };
+      const lost = await api.post(
+        `/store/payment-links/${collectionId}/complete`,
+        { token },
+        { headers: store.headers, validateStatus: () => true },
+      );
+
+      const deleted = await api.delete(`/admin/payment-collections/${collectionId}`, {
+        headers,
+        validateStatus: () => true,
+      });
+
+      expect([lost.status, deleted.status, deleted.data.code]).toEqual([500, 400, 'paypal_payment_held']);
+      expect(await collectionIdsOfOrder(orderId)).toContain(collectionId);
+    });
+
+    it('deletes an unpaid payment-link collection only after the completion of the link has released its lock', async () => {
+      const { headers, collectionId, orderId } = await issuedPaymentLink();
+      const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
+      await locking.acquire(collectionId, { ownerId: 'completion', expire: 60 });
+
+      const deleting = api.delete(`/admin/payment-collections/${collectionId}`, {
+        headers,
+        validateStatus: () => true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const whileLocked = await collectionIdsOfOrder(orderId);
+      await locking.release(collectionId, { ownerId: 'completion' });
+      const deleted = await deleting;
+
+      expect([whileLocked.includes(collectionId), deleted.status]).toEqual([true, 200]);
+      expect(await collectionIdsOfOrder(orderId)).not.toContain(collectionId);
+    });
+
+    // authorize-payment-session-for-order authorizes only a session in pending_authorization (2.23.0-2.25.0), a status
+    // the PayPal provider never reports
+    it('refuses to authorize the PayPal session of a payment link through the admin order route', async () => {
+      const { headers, orderId, paypal, session } = await startedPaymentLink();
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      const callsBefore = paypal.calls.length;
+
+      const answer = await api.post(
+        `/admin/orders/${orderId}/payment-sessions/authorize`,
+        { payment_session_id: session.id },
+        { headers, validateStatus: () => true },
+      );
+
+      expect([answer.status, answer.data.message]).toEqual([
+        400,
+        `Payment session ${session.id} is not in pending_authorization status`,
+      ]);
+      expect(paypal.calls.slice(callsBefore)).toEqual([]);
+    });
+
+    // update-payment-session-client-data (2.23.0-2.25.0) puts the body under data.client and calls updatePayment with
+    // the session's own amount; the provider then answers from the stored data without asking PayPal
+    it('leaves the PayPal session of a payment link as it is when the store route sets client data', async () => {
+      const { store, collectionId, paypal, payment, session } = await startedPaymentLink();
+      const [before] = await payment.listPaymentSessions({ id: session.id });
+      const callsBefore = paypal.calls.length;
+
+      const answer = await api.post(
+        `/store/payment-collections/${collectionId}/payment-sessions/${session.id}`,
+        { client_data: { paypal_order_id: 'OTHER', amount: '0.01' } },
+        { headers: store.headers, validateStatus: () => true },
+      );
+
+      const [after] = await payment.listPaymentSessions({ id: session.id });
+      expect(answer.status).toBe(200);
+      expect([after?.status, after?.amount, after?.data]).toEqual([before?.status, before?.amount, before?.data]);
+      expect(paypal.calls.slice(callsBefore)).toEqual([]);
+    });
+
+    // setStepSuccess/setStepFailure act on a step in status waiting, which every step has while it runs
+    // (transaction-orchestrator.js 2.23.2:716, :1247-1290)
+    it.each(['success', 'failure'])(
+      'refuses to set a step %s in a workflow that moves PayPal money',
+      async (outcome) => {
+        const headers = await loginAsAdmin(api, getContainer());
+
+        const answer = await api.post(
+          `/admin/workflows-executions/${capturePaymentWorkflowId}/steps/${outcome}`,
+          { transaction_id: 'trx_1', step_id: 'capture-payment' },
+          { headers, validateStatus: () => true },
+        );
+
+        expect([answer.status, answer.data.message]).toEqual([
+          400,
+          expect.stringContaining('can capture or refund a PayPal payment without the plugin'),
+        ]);
+      },
+    );
 
     // authorizePaymentSession saves the session status itself and then throws NOT_ALLOWED (payment-module.js 2.24.1:255-262)
     it('answers a payment link that PayPal declines with 422 and asks for a new payment', async () => {

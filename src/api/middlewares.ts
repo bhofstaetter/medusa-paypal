@@ -206,6 +206,21 @@ export default defineMiddlewares({
     },
     { matcher: '/store/carts/:id/complete', methods: ['POST'], middlewares: [recordPayPalFundingSourceOfCart] },
     { matcher: '/admin/workflows-executions/:workflow_id/run', methods: ['POST'], middlewares: [rejectLockedWorkflow] },
+    {
+      matcher: '/admin/workflows-executions/:workflow_id/steps/success',
+      methods: ['POST'],
+      middlewares: [rejectLockedWorkflow],
+    },
+    {
+      matcher: '/admin/workflows-executions/:workflow_id/steps/failure',
+      methods: ['POST'],
+      middlewares: [rejectLockedWorkflow],
+    },
+    {
+      matcher: '/admin/payment-collections/:id',
+      methods: ['DELETE'],
+      middlewares: [lockCompletionUntilAnswered, rejectChangeWhilePayPalHoldsPayment('payment_collection')],
+    },
     { matcher: '/admin/payment-collections', methods: ['POST'], middlewares: [rejectNewOrderPaymentCollection] },
     ...storeOrderRoutes.map(({ matcher, method }) => ({
       matcher,

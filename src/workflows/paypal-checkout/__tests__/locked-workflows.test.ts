@@ -1,5 +1,6 @@
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
+  authorizePaymentSessionForOrderWorkflowId,
   cancelOrderWorkflowId,
   capturePaymentStepId,
   capturePaymentWorkflowId,
@@ -10,7 +11,11 @@ import {
   confirmReturnReceiveWorkflowId,
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
+  completeCartWorkflowId,
   createOrderPaymentCollectionWorkflowId,
+  createPaymentSessionsWorkflowId,
+  deleteOrderPaymentCollectionsId,
+  deletePaymentSessionsWorkflowId,
   markPaymentCollectionAsPaidId,
   processPaymentWorkflowId,
   refundPaymentAndRecreatePaymentSessionWorkflowId,
@@ -19,6 +24,7 @@ import {
   refundPaymentsStepId,
   refundPaymentsWorkflowId,
   requestDraftOrderEditId,
+  updatePaymentSessionClientDataWorkflowId,
 } from '@medusajs/medusa/core-flows';
 import { describe, expect, it } from 'vitest';
 
@@ -57,6 +63,10 @@ const LOCKED_WORKFLOW_IDS = [
   processPaymentWorkflowId,
   markPaymentCollectionAsPaidId,
   REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
+  // run directly they skip the completion lock of the routes and may delete a session PayPal is charging
+  createPaymentSessionsWorkflowId,
+  deletePaymentSessionsWorkflowId,
+  deleteOrderPaymentCollectionsId,
 ];
 
 // Cancelling an order voids or refunds on purpose (docs/admin.md "Cancel"); the admin cancel route runs this same
@@ -101,6 +111,16 @@ describe('locked workflows follow Medusa', () => {
 
   it('locks only ids that Medusa or the plugin still registers', () => {
     expect(LOCKED_WORKFLOW_IDS.filter((id) => !WorkflowManager.getWorkflows().has(id) || !isLocked(id))).toEqual([]);
+  });
+
+  // complete-cart runs the plugin's validate hook itself; the other two refuse or ignore a PayPal session (see
+  // integration-tests/payment-link.test.ts)
+  it.each([
+    completeCartWorkflowId,
+    authorizePaymentSessionForOrderWorkflowId,
+    updatePaymentSessionClientDataWorkflowId,
+  ])('leaves %s runnable', (id) => {
+    expect(isLocked(id)).toBe(false);
   });
 
   it.each([capturePaymentWorkflowId, refundPaymentsWorkflowId, markPaymentCollectionAsPaidId])(
