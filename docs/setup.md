@@ -520,7 +520,8 @@ Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
 
 The typical case is a backend that crashes during a payment link on a payment collection with a cart. Its lock key is
 the cart id (`cart_…`), or `paypal:payment-collection:<payment collection id>` for a collection without cart; the owner
-is the id of the payment link workflow's transaction. What you see, for that payment collection only:
+is the id of the payment link workflow's transaction (`auto-` and 26 characters). What you see, for that payment
+collection only:
 
 - `POST /store/payment-links/:id/paypal` and `POST /store/payment-links/:id/complete` answer 409 `payment_link_busy`
   after 30 s, `POST /admin/payment-links/:id/abandon` after 10 s, `POST /admin/payment-links` for the order after 30 s.
@@ -529,16 +530,17 @@ is the id of the payment link workflow's transaction. What you see, for that pay
 - The log shows `[paypal] lock of <key> not acquired: Error: Failed to acquire lock for key "<key>"`.
 
 The plugin writes each row with an expiry of 120 s, and none of its jobs runs that long, so an expired row of the plugin
-belongs to no running job. The plugin's owner is a 26-character workflow transaction id (`01…`, a payment link) or a
-UUID (a store or admin route). Medusa locks the same cart id with its own rows, which may still belong to a running
-workflow after their expiry (10 s, 2 minutes for the completion of the cart): their owner is empty (`NULL`) or
-`create-payment-sessions:<uuid>` (`@medusajs/core-flows` 2.23.0 to 2.25.0). Look at the row, then delete it only if it
-is the plugin's and has expired:
+belongs to no running job. The plugin's owner is `auto-` followed by 26 characters (`auto-01…`, the workflow transaction
+id of a payment link) or a UUID (a store or admin route); both measured on the Postgres locking provider with 2.24.1.
+Medusa locks the same cart id with its own rows, which may still belong to a running workflow after their expiry (10 s,
+2 minutes for the completion of the cart): their owner is empty (`NULL`) or `create-payment-sessions:<uuid>`
+(`@medusajs/core-flows` 2.23.0 to 2.25.0). Look at the row, then delete it only if it is the plugin's and has expired:
 
 ```sql
-SELECT id, owner_id, expiration FROM locking WHERE id = 'cart_…';
-DELETE FROM locking WHERE id = 'cart_…' AND expiration < NOW()
-  AND owner_id ~ '^([0-9A-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$';
+-- <key> is the key from the log line: cart_… or paypal:payment-collection:…
+SELECT id, owner_id, expiration FROM locking WHERE id = '<key>';
+DELETE FROM locking WHERE id = '<key>' AND expiration < NOW()
+  AND owner_id ~ '^(auto-[0-9A-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$';
 ```
 
 A row of Medusa that stays (a crash during Medusa's own workflow) is Medusa's limit; delete it only once no request on
