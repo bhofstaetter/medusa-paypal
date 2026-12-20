@@ -1,3 +1,7 @@
+import { readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
   authorizePaymentSessionForOrderWorkflowId,
@@ -75,6 +79,49 @@ const LOCKED_WORKFLOW_IDS = [
 // workflow, so locking its id here would protect nothing
 const OPEN_ON_PURPOSE = new Set([cancelOrderWorkflowId]);
 
+// Every workflow core-flows defines in these folders, read from its dist files: only cart/ and line-item/ write the cart
+// module (2.24.1 and 2.25.0, besides the generic create-/delete-entities steps that create-cart-credit-lines runs, which
+// is why a scan by step name missed it), payment-collection/ and payment/ hold the session and payment workflows
+const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
+const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
+const coreFlowsDist = dirname(createRequire(join(medusaRoot, 'package.json')).resolve('@medusajs/core-flows'));
+const CART_AND_PAYMENT_WORKFLOWS = [
+  ...new Set(
+    ['cart', 'line-item', 'payment-collection', 'payment'].flatMap((domain) => {
+      const folder = join(coreFlowsDist, domain, 'workflows');
+      return readdirSync(folder)
+        .filter((file) => file.endsWith('.js'))
+        .flatMap((file): unknown[] => Object.values(nodeRequire(join(folder, file))))
+        .flatMap((exported) => {
+          // an exported workflow is a function with getName(); ids, steps and helpers are not
+          const name: unknown =
+            typeof exported === 'function' && 'getName' in exported && typeof exported.getName === 'function'
+              ? exported.getName()
+              : undefined;
+          return typeof name === 'string' ? [name] : [];
+        });
+    }),
+  ),
+];
+
+// these change no cart a PayPal payment may be held for: they only read, refuse a cart that has a collection already
+// (create-payment-collection-for-cart), start with no sessions (create-cart), run the plugin's checks themselves
+// (complete-cart, update-payment-session-client-data, authorize-payment-session-for-order, see below) or edit refund reasons
+const OPEN_CART_AND_PAYMENT_WORKFLOWS = new Set([
+  authorizePaymentSessionForOrderWorkflowId,
+  completeCartWorkflowId,
+  'confirm-item-inventory',
+  createCartWorkflowId,
+  'create-payment-collection-for-cart',
+  'create-refund-reasons-workflow',
+  'delete-refund-reasons-workflow',
+  'get-variant-items-with-prices-workflow',
+  'list-shipping-options-for-cart',
+  'list-shipping-options-for-cart-with-pricing',
+  'update-refund-reasons',
+  updatePaymentSessionClientDataWorkflowId,
+]);
+
 const workflowsRunning = (seeds: string[]) => {
   const flows = [...WorkflowManager.getWorkflows()].map(
     // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
@@ -139,6 +186,30 @@ describe('locked workflows follow Medusa', () => {
       'update-tax-lines',
     ]);
     expect(deleting.filter((id) => id !== createCartWorkflowId && !isLocked(id))).toEqual([]);
+  });
+
+  // Run directly, any of them skips the held check of the cart routes; a credit line, a shipping refresh or new tax lines
+  // change the total of a cart whose PayPal capture answer was lost, and the capture webhook then cannot complete it
+  it('rejects every core-flows workflow of carts, line items, payment sessions and payments, except the open ones', () => {
+    expect(
+      CART_AND_PAYMENT_WORKFLOWS.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
+    ).toEqual([]);
+  });
+
+  it('rejects every core-flows workflow that runs a locked cart or payment workflow', () => {
+    const locked = CART_AND_PAYMENT_WORKFLOWS.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id));
+    expect(
+      workflowsRunning(locked).filter(
+        (id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id),
+      ),
+    ).toEqual([]);
+  });
+
+  it('reads the cart and payment workflows from core-flows, and keeps open only ids it still defines', () => {
+    expect(CART_AND_PAYMENT_WORKFLOWS).toEqual(
+      expect.arrayContaining(['create-cart-credit-lines', 'delete-line-items', 'create-payment-sessions']),
+    );
+    expect([...OPEN_CART_AND_PAYMENT_WORKFLOWS].filter((id) => !CART_AND_PAYMENT_WORKFLOWS.includes(id))).toEqual([]);
   });
 
   // a new cart has no payment sessions yet, so there is nothing to delete

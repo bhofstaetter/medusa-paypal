@@ -10,9 +10,11 @@ import {
   confirmOrderEditRequestWorkflowId,
   confirmReturnReceiveWorkflowId,
   confirmReturnRequestWorkflowId,
+  createCartCreditLinesWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
   createPaymentSessionsWorkflowId,
+  deleteCartCreditLinesWorkflowId,
   deleteLineItemsWorkflowId,
   deleteOrderPaymentCollectionsId,
   deletePaymentSessionsWorkflowId,
@@ -20,6 +22,7 @@ import {
   processPaymentWorkflowId,
   refreshCartPromotionAdjustmentsWorkflowId,
   refreshCartItemsWorkflowId,
+  refreshCartShippingMethodsWorkflowId,
   refreshPaymentCollectionForCartWorkflowId,
   refundPaymentAndRecreatePaymentSessionWorkflowId,
   refundPaymentWorkflowId,
@@ -30,6 +33,7 @@ import {
   updateCartWorkflowId,
   updateLineItemInCartWorkflowId,
   updateTaxLinesWorkflowId,
+  upsertTaxLinesWorkflowId,
 } from '@medusajs/medusa/core-flows';
 
 import { REFUND_OF_CANCELED_ORDER_WORKFLOW_ID } from './canceled-order-refund';
@@ -91,9 +95,13 @@ const LOCKED_WORKFLOW_IDS = new Set([
   deleteOrderPaymentCollectionsId,
   // cart workflows delete the cart's sessions too, without the held check of the cart routes; when deletePayment refuses
   // because PayPal holds the money, Medusa keeps the raised collection amount (create-cart stays open: a new cart has no
-  // sessions). refresh-cart-promotion-adjustments deletes none but changes the cart's totals without refreshing the
-  // collection
+  // sessions). The next five delete none but change the cart's total (adjustments, credit lines, shipping methods, tax
+  // lines) without refreshing the collection, so a capture whose answer was lost no longer matches the cart
   refreshCartPromotionAdjustmentsWorkflowId,
+  createCartCreditLinesWorkflowId,
+  deleteCartCreditLinesWorkflowId,
+  refreshCartShippingMethodsWorkflowId,
+  upsertTaxLinesWorkflowId,
   addShippingMethodToCartWorkflowId,
   addToCartWorkflowId,
   deleteLineItemsWorkflowId,

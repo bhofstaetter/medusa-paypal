@@ -6,6 +6,7 @@ import type { IEventBusModuleService, ILockingModule, IOrderModuleService } from
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import {
   addToCartWorkflowId,
+  createCartCreditLinesWorkflowId,
   refreshPaymentCollectionForCartWorkflowId,
   updateRegionsWorkflow,
 } from '@medusajs/medusa/core-flows';
@@ -635,13 +636,19 @@ medusaIntegrationTestRunner({
 
     // Cart workflows run through the admin run route skip the cart routes' held check; refresh deletes the sessions in
     // parallel with raising the collection amount (refresh-payment-collection.js 2.24.1:114-116). deletePayment refuses
-    // while PayPal holds the money, but Medusa keeps the raised amount (measured: 110 -> 210 after add-to-cart)
+    // while PayPal holds the money, but Medusa keeps the raised amount (measured: 110 -> 210 after add-to-cart).
+    // create-cart-credit-lines deletes no session but lowers the cart total (110 -> 100) under the held collection, so the
+    // capture webhook could no longer complete the cart
     it.each([
       [
         addToCartWorkflowId,
         (cartId: string, variantId: string) => ({ cart_id: cartId, items: [{ variant_id: variantId, quantity: 1 }] }),
       ],
       [refreshPaymentCollectionForCartWorkflowId, (cartId: string) => ({ cart_id: cartId })],
+      [
+        createCartCreditLinesWorkflowId,
+        (cartId: string) => [{ cart_id: cartId, amount: 10, reference: 'goodwill', reference_id: 'goodwill-1' }],
+      ],
     ])(
       'refuses to run %s through the admin run route and leaves the cart of a lost capture answer as it was',
       async (workflowId, inputOf) => {
