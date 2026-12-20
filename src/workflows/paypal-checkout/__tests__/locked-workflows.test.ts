@@ -12,12 +12,14 @@ import {
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   completeCartWorkflowId,
+  createCartWorkflowId,
   createOrderPaymentCollectionWorkflowId,
   createPaymentSessionsWorkflowId,
   deleteOrderPaymentCollectionsId,
   deletePaymentSessionsWorkflowId,
   markPaymentCollectionAsPaidId,
   processPaymentWorkflowId,
+  refreshCartPromotionAdjustmentsWorkflowId,
   refundPaymentAndRecreatePaymentSessionWorkflowId,
   refundPaymentStepId,
   refundPaymentWorkflowId,
@@ -79,13 +81,16 @@ const workflowsRunning = (seeds: string[]) => {
     ([id, workflow]) => [id, JSON.stringify(workflow.flow_)] as const,
   );
   const found = new Set(seeds);
-  // a nested workflow shows up as <id>-as-step, so follow the ids until nothing new turns up
+  // a nested workflow shows up as <id>-as-step, so follow the ids until nothing new turns up; a bare id may be a step of
+  // the same name (update-cart-promotions), so only the seeds match bare
   for (let grew = true; grew;) {
     grew = false;
     for (const [id, flow] of flows) {
       if (
         !found.has(id) &&
-        [...found].some((known) => flow.includes(`"${known}"`) || flow.includes(`"${known}-as-step"`))
+        [...found].some(
+          (known) => flow.includes(`"${known}-as-step"`) || (seeds.includes(known) && flow.includes(`"${known}"`)),
+        )
       ) {
         found.add(id);
         grew = true;
@@ -113,8 +118,33 @@ describe('locked workflows follow Medusa', () => {
 
   // Run directly, a cart workflow skips the held check of the cart routes; when deletePayment then refuses because
   // PayPal holds the money, Medusa keeps the raised collection amount (measured on 2.24.1, integration-tests/checkout)
-  it('rejects every core-flows workflow that deletes payment sessions', () => {
-    expect(workflowsRunning([deletePaymentSessionsWorkflowId]).filter((id) => !isLocked(id))).toEqual([]);
+  it('rejects every core-flows workflow that deletes payment sessions, except create-cart', () => {
+    const deleting = workflowsRunning([deletePaymentSessionsWorkflowId]);
+
+    expect(deleting.toSorted((a, b) => a.localeCompare(b))).toEqual([
+      'add-shipping-method-to-cart',
+      'add-to-cart',
+      'create-cart',
+      'create-payment-sessions',
+      'delete-line-items',
+      'delete-payment-sessions',
+      'mark-payment-collection-as-paid',
+      'refresh-cart-items',
+      'refresh-payment-collection-for-cart',
+      'refund-payment-and-recreate-payment-session',
+      'transfer-cart-customer',
+      'update-cart',
+      'update-cart-promotions',
+      'update-line-item-in-cart',
+      'update-tax-lines',
+    ]);
+    expect(deleting.filter((id) => id !== createCartWorkflowId && !isLocked(id))).toEqual([]);
+  });
+
+  // a new cart has no payment sessions yet, so there is nothing to delete; refresh-cart-promotion-adjustments only
+  // runs the step update-cart-promotions, not the workflow of that name
+  it.each([createCartWorkflowId, refreshCartPromotionAdjustmentsWorkflowId])('leaves %s runnable', (id) => {
+    expect(isLocked(id)).toBe(false);
   });
 
   it('locks only ids that Medusa or the plugin still registers', () => {
