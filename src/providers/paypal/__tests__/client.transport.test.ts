@@ -218,6 +218,12 @@ describe('error reports', () => {
     expect([unknown, fromProxy, otherJson].map(isUnknownToPayPal)).toEqual([true, false, false]);
   });
 
+  it('takes the issue RESOURCE_NOT_FOUND of a 404 as an unknown order too', async () => {
+    const byResource = await failureOf(json({ ...notFound, details: [{ issue: 'RESOURCE_NOT_FOUND' }] }, 404));
+
+    expect(isUnknownToPayPal(byResource)).toBe(true);
+  });
+
   it('reports a lost connection as NETWORK_ERROR after retrying', async () => {
     const { apiRequests } = stubPayPal({ api: ['network-error', 'network-error', 'network-error'] });
     const result = retrieve().catch((error: unknown) => error);
