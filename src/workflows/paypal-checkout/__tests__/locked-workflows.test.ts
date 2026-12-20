@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -79,30 +79,48 @@ const LOCKED_WORKFLOW_IDS = [
 // workflow, so locking its id here would protect nothing
 const OPEN_ON_PURPOSE = new Set([cancelOrderWorkflowId]);
 
-// Every workflow core-flows defines in these folders, read from its dist files: only cart/ and line-item/ write the cart
-// module (2.24.1 and 2.25.0, besides the generic create-/delete-entities steps that create-cart-credit-lines runs, which
-// is why a scan by step name missed it), payment-collection/ and payment/ hold the session and payment workflows
+// Every workflow core-flows defines in the folders of carts, line items, payment sessions and payments, in common/ (whose
+// link and entity workflows write whatever their input names, e.g. dismiss-link the link of a cart to its collection),
+// and in any other workflow file that names the cart module or a payment collection id (the order collection workflows)
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
 const coreFlowsDist = dirname(createRequire(join(medusaRoot, 'package.json')).resolve('@medusajs/core-flows'));
+const CART_OR_PAYMENT_COLLECTION = /Modules\.CART\b|payment_collection_id/;
+const SCANNED_DOMAINS = new Set(['cart', 'line-item', 'payment-collection', 'payment', 'common']);
+const filesOf = (kind: 'steps' | 'workflows') =>
+  readdirSync(coreFlowsDist).flatMap((domain) => {
+    const folder = join(coreFlowsDist, domain, kind);
+    return existsSync(folder)
+      ? readdirSync(folder)
+          .filter((file) => file.endsWith('.js'))
+          .map((file) => ({ domain, path: join(folder, file), source: readFileSync(join(folder, file), 'utf8') }))
+      : [];
+  });
 const CART_AND_PAYMENT_WORKFLOWS = [
   ...new Set(
-    ['cart', 'line-item', 'payment-collection', 'payment'].flatMap((domain) => {
-      const folder = join(coreFlowsDist, domain, 'workflows');
-      return readdirSync(folder)
-        .filter((file) => file.endsWith('.js'))
-        .flatMap((file): unknown[] => Object.values(nodeRequire(join(folder, file))))
-        .flatMap((exported) => {
-          // an exported workflow is a function with getName(); ids, steps and helpers are not
-          const name: unknown =
-            typeof exported === 'function' && 'getName' in exported && typeof exported.getName === 'function'
-              ? exported.getName()
-              : undefined;
-          return typeof name === 'string' ? [name] : [];
-        });
-    }),
+    filesOf('workflows')
+      .filter(({ domain, source }) => SCANNED_DOMAINS.has(domain) || CART_OR_PAYMENT_COLLECTION.test(source))
+      .flatMap(({ path }): unknown[] => Object.values(nodeRequire(path)))
+      .flatMap((exported) => {
+        // an exported workflow is a function with getName(); ids, steps and helpers are not
+        const name: unknown =
+          typeof exported === 'function' && 'getName' in exported && typeof exported.getName === 'function'
+            ? exported.getName()
+            : undefined;
+        return typeof name === 'string' ? [name] : [];
+      }),
   ),
 ];
+// Steps that name the cart module or a payment collection id; the generic ones of common/ take the module from their
+// workflow, which the file scan above already reads
+const CART_OR_PAYMENT_COLLECTION_STEPS = filesOf('steps')
+  .filter(({ domain, source }) => domain !== 'common' && CART_OR_PAYMENT_COLLECTION.test(source))
+  .flatMap(({ source }) =>
+    Array.from(
+      source.matchAll(/StepId = "([^"]+)"|createStep\)\("([^"]+)"/g),
+      ([, exported, inline]) => exported ?? inline ?? '',
+    ),
+  );
 
 // these change no cart a PayPal payment may be held for: they only read, refuse a cart that has a collection already
 // (create-payment-collection-for-cart), start with no sessions (create-cart), run the plugin's checks themselves
@@ -120,6 +138,15 @@ const OPEN_CART_AND_PAYMENT_WORKFLOWS = new Set([
   'list-shipping-options-for-cart-with-pricing',
   'update-refund-reasons',
   updatePaymentSessionClientDataWorkflowId,
+]);
+
+// they run create-link only for links of product variants to inventory items (create-product-variants.js:14-21, 161)
+const LINK_PRODUCTS_ONLY = new Set([
+  'create-product-variants',
+  'create-products',
+  'batch-product-variants',
+  'batch-products',
+  'import-products',
 ]);
 
 const workflowsRunning = (seeds: string[]) => {
@@ -189,8 +216,9 @@ describe('locked workflows follow Medusa', () => {
   });
 
   // Run directly, any of them skips the held check of the cart routes; a credit line, a shipping refresh or new tax lines
-  // change the total of a cart whose PayPal capture answer was lost, and the capture webhook then cannot complete it
-  it('rejects every core-flows workflow of carts, line items, payment sessions and payments, except the open ones', () => {
+  // change the total of a cart whose PayPal capture answer was lost, and dismissing the link of the cart to its collection
+  // leaves the capture webhook no cart: either way it cannot complete the cart
+  it('rejects every core-flows workflow that writes carts, payment collections or links, except the open ones', () => {
     expect(
       CART_AND_PAYMENT_WORKFLOWS.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
     ).toEqual([]);
@@ -200,14 +228,40 @@ describe('locked workflows follow Medusa', () => {
     const locked = CART_AND_PAYMENT_WORKFLOWS.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id));
     expect(
       workflowsRunning(locked).filter(
-        (id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id),
+        (id) =>
+          !OPEN_ON_PURPOSE.has(id) &&
+          !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) &&
+          !LINK_PRODUCTS_ONLY.has(id) &&
+          !isLocked(id),
       ),
     ).toEqual([]);
   });
 
+  // a workflow elsewhere that runs a cart or payment collection step without naming the module itself
+  it('rejects every workflow that runs a core-flows step writing a cart or a payment collection, except the open ones', () => {
+    const running = [...WorkflowManager.getWorkflows()]
+      .filter(([, workflow]) =>
+        // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
+        CART_OR_PAYMENT_COLLECTION_STEPS.some((step) => JSON.stringify(workflow.flow_).includes(`"${step}"`)),
+      )
+      .map(([id]) => id);
+
+    expect(CART_OR_PAYMENT_COLLECTION_STEPS).toEqual(
+      expect.arrayContaining(['update-carts', 'create-line-items-step', 'create-payment-session']),
+    );
+    expect(running).toEqual(expect.arrayContaining(['update-cart', 'complete-cart', 'create-payment-sessions']));
+    expect(running.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id))).toEqual([]);
+  });
+
   it('reads the cart and payment workflows from core-flows, and keeps open only ids it still defines', () => {
     expect(CART_AND_PAYMENT_WORKFLOWS).toEqual(
-      expect.arrayContaining(['create-cart-credit-lines', 'delete-line-items', 'create-payment-sessions']),
+      expect.arrayContaining([
+        'create-cart-credit-lines',
+        'delete-line-items',
+        'create-payment-sessions',
+        'dismiss-link',
+        'create-order-payment-collection',
+      ]),
     );
     expect([...OPEN_CART_AND_PAYMENT_WORKFLOWS].filter((id) => !CART_AND_PAYMENT_WORKFLOWS.includes(id))).toEqual([]);
   });
