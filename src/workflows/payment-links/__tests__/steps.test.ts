@@ -83,15 +83,13 @@ describe('reusablePaymentLinkSessionStep', () => {
         graph: async () => ({
           data: [
             {
-              order_id: 'order_1',
-              payment_collection: {
-                id: COLLECTION,
-                status: 'not_paid',
-                amount: 25.5,
-                currency_code: 'eur',
-                metadata: { payment_link_token: 'tok' },
-                payment_sessions: sessions,
-              },
+              id: COLLECTION,
+              status: 'not_paid',
+              amount: 25.5,
+              currency_code: 'eur',
+              metadata: { payment_link_token: 'tok' },
+              payment_sessions: sessions,
+              order: { id: 'order_1' },
             },
           ],
         }),

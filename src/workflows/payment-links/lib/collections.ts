@@ -101,17 +101,17 @@ export async function findCollectionByToken(
   token: unknown,
 ): Promise<{ collection: PaymentLinkCollection; orderId: string; status: PaymentLinkStatus }> {
   const { data } = await query.graph({
-    entity: 'order_payment_collection',
-    fields: ['order_id', ...COLLECTION_FIELDS.map((field) => `payment_collection.${field}`)],
-    filters: { payment_collection_id: collectionId },
+    entity: 'payment_collection',
+    fields: [...COLLECTION_FIELDS, 'order.id'],
+    filters: { id: collectionId },
   });
-  const link = data[0];
-  const collection: PaymentLinkCollection | undefined = link?.payment_collection ?? undefined;
+  const collection: (PaymentLinkCollection & { order?: { id: string } | null }) | undefined = data[0];
+  const orderId = collection?.order?.id;
   const status = collection && paymentLinkStatusOf(collection.status);
-  if (!link || !collection || !status || !isPaymentLinkToken(collection.metadata?.[PAYMENT_LINK_TOKEN_KEY], token)) {
+  if (!orderId || !status || !isPaymentLinkToken(collection.metadata?.[PAYMENT_LINK_TOKEN_KEY], token)) {
     throw notFound();
   }
-  return { collection, orderId: link.order_id, status };
+  return { collection, orderId, status };
 }
 
 export async function paymentLinkOfCollection(query: Query, collectionId: string, storefrontUrl: string | undefined) {

@@ -139,6 +139,46 @@ medusaIntegrationTestRunner({
       return { created, collectionId, sessions, stored };
     }
 
+    async function issuedPaymentLink() {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const checkout = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      checkout.state.status = 'APPROVED';
+      checkout.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = checkout.captureWith('COMPLETED');
+      const { data: placed } = await completeCart(api, store, cartId);
+      await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: placed.order.id, amount: 20 } });
+      const headers = await loginAsAdmin(api, container);
+      const { data } = await api.post('/admin/payment-links', { order_id: placed.order.id }, { headers });
+      const collectionId: string = data.payment_link.payment_collection_id;
+      const token = new URL(data.payment_link.url).hash.replace('#token=', '');
+      return { store, headers, collectionId, token };
+    }
+
+    // The collection reaches its order through the link Order-PaymentCollection (payment_collection.order)
+    it('refuses to abandon an unpaid link and does not know the collection of an open cart', async () => {
+      const { store, headers, collectionId } = await issuedPaymentLink();
+      const { data: ofOpenCart } = await api.post(
+        '/store/payment-collections',
+        { cart_id: await createCart(api, store) },
+        { headers: store.headers },
+      );
+      const abandon = (id: string) =>
+        api
+          .post(`/admin/payment-links/${id}/abandon`, {}, { headers })
+          .catch((error: { response: { status: number; data: { message: string } } }) => error.response);
+
+      const unpaid = await abandon(collectionId);
+      const ofCart = await abandon(ofOpenCart.payment_collection.id);
+
+      expect([unpaid.status, unpaid.data.message, ofCart.status]).toEqual([
+        409,
+        'The payment of the link is not stuck: it is not recorded as authorized. Nothing was changed.',
+        404,
+      ]);
+    });
+
     it('deletes a pending session of another provider and issues the payment link', async () => {
       const { created, collectionId, sessions, stored } = await orderWithForeignSession();
 

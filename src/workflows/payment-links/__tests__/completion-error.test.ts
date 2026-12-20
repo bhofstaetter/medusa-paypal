@@ -19,14 +19,16 @@ const sessionOf = (overrides: Partial<Session> = {}): Session => ({
 
 function containerWith(sessions: Session[], collectionStatus = 'not_paid') {
   const emitted: { name: string; data: unknown }[] = [];
-  const link = {
-    order_id: 'order_1',
-    payment_collection: { id: 'paycol_1', status: collectionStatus, metadata: { payment_link_token: 'token-1' } },
+  const collection = {
+    id: 'paycol_1',
+    status: collectionStatus,
+    metadata: { payment_link_token: 'token-1' },
+    order: { id: 'order_1' },
   };
   const query = {
     graph: async ({ entity, filters }: Graph) => {
-      if (entity === 'order_payment_collection') {
-        return { data: filters['payment_collection_id'] === 'paycol_1' ? [link] : [] };
+      if (entity === 'payment_collection') {
+        return { data: filters['id'] === 'paycol_1' ? [collection] : [] };
       }
       return {
         data:

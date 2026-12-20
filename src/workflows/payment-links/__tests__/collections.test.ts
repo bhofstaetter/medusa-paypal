@@ -35,13 +35,13 @@ const collectionOf = (overrides: Record<string, unknown> = {}) => ({
   payment_sessions: [],
   ...overrides,
 });
-const linkOf = (collection: unknown) => ({ order_id: 'order_1', payment_collection: collection });
+const linkOf = (collection: object) => ({ ...collection, order: { id: 'order_1' } });
 
 const findOpen = (collections: unknown[]) =>
   findOpenCollectionOfOrder(queryOf({ order: [{ id: 'order_1', payment_collections: collections }] }).query, 'order_1');
 
 const findByToken = (rows: unknown[], token: unknown = 'tok') =>
-  findCollectionByToken(queryOf({ order_payment_collection: rows }).query, 'paycol_1', token);
+  findCollectionByToken(queryOf({ payment_collection: rows }).query, 'paycol_1', token);
 
 describe('findOpenCollectionOfOrder', () => {
   it('returns the first open collection with an amount to pay', async () => {
@@ -108,9 +108,9 @@ describe('findOpenCollectionOfOrder', () => {
 
 describe('findCollectionByToken', () => {
   it('returns the collection, its order and the status for the right token', async () => {
-    const collection = collectionOf();
+    const collection = linkOf(collectionOf());
 
-    await expect(findByToken([linkOf(collection)])).resolves.toEqual({
+    await expect(findByToken([collection])).resolves.toEqual({
       collection,
       orderId: 'order_1',
       status: 'open',
@@ -125,7 +125,7 @@ describe('findCollectionByToken', () => {
 
   it.each([
     ['an unknown collection', []],
-    ['a link without collection', [linkOf(null)]],
+    ['a collection without order', [collectionOf({ order: null })]],
     ['a canceled collection', [linkOf(collectionOf({ status: 'canceled' }))]],
     ['a collection without token', [linkOf(collectionOf({ metadata: null }))]],
     ['a collection with another token', [linkOf(collectionOf({ metadata: { [PAYMENT_LINK_TOKEN_KEY]: 'other' } }))]],
@@ -143,28 +143,28 @@ describe('findCollectionByToken', () => {
   });
 
   it('reads the link of the collection with its session fields', async () => {
-    const { query, requests } = queryOf({ order_payment_collection: [linkOf(collectionOf())] });
+    const { query, requests } = queryOf({ payment_collection: [linkOf(collectionOf())] });
 
     await findCollectionByToken(query, 'paycol_1', 'tok');
 
     expect(requests).toEqual([
       {
-        entity: 'order_payment_collection',
+        entity: 'payment_collection',
         fields: [
-          'order_id',
-          'payment_collection.id',
-          'payment_collection.status',
-          'payment_collection.amount',
-          'payment_collection.currency_code',
-          'payment_collection.metadata',
-          'payment_collection.payment_sessions.id',
-          'payment_collection.payment_sessions.provider_id',
-          'payment_collection.payment_sessions.status',
-          'payment_collection.payment_sessions.amount',
-          'payment_collection.payment_sessions.currency_code',
-          'payment_collection.payment_sessions.data',
+          'id',
+          'status',
+          'amount',
+          'currency_code',
+          'metadata',
+          'payment_sessions.id',
+          'payment_sessions.provider_id',
+          'payment_sessions.status',
+          'payment_sessions.amount',
+          'payment_sessions.currency_code',
+          'payment_sessions.data',
+          'order.id',
         ],
-        filters: { payment_collection_id: 'paycol_1' },
+        filters: { id: 'paycol_1' },
       },
     ]);
   });
@@ -215,7 +215,7 @@ describe('paymentLinkOfCollection', () => {
 });
 
 const rows = (order: unknown): Rows => ({
-  order_payment_collection: [linkOf(collectionOf())],
+  payment_collection: [linkOf(collectionOf())],
   order: order === undefined ? [] : [order],
 });
 

@@ -63,29 +63,30 @@ export async function pendingAmountOf(query: Query, orderId: string): Promise<nu
 
 export async function abandonTargetOf(query: Query, paypal: PayPal | undefined, paymentCollectionId: string) {
   const { data } = await query.graph({
-    entity: 'order_payment_collection',
-    fields: ['order_id', 'order.canceled_at', ...COLLECTION_FIELDS.map((field) => `payment_collection.${field}`)],
-    filters: { payment_collection_id: paymentCollectionId },
+    entity: 'payment_collection',
+    fields: [...COLLECTION_FIELDS, 'order.id', 'order.canceled_at'],
+    filters: { id: paymentCollectionId },
   });
-  const link = data[0];
-  const collection: AbandonableCollection | undefined = link?.payment_collection ?? undefined;
-  if (!link || !collection) {
+  const collection: (AbandonableCollection & { order?: { id: string; canceled_at?: unknown } | null }) | undefined =
+    data[0];
+  const order = collection?.order;
+  if (!collection || !order) {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Payment link not found');
   }
-  const stuck = stuckPaymentOf(collection, link.order?.canceled_at != null);
+  const stuck = stuckPaymentOf(collection, order.canceled_at != null);
   const refusal = lostAuthorizationRefusalOf(await freshPayPalOrderOf(paypal, stuck.paypal_order_id), new Date());
   if (refusal) {
     throw paymentLinkRefusal(`${refusal} ${NOTHING_CHANGED}`);
   }
-  const pending = await pendingAmountOf(query, link.order_id);
+  const pending = await pendingAmountOf(query, order.id);
   return {
     ...stuck,
-    order_id: link.order_id,
+    order_id: order.id,
     payment_collection_id: collection.id,
     amount: Number(MathBN.convert(collection.amount).toString()),
     replacement_amount: pending,
     currency_code: collection.currency_code,
-    needs_replacement: pending > 0 && (await findOpenCollectionOfOrderIfAny(query, link.order_id)) === undefined,
+    needs_replacement: pending > 0 && (await findOpenCollectionOfOrderIfAny(query, order.id)) === undefined,
   };
 }
 

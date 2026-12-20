@@ -164,10 +164,16 @@ describe('pendingAmountOf', () => {
   });
 });
 
-function queryOfLink(collection: AbandonableCollection) {
-  const link = { order_id: 'order_1', order: { canceled_at: null }, payment_collection: collection };
+type Graph = { entity: string; filters: Record<string, unknown> };
+
+// Answers the collection with its order only when asked as the plugin asks: by id on payment_collection
+function queryOfLink(collection: AbandonableCollection, order: object | null = { id: 'order_1', canceled_at: null }) {
+  const graph = ({ entity, filters }: Graph) =>
+    Promise.resolve({
+      data: entity === 'payment_collection' && filters['id'] === 'paycol_1' ? [{ ...collection, order }] : [],
+    });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-  return { graph: () => Promise.resolve({ data: [link] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+  return { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
 describe('abandonTargetOf without PayPal set up', () => {
@@ -176,5 +182,25 @@ describe('abandonTargetOf without PayPal set up', () => {
       type: 'conflict',
       message: 'PayPal is not set up, the payment cannot be checked. Nothing was changed.',
     });
+  });
+});
+
+describe('abandonTargetOf', () => {
+  it.each([
+    ['an unknown collection', 'paycol_unknown', { id: 'order_1', canceled_at: null }],
+    ['a collection without order', 'paycol_1', null],
+  ])('answers %s as not found', async (_name, id, order) => {
+    await expect(abandonTargetOf(queryOfLink(hangingCollection(), order), undefined, id)).rejects.toMatchObject({
+      type: 'not_found',
+      message: 'Payment link not found',
+    });
+  });
+
+  it('refuses the collection of a canceled order', async () => {
+    const order = { id: 'order_1', canceled_at: PAST };
+
+    await expect(abandonTargetOf(queryOfLink(hangingCollection(), order), undefined, 'paycol_1')).rejects.toThrow(
+      'order is canceled',
+    );
   });
 });
