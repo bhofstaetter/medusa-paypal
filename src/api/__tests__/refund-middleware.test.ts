@@ -64,7 +64,11 @@ type Res = {
 const answerWithJson = (res: Res) => res.status(200).json({ payment: 'from medusa' });
 
 // next() stands for Medusa's route: it answers once, later
-function call(medusaAnswers: (res: Res) => unknown = answerWithJson, destroyed = false) {
+function call(
+  medusaAnswers: (res: Res) => unknown = answerWithJson,
+  destroyed = false,
+  params: Record<string, string> = { id: 'pay_1' },
+) {
   const sent: [number, unknown][] = [];
   let code = 200;
   // as Express: json calls send, send calls end, and a second answer throws ERR_HTTP_HEADERS_SENT
@@ -88,7 +92,7 @@ function call(medusaAnswers: (res: Res) => unknown = answerWithJson, destroyed =
     setTimeout(() => medusaAnswers(res), 5);
   });
   const req = {
-    params: { id: 'pay_1' },
+    params,
     auth_context: { actor_id: 'user_1' },
     validatedBody: { amount: 5, note: 'n' },
     queryConfig: { fields: ['id', 'amount'] },
@@ -150,6 +154,14 @@ describe('POST /admin/payments/:id/refund', () => {
 
     expect(state.events).toEqual(['acquire', 'next', 'answer 400', 'release']);
     expect(sent).toEqual([[400, { type: 'invalid_data', message: 'refused' }]]);
+  });
+
+  it('looks up an empty payment id when the route has no id param, and leaves the refund to Medusa', async () => {
+    state.payment = undefined;
+    const { result } = call(answerWithJson, false, {});
+    await result;
+
+    expect(state.graphCalls).toEqual([{ entity: 'payment', fields: ['provider_id'], filters: { id: '' } }]);
   });
 
   it('refunds the payment of a canceled order with the workflow and answers 200 with the payment', async () => {

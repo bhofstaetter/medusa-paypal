@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   cartId: undefined as string | undefined,
   locked: [] as unknown[],
   held: [] as unknown[],
+  noCollection: false,
 }));
 
 vi.mock('../../workflows/paypal-checkout', async (importOriginal) => ({
@@ -32,7 +33,7 @@ const routeOf = (matcher: string, method: string) =>
 const query = {
   graph: async (args: unknown) => {
     state.graphCalls.push(args);
-    return { data: [state.cartId === undefined ? {} : { cart: { id: state.cartId } }] };
+    return { data: state.noCollection ? [] : [state.cartId === undefined ? {} : { cart: { id: state.cartId } }] };
   },
 };
 const locking = {};
@@ -52,6 +53,7 @@ beforeEach(() => {
   state.cartId = undefined;
   state.locked = [];
   state.held = [];
+  state.noCollection = false;
 });
 
 describe('route table', () => {
@@ -75,6 +77,24 @@ describe('route table', () => {
     expect(state.held).toEqual([['payment_collection', 'pc_1', expect.stringContaining('so it cannot be deleted')]]);
     expect(next).toHaveBeenCalledOnce();
   });
+});
+
+describe('guards of cart changes and collections', () => {
+  it('asks for an empty id when the request has none', async () => {
+    const guard = routeOf('/admin/payment-collections/:id', 'DELETE')?.middlewares?.[1];
+    await guard?.(reqOf(), resOf(), vi.fn<() => void>());
+
+    expect(state.held).toEqual([['payment_collection', '', expect.stringContaining('so it cannot be deleted')]]);
+  });
+
+  it.each(routes.filter((route) => route.middlewares?.length === 2 && route.matcher.startsWith('/store/carts')))(
+    'guards $matcher as a cart with the id of the request and no text of its own',
+    async (route) => {
+      await route.middlewares?.[0]?.(reqOf('cart_9'), resOf(), vi.fn<() => void>());
+
+      expect(state.held).toEqual([['cart', 'cart_9', undefined]]);
+    },
+  );
 });
 
 describe('POST /admin/payment-collections', () => {
@@ -109,6 +129,16 @@ describe('POST /admin/payment-collections/:id/payment-sessions locking', () => {
     expect(state.graphCalls).toEqual([{ entity: 'payment_collection', fields: ['cart.id'], filters: { id: 'pc_2' } }]);
     expect(state.locked).toEqual([[{ query, locking }, 'pc_2']]);
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('holds the lock of a collection that the query does not find', async () => {
+    state.noCollection = true;
+    const res = resOf();
+    await lockOfCartless()?.(reqOf('pc_3'), res, () => {
+      setTimeout(() => res.end('{}'), 5);
+    });
+
+    expect(state.locked).toEqual([[{ query, locking }, 'pc_3']]);
   });
 
   it('looks up an empty id when the request has none', async () => {

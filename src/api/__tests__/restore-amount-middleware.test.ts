@@ -33,7 +33,7 @@ beforeEach(() => {
   state.endError = undefined;
 });
 
-function call(statusCode: number) {
+function call(statusCode: number, params: Record<string, string> = { id: 'cart_1' }) {
   const ended: unknown[][] = [];
   const headers = new Map<string, unknown>([['content-length', '22']]);
   const res = {
@@ -50,13 +50,24 @@ function call(statusCode: number) {
       return res;
     },
   };
-  const req = { params: { id: 'cart_1' }, scope: { resolve: (key: string) => (key === 'logger' ? logger : key) } };
+  const req = { params, scope: { resolve: (key: string) => (key === 'logger' ? logger : key) } };
   const next = vi.fn<() => void>();
   restoreMiddleware?.(req, res, next);
   return { res, ended, next };
 }
 
 describe('restore of the collection amount after a refused cart change', () => {
+  it('restores the amount of an empty cart id when the request has none, and skips headers without a value', async () => {
+    const { res, ended } = call(400, {});
+    res.getHeaders = () => ({ 'content-length': '22', etag: undefined });
+
+    res.end('x');
+    expect(state.restores.map(([, cartId]) => cartId)).toEqual(['']);
+    state.finishRestore();
+
+    await vi.waitFor(() => expect(ended).toStrictEqual([['x', 400, { 'content-length': '22' }]]));
+  });
+
   it('passes an answer below 400 straight through without a restore', () => {
     const { res, ended, next } = call(200);
 
