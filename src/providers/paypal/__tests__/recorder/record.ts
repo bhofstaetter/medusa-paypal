@@ -54,7 +54,8 @@ export type Scenario = {
   step: <T>(name: string, fn: () => Promise<T>, options?: StepOptions) => Promise<T>;
   // Requests that do not belong into the recording, e.g. searching the webhook event list
   quietly: <T>(fn: () => Promise<T>) => Promise<T>;
-  approve: (orderId: string) => Promise<void>;
+  // choose: CSS selector of the funding source radio on PayPal's page
+  approve: (orderId: string, choose?: string) => Promise<void>;
   alias: (real: string, placeholder: string) => void;
 };
 
@@ -133,14 +134,14 @@ export async function recordScenario(
         current = outer;
       }
     },
-    approve: async (orderId) => {
+    approve: async (orderId, choose) => {
       const isApproved = async () =>
         (
           await scenario.quietly(() =>
             client.request<{ status?: string }>('get order', 'GET', `/v2/checkout/orders/${orderId}`),
           )
         ).status === 'APPROVED';
-      await approveAsBuyer(orderId, isApproved);
+      await approveAsBuyer(orderId, isApproved, choose);
       await poll(async () => ((await isApproved()) ? true : undefined), 30_000);
     },
     alias: (real, placeholder) => {

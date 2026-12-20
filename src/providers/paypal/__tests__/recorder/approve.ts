@@ -46,7 +46,7 @@ async function logIn(page: Page): Promise<void> {
   });
 }
 
-async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise<boolean>) {
+async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise<boolean>, choose?: string) {
   if (
     (clicked && isApproved && (await isApproved())) ||
     page.isClosed() ||
@@ -60,9 +60,20 @@ async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise
     await page.context().storageState({ path: STATE_FILE });
     return { clicked, done: false };
   }
+  // Pay Later first asks the buyer to confirm address and phone number in an iframe over the page
+  const confirm = page.frameLocator('[data-testid="cap-iframe"]').getByRole('button', { name: 'Weiter' });
+  if (await confirm.isVisible()) {
+    await confirm.click();
+    await page.waitForTimeout(4000);
+    return { clicked, done: false };
+  }
   const button = page.locator(APPROVE_BUTTONS).first();
   const visible = await button.isVisible();
   if (visible) {
+    // The funding source to pay with, e.g. Pay Later; PayPal pre-selects one otherwise
+    if (choose && !clicked) {
+      await page.locator(choose).first().check({ force: true });
+    }
     await button.click();
   }
   await page.waitForTimeout(2000);
@@ -70,7 +81,11 @@ async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise
 }
 
 // Approves a PayPal order on its payer-action page as the sandbox buyer; true once PayPal reports it APPROVED
-export async function approveAsBuyer(orderId: string, isApproved?: () => Promise<boolean>): Promise<boolean> {
+export async function approveAsBuyer(
+  orderId: string,
+  isApproved?: () => Promise<boolean>,
+  choose?: string,
+): Promise<boolean> {
   const browser = await chromium.launch({ channel: 'chromium' });
   try {
     const context = await browser.newContext({
@@ -84,7 +99,7 @@ export async function approveAsBuyer(orderId: string, isApproved?: () => Promise
     let done = false;
     while (!done && Date.now() < deadline) {
       // oxlint-disable-next-line no-await-in-loop -- one browser page, steps in order
-      ({ clicked, done } = await nextStep(page, clicked, isApproved));
+      ({ clicked, done } = await nextStep(page, clicked, isApproved, choose));
     }
     await context.storageState({ path: STATE_FILE }).catch(() => {});
     // Login cookies of the sandbox buyer: readable by this user only

@@ -1,0 +1,1104 @@
+{
+  "scenario": "funding-sources",
+  "exchanges": [
+    {
+      "name": "wallet bank create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug1"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wallet bank get order approved",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER1",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug2"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "APPROVED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:00Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1/capture",
+              "rel": "capture",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wallet bank capture",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders/ORDER1/capture",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "ORDER1-pay",
+          "prefer": "return=representation"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug3"
+        },
+        "body": {
+          "id": "ORDER1",
+          "intent": "CAPTURE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "payments": {
+                "captures": [
+                  {
+                    "id": "CAP1",
+                    "status": "COMPLETED",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "60.00"
+                    },
+                    "final_capture": true,
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "seller_receivable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "EUR",
+                        "value": "60.00"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "EUR",
+                        "value": "1.49"
+                      },
+                      "net_amount": {
+                        "currency_code": "EUR",
+                        "value": "58.51"
+                      }
+                    },
+                    "custom_id": "payses_1",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP1/refund",
+                        "rel": "refund",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:10Z",
+                    "update_time": "2026-01-01T00:00:10Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:00Z",
+          "update_time": "2026-01-01T00:00:10Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER1",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wallet card create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug4"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER2",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wallet card get order approved",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER2",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug5"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "CAPTURE",
+          "status": "APPROVED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:12Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2/capture",
+              "rel": "capture",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wallet card capture",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders/ORDER2/capture",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "ORDER2-pay",
+          "prefer": "return=representation"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug6"
+        },
+        "body": {
+          "id": "ORDER2",
+          "intent": "CAPTURE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "PAYPAL *TEST STORE",
+              "payments": {
+                "captures": [
+                  {
+                    "id": "CAP2",
+                    "status": "COMPLETED",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "60.00"
+                    },
+                    "final_capture": true,
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "seller_receivable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "EUR",
+                        "value": "60.00"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "EUR",
+                        "value": "1.49"
+                      },
+                      "net_amount": {
+                        "currency_code": "EUR",
+                        "value": "58.51"
+                      }
+                    },
+                    "custom_id": "payses_1",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP2",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP2/refund",
+                        "rel": "refund",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:21Z",
+                    "update_time": "2026-01-01T00:00:21Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:12Z",
+          "update_time": "2026-01-01T00:00:21Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER2",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pay later create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "CAPTURE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug7"
+        },
+        "body": {
+          "id": "ORDER3",
+          "intent": "CAPTURE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER3",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER3",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pay later get order approved",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER3",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug8"
+        },
+        "body": {
+          "id": "ORDER3",
+          "intent": "CAPTURE",
+          "status": "APPROVED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:23Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER3",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER3",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER3/capture",
+              "rel": "capture",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pay later capture",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders/ORDER3/capture",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "ORDER3-pay",
+          "prefer": "return=representation"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug9"
+        },
+        "body": {
+          "id": "ORDER3",
+          "intent": "CAPTURE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "TEST STORE",
+              "payments": {
+                "captures": [
+                  {
+                    "id": "CAP3",
+                    "status": "COMPLETED",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "60.00"
+                    },
+                    "final_capture": true,
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "seller_receivable_breakdown": {
+                      "gross_amount": {
+                        "currency_code": "EUR",
+                        "value": "60.00"
+                      },
+                      "paypal_fee": {
+                        "currency_code": "EUR",
+                        "value": "1.49"
+                      },
+                      "net_amount": {
+                        "currency_code": "EUR",
+                        "value": "58.51"
+                      }
+                    },
+                    "custom_id": "payses_1",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP3",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/captures/CAP3/refund",
+                        "rel": "refund",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER3",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:00:42Z",
+                    "update_time": "2026-01-01T00:00:42Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:23Z",
+          "update_time": "2026-01-01T00:00:43Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER3",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pay later authorized create order",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "payses_1-create",
+          "prefer": "return=representation"
+        },
+        "body": {
+          "intent": "AUTHORIZE",
+          "payment_source": {
+            "paypal": {
+              "experience_context": {
+                "shipping_preference": "NO_SHIPPING"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "custom_id": "payses_1",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug10"
+        },
+        "body": {
+          "id": "ORDER4",
+          "intent": "AUTHORIZE",
+          "status": "PAYER_ACTION_REQUIRED",
+          "payment_source": {
+            "paypal": {}
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER4",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER4",
+              "rel": "payer-action",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pay later authorized get order approved",
+      "request": {
+        "method": "GET",
+        "path": "/v2/checkout/orders/ORDER4",
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "paypal-debug-id": "debug11"
+        },
+        "body": {
+          "id": "ORDER4",
+          "intent": "AUTHORIZE",
+          "status": "APPROVED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00",
+                "breakdown": {}
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1"
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:44Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER4",
+              "rel": "self",
+              "method": "GET"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER4",
+              "rel": "update",
+              "method": "PATCH"
+            },
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER4/authorize",
+              "rel": "authorize",
+              "method": "POST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "pay later authorized authorize",
+      "request": {
+        "method": "POST",
+        "path": "/v2/checkout/orders/ORDER4/authorize",
+        "headers": {
+          "content-type": "application/json",
+          "paypal-request-id": "ORDER4-pay",
+          "prefer": "return=representation"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "paypal-debug-id": "debug12"
+        },
+        "body": {
+          "id": "ORDER4",
+          "intent": "AUTHORIZE",
+          "status": "COMPLETED",
+          "payment_source": {
+            "paypal": {
+              "email_address": "buyer@example.com",
+              "account_id": "PAYERAZZZZZZZ",
+              "account_status": "VERIFIED",
+              "name": {
+                "given_name": "John",
+                "surname": "Doe"
+              },
+              "address": {
+                "country_code": "DE"
+              }
+            }
+          },
+          "purchase_units": [
+            {
+              "reference_id": "default",
+              "amount": {
+                "currency_code": "EUR",
+                "value": "60.00"
+              },
+              "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "MERCHANTAZZZZ"
+              },
+              "custom_id": "payses_1",
+              "soft_descriptor": "TEST STORE",
+              "payments": {
+                "authorizations": [
+                  {
+                    "status": "CREATED",
+                    "id": "AUTH1",
+                    "amount": {
+                      "currency_code": "EUR",
+                      "value": "60.00"
+                    },
+                    "custom_id": "payses_1",
+                    "seller_protection": {
+                      "status": "ELIGIBLE",
+                      "dispute_categories": [
+                        "ITEM_NOT_RECEIVED",
+                        "UNAUTHORIZED_TRANSACTION"
+                      ]
+                    },
+                    "expiration_time": "2026-01-30T00:01:01Z",
+                    "links": [
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1",
+                        "rel": "self",
+                        "method": "GET"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/capture",
+                        "rel": "capture",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void",
+                        "rel": "void",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/payments/authorizations/AUTH1/reauthorize",
+                        "rel": "reauthorize",
+                        "method": "POST"
+                      },
+                      {
+                        "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER4",
+                        "rel": "up",
+                        "method": "GET"
+                      }
+                    ],
+                    "create_time": "2026-01-01T00:01:01Z",
+                    "update_time": "2026-01-01T00:01:01Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "payer": {
+            "name": {
+              "given_name": "John",
+              "surname": "Doe"
+            },
+            "email_address": "buyer@example.com",
+            "payer_id": "PAYERAZZZZZZZ",
+            "address": {
+              "country_code": "DE"
+            }
+          },
+          "create_time": "2026-01-01T00:00:44Z",
+          "update_time": "2026-01-01T00:01:01Z",
+          "links": [
+            {
+              "href": "https://api.sandbox.paypal.com/v2/checkout/orders/ORDER4",
+              "rel": "self",
+              "method": "GET"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
