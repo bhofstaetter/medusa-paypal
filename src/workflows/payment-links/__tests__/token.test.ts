@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PAYMENT_LINK_TOKEN_KEY,
+  assertStorefrontUrl,
   isPaymentLinkCollection,
   isPaymentLinkToken,
   newPaymentLinkToken,
@@ -63,6 +64,19 @@ describe('paymentLinkUrl', () => {
   it.each([undefined, '', '/shop', 'ftp://shop.test'])('rejects the storefront URL %s', (storefrontUrl) => {
     expect(() => paymentLinkUrl('paycol_1', 'tok', storefrontUrl)).toThrow('STOREFRONT_URL');
   });
+});
+
+describe('assertStorefrontUrl', () => {
+  it.each(['http://localhost:8000', 'https://shop.test'])('accepts the absolute URL %s', (storefrontUrl) => {
+    expect(() => assertStorefrontUrl(storefrontUrl)).not.toThrow();
+  });
+
+  it.each([undefined, '', 'shop.test', 'http://', 'https:// shop'])(
+    'rejects the storefront URL %s',
+    (storefrontUrl) => {
+      expect(() => assertStorefrontUrl(storefrontUrl)).toThrow('STOREFRONT_URL must be an absolute http(s) URL');
+    },
+  );
 });
 
 describe('paymentLinkUrl trailing slashes', () => {

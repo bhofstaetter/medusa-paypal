@@ -57,6 +57,13 @@ describe('paymentLinkConflictBodyOf', () => {
   it.each([
     ['another error type', new MedusaError(MedusaError.Types.NOT_ALLOWED, 'no', 'payment_link_conflict')],
     ['a plain error', new Error('boom')],
+    ['a string with the in-memory lock text', 'Failed to acquire lock for key "x"'],
+    ['an object without a message', {}],
+    [
+      'an object whose message only converts to the in-memory lock text',
+      { message: { toString: (): string => 'Timed-out acquiring lock.' } },
+    ],
+    ['an error that only mentions the in-memory lock text', new Error('Retry: Failed to acquire lock for key "x"')],
   ])('leaves %s to Medusa', (_name, error) => {
     expect(paymentLinkConflictBodyOf(error)).toBeUndefined();
   });
