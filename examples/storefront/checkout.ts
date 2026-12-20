@@ -8,6 +8,9 @@ import { medusa } from './medusa';
 
 const PAYPAL_PAYMENT_PROVIDER = 'pp_paypal_paypal';
 const PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
+// The only signal: Medusa answers 400 `not_allowed` without a code (@medusajs/inventory dist/services/inventory-module.js:86,
+// same text in 2.24.1 and 2.25.0). The unit test pins this text against the installed dist.
+export const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
 const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];
 
 // Typed from the SDK, not from ./medusa: TanStack Start refuses the server-only module in the client build otherwise
@@ -120,7 +123,8 @@ export const completePayPalCheckout = createServerFn({ method: 'POST' })
     if (session?.data['paypal_order_id'] !== data.paypalOrderId) return 'sessionReplaced';
     if (cart.completed_at) return orderOfCompletedCart(cart.id);
     try {
-      // The JS SDK sends no body; the plugin records the clicked PayPal button from paypal_funding_source
+      // Raw fetch on purpose: the body carries paypal_funding_source (the button clicked; PayPal reports no funding source),
+      // and sdk.store.cart.complete sends no body
       const completed = await medusa().client.fetch<CompletedCart>(`/store/carts/${cart.id}/complete`, {
         method: 'POST',
         body: { paypal_funding_source: data.fundingSource },
@@ -129,7 +133,7 @@ export const completePayPalCheckout = createServerFn({ method: 'POST' })
     } catch (error) {
       const status = statusOf(error);
       const message = messageOf(error);
-      if (status === 400 && message.startsWith('Not enough stock available')) {
+      if (status === 400 && message.startsWith(NOT_ENOUGH_STOCK_TEXT)) {
         return unlessMoneyHeld(cart.id, data.paypalOrderId, 'soldOut');
       }
       if (status === 400 && CART_CHANGED_TEXTS.some((text) => message.includes(text))) {

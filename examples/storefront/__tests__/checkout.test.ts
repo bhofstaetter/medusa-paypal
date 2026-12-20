@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { completePayPalCheckout, startPayPalPayment } from '../checkout';
+import { completePayPalCheckout, NOT_ENOUGH_STOCK_TEXT, startPayPalPayment } from '../checkout';
 
 const medusaFake = vi.hoisted(() => ({
   store: {
@@ -147,5 +150,36 @@ describe('completePayPalCheckout', () => {
       orderId: 'order_old',
     });
     expect(medusaFake.store.cart.complete).toHaveBeenCalledOnce();
+  });
+
+  it("reports soldOut for the 400 of Medusa's inventory check while PayPal holds no money", async () => {
+    medusaFake.store.cart.retrieve.mockResolvedValue({
+      cart: {
+        id: 'cart_1',
+        completed_at: null,
+        payment_collection: {
+          payment_sessions: [
+            {
+              provider_id: 'pp_paypal_paypal',
+              status: 'pending',
+              data: { paypal_order_id: 'PP-1', status: 'APPROVED' },
+            },
+          ],
+        },
+      },
+    });
+    medusaFake.client.fetch.mockRejectedValue(
+      Object.assign(new Error(`${NOT_ENOUGH_STOCK_TEXT} for item iitem_1 at location sloc_1`), { status: 400 }),
+    );
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('soldOut');
+  });
+});
+
+// Medusa gives this 400 no code, so the storefront matches its text; red when an upgrade changes it
+describe('the stock text of @medusajs/inventory', () => {
+  it('is still the one the storefront matches', () => {
+    const dist = createRequire(import.meta.url).resolve('@medusajs/inventory/dist/services/inventory-module.js');
+    expect(readFileSync(dist, 'utf8').includes(`\`${NOT_ENOUGH_STOCK_TEXT} for item `)).toBe(true);
   });
 });
