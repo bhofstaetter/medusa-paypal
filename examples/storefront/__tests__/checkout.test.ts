@@ -82,6 +82,18 @@ describe('startPayPalPayment', () => {
 
     await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
   });
+
+  // The guard answers before the delete; the provider answers when a capture lands between the guard and the delete
+  it.each([
+    'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again',
+    'PayPal order PP-1 holds capture CAP-1 (COMPLETED); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it',
+  ])('returns paymentHeld when the backend refuses a new session with %j', async (message) => {
+    medusaFake.store.payment.initiatePaymentSession.mockRejectedValue(
+      Object.assign(new Error(message), { status: 400 }),
+    );
+
+    await expect(startPayPalPayment()).resolves.toBe('paymentHeld');
+  });
 });
 
 describe('completePayPalCheckout', () => {

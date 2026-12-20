@@ -81,7 +81,14 @@ export const startPayPalPayment = createServerFn({ method: 'POST' }).handler(asy
       ...(data.approve_url && { approveUrl: data.approve_url }),
     };
   } catch (error) {
-    if (messageOf(error).includes('PayPal already holds a payment for this cart')) return 'paymentHeld';
+    const message = messageOf(error);
+    // the guard refuses before the delete; the provider refuses when a capture lands between the guard and the delete
+    if (
+      message.includes('PayPal already holds a payment for this cart') ||
+      message.includes('this payment cannot be replaced while PayPal holds the money')
+    ) {
+      return 'paymentHeld';
+    }
     throw error;
   }
 });
