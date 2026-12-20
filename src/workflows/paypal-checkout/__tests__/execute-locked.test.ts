@@ -73,6 +73,19 @@ describe('executeLocked', () => {
     expect(warn.mock.calls[0]?.[0]).toContain('not released');
   });
 
+  it('keeps the result of the job when the lock was lost before its release, and says so', async () => {
+    const warn = vi.fn<(message: string) => void>();
+    // every locking provider answers false when the lock expired or another owner holds it
+    const locking = { ...lockingOf(), release: async () => false };
+
+    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 30, logger: { warn } })).resolves.toBe(
+      'done',
+    );
+    expect(warn.mock.calls).toEqual([
+      ['[paypal] lock of k was lost before the job ended, the job ran partly without it'],
+    ]);
+  });
+
   it('retries a refused acquire until the lock is free', async () => {
     vi.useFakeTimers();
     const locking = lockingOf([OUTAGE, OUTAGE]);

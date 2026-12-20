@@ -46,8 +46,14 @@ export async function executeLocked<T>(
     return await job();
   } finally {
     // the job is done (a refund may have happened): a failing release must not hide that, the ttl ends the lock
-    await locking.release(keys, { ownerId }).catch((error: unknown) => {
+    const released = await locking.release(keys, { ownerId }).catch((error: unknown) => {
       options.logger?.warn(`[paypal] lock of ${String(keys)} not released, it ends with its ttl: ${String(error)}`);
     });
+    // every locking provider answers false for a lock that expired or that another owner holds
+    if (released === false) {
+      options.logger?.warn(
+        `[paypal] lock of ${String(keys)} was lost before the job ended, the job ran partly without it`,
+      );
+    }
   }
 }
