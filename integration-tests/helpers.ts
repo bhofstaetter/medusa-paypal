@@ -236,7 +236,6 @@ const holdPaymentLinkLockWorkflow = createWorkflow(
   },
 );
 
-// A real payment link workflow step holds the lock of the collection until the returned function releases it
 function deferred() {
   let resolve: (() => void) | undefined;
   const promise = new Promise<void>((done) => {

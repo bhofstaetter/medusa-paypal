@@ -10,7 +10,7 @@ afterEach(() => {
 
 const VOID_PATH = '/v2/payments/authorizations/AUTH1/void';
 
-function world() {
+function world(cart: { id: string } | null = { id: 'cart_1' }) {
   const row = sessionRow();
   const made = setup([row], { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) });
   const lockKeys: string[] = [];
@@ -18,7 +18,7 @@ function world() {
   // the collection of the session belongs to a cart, as for every authorization without order
   made.registrations[ContainerRegistrationKeys.QUERY] = {
     graph: async (query: Parameters<typeof graph>[0]) =>
-      query.entity === 'payment_collection' ? { data: [{ cart: { id: 'cart_1' } }] } : graph(query),
+      query.entity === 'payment_collection' ? { data: [{ cart }] } : graph(query),
   };
   const locking = lockingOf();
   made.registrations[Modules.LOCKING] = {
@@ -40,6 +40,18 @@ it('voids an authorization without an order under the lock of the cart completio
   expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
     voids: 1,
     lockKeys: ['cart_1'],
+  });
+});
+
+it('voids an authorization of a cartless collection under the plugin key of the collection', async () => {
+  const { container, fetchStub, requests, lockKeys, row } = world(null);
+  vi.stubGlobal('fetch', fetchStub);
+
+  await reconcilePayPalPayments(container, ENV, NOW);
+
+  expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
+    voids: 1,
+    lockKeys: [`paypal:payment-collection:${String((row['payment_collection'] as { id: string }).id)}`],
   });
 });
 

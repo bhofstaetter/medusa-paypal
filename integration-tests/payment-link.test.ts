@@ -297,7 +297,6 @@ medusaIntegrationTestRunner({
       },
     );
 
-    // authorizePaymentSession saves the session status itself and then throws NOT_ALLOWED (payment-module.js 2.24.1:255-262)
     // A link goes only to an open order collection; should the collection of a cart be open again, cart routes show it
     it('hides a payment-link token on the collection of a cart from store cart responses', async () => {
       const store = await seedStore(getContainer());
@@ -313,6 +312,7 @@ medusaIntegrationTestRunner({
       expect(JSON.stringify(cart.data)).not.toContain('secret-token');
     });
 
+    // authorizePaymentSession saves the session status itself and then throws NOT_ALLOWED (payment-module.js 2.24.1:255-262)
     it('answers a payment link that PayPal declines with 422 and asks for a new payment', async () => {
       const { store, collectionId, token } = await issuedPaymentLink();
       const paypal = fakePayPal();
