@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   releaseError: undefined as unknown,
   acquireError: undefined as unknown,
   warnings: [] as string[],
+  payment: undefined as { provider_id: string } | undefined,
 }));
 
 vi.mock('../../workflows/paypal-checkout', async (importOriginal) => ({
@@ -32,7 +33,7 @@ vi.mock('../../workflows/paypal-checkout', async (importOriginal) => ({
 const query = {
   graph: async (args: unknown) => {
     state.graphCalls.push(args);
-    return { data: [{ id: 'pay_1', amount: 10 }] };
+    return { data: state.payment ? [{ id: 'pay_1', amount: 10, ...state.payment }] : [] };
   },
 };
 const locking = {
@@ -112,6 +113,7 @@ beforeEach(() => {
   state.releaseError = undefined;
   state.acquireError = undefined;
   state.warnings = [];
+  state.payment = { provider_id: 'pp_paypal_paypal' };
 });
 
 describe('POST /admin/payments/:id/refund', () => {
@@ -157,8 +159,11 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(state.workflowInputs).toEqual([
       { input: { payment_id: 'pay_1', created_by: 'user_1', amount: 5, note: 'n' } },
     ]);
-    expect(state.graphCalls).toEqual([{ entity: 'payment', fields: ['id', 'amount'], filters: { id: 'pay_1' } }]);
-    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
+    expect(state.graphCalls).toEqual([
+      { entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } },
+      { entity: 'payment', fields: ['id', 'amount'], filters: { id: 'pay_1' } },
+    ]);
+    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10, provider_id: 'pp_paypal_paypal' } }]]);
     expect(state.events).toEqual(['acquire', 'answer 200', 'release']);
   });
 
@@ -208,5 +213,20 @@ describe('POST /admin/payments/:id/refund', () => {
     await expect(result).resolves.toBeUndefined();
     expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
     expect(state.warnings).toEqual([expect.stringContaining(warning)]);
+  });
+
+  it.each([
+    ['a payment of another provider', { provider_id: 'pp_system_default' }],
+    ['an unknown payment', undefined],
+  ])("leaves the refund of %s to Medusa's route without the lock", async (_name, payment) => {
+    state.payment = payment;
+    state.canceled = true;
+    const { result, sent } = call();
+    await result;
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+    expect(state.events).toEqual(['next', 'answer 200']);
+    expect(state.canceledChecks).toEqual([]);
+    expect(state.workflowInputs).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ import {
   assertPayPalHoldsNoPaymentOf,
   assertWorkflowIsNotLocked,
   deleteUnauthorizedPayPalSessionsOf,
+  PAYPAL_PROVIDER_ID,
   findOrderIdOf,
   isOrderOfPaymentCanceled,
   payPalClientOf,
@@ -135,11 +136,21 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
   });
 }
 
-// Medusa's route refunds and answers within the lock; it refuses canceled orders (credit line), there the plugin answers
+// Medusa's route refunds and answers within the lock; it refuses canceled orders (credit line), there the plugin answers.
+// Payments of other providers (and unknown ids) stay Medusa's alone
 async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
-  const answered = answeredOf(res);
   const paymentId = req.params['id'] ?? '';
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY);
+  const { data: payments } = await query.graph({
+    entity: 'payment',
+    fields: ['provider_id'],
+    filters: { id: paymentId },
+  });
+  if (payments[0]?.provider_id !== PAYPAL_PROVIDER_ID) {
+    next();
+    return;
+  }
+  const answered = answeredOf(res);
   try {
     await refundPaymentExclusively(
       req.scope.resolve(Modules.LOCKING),

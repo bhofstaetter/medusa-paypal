@@ -1,7 +1,11 @@
 import type { ILockingModule, IPaymentModuleService, IPaymentProvider } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
-import { capturePaymentWorkflowId, createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
+import {
+  capturePaymentWorkflowId,
+  createOrderPaymentCollectionWorkflow,
+  updateRegionsWorkflow,
+} from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
@@ -13,6 +17,7 @@ import {
 import { executeLocked } from '../.medusa/server/src/workflows/paypal-checkout/lib/execute-locked';
 import {
   PAYPAL_ORDER_ID,
+  PAYPAL_PROVIDER_ID,
   completeCart,
   createCart,
   fakePayPal,
@@ -23,6 +28,7 @@ import {
   seedStore,
   startPayPalSession,
 } from './helpers';
+import type { Store } from './helpers';
 
 const collectionsOf = (order: { payment_collections: { id: string; metadata: unknown }[] }) =>
   order.payment_collections.map(({ id, metadata }) => ({ id, metadata }));
@@ -43,6 +49,17 @@ function withDisabledFunding(payment: IPaymentModuleService, disable_funding: st
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
+    // A cart paid with PayPal (captured as CAP1); the next refund of CAP1 is answered by paypal
+    async function paidPayPalCart(store: Store, paypal: ReturnType<typeof fakePayPal>) {
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      await completeCart(api, store, cartId);
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
+      return cartId;
+    }
+
     it('reuses the open PayPal order of a payment link and hides its token from store order responses', async () => {
       const store = await seedStore(getContainer());
       const customer = await loginAsCustomer(api, store);
@@ -444,18 +461,21 @@ medusaIntegrationTestRunner({
 
     it('tells the caller of a refund that another refund of the payment is still running', async () => {
       const container = getContainer();
+      const store = await seedStore(container);
+      const paypal = fakePayPal();
+      const payment = await paymentOfCart(container, await paidPayPalCart(store, paypal));
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
       // another refund, which holds the key the way the plugin's refund takes it (execute, only the plugin uses this key)
       let finishOtherRefund: (() => void) | undefined;
       const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
       const holding = new Promise<void>((held) => {
-        void locking.execute('payment-refund:pay_busy', () => (held(), otherRefund), { timeout: 5 });
+        void locking.execute(`payment-refund:${payment.id}`, () => (held(), otherRefund), { timeout: 5 });
       });
       await holding;
 
       const busy = await api
-        .post('/admin/payments/pay_busy/refund', { amount: 1 }, { headers })
+        .post(`/admin/payments/${payment.id}/refund`, { amount: 1 }, { headers })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
       finishOtherRefund?.();
 
@@ -464,9 +484,10 @@ medusaIntegrationTestRunner({
         {
           code: 'payment_refund_busy',
           type: 'conflict',
-          message: expect.stringContaining('Another refund of payment pay_busy is still running'),
+          message: expect.stringContaining(`Another refund of payment ${payment.id} is still running`),
         },
       ]);
+      expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
     }, 90_000);
 
     it('does not start a refund whose caller hung up while it waited for another refund of the payment', async () => {
@@ -505,6 +526,50 @@ medusaIntegrationTestRunner({
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
       expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
     }, 90_000);
+
+    it("leaves the refund of another provider's payment to Medusa: no refund lock, a canceled order is refused", async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      await updateRegionsWorkflow(container).run({
+        input: {
+          selector: { id: store.regionId },
+          update: { payment_providers: [PAYPAL_PROVIDER_ID, 'pp_system_default'] },
+        },
+      });
+      const headers = await loginAsAdmin(api, container);
+      const cartId = await createCart(api, store);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      await api.post(
+        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        { provider_id: 'pp_system_default' },
+        { headers: store.headers },
+      );
+      const placed = await completeCart(api, store, cartId);
+      const payment = await paymentOfCart(container, cartId);
+      await api.post(`/admin/payments/${payment.id}/capture`, {}, { headers });
+      await container.resolve(Modules.ORDER).cancel(placed.data.order.id);
+      const execute = vi.spyOn(container.resolve<ILockingModule>(Modules.LOCKING), 'execute');
+
+      const refund = await api.post(
+        `/admin/payments/${payment.id}/refund`,
+        { amount: 5 },
+        { headers, validateStatus: () => true },
+      );
+      const keys = execute.mock.calls.map(([key]) => key);
+      execute.mockRestore();
+
+      expect({
+        status: refund.status,
+        message: refund.data.message,
+        keys,
+        refunds: (await paymentOfCart(container, cartId)).refunds,
+      }).toEqual({
+        status: 400,
+        message: `Order with id ${placed.data.order.id} has been canceled.`,
+        keys: [],
+        refunds: [],
+      });
+    });
 
     it('lets one of two payment link requests at once take the lock of the link, the other answers busy', async () => {
       const container = getContainer();
