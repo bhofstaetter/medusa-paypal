@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { acquirePaymentLinkLockStep, releasePaymentLinkLockStep } from '../steps/acquire-lock';
 
-const workflow = createWorkflow('workflow', (input: { key: string; timeout: number }) => {
+const workflow = createWorkflow('workflow', (input: { payment_collection_id: string; timeout: number }) => {
   acquirePaymentLinkLockStep(input);
   releasePaymentLinkLockStep(input);
   return new WorkflowResponse(input);
@@ -15,7 +15,7 @@ const run = (locking: object, timeout = 0) => {
   const container = createMedusaContainer();
   container.register(Modules.LOCKING, asValue(locking));
   container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
-  return workflow(container).run({ input: { key: 'paycol_1', timeout } });
+  return workflow(container).run({ input: { payment_collection_id: 'paycol_1', timeout } });
 };
 
 type Args = { ownerId?: string; expire?: number };
@@ -23,11 +23,11 @@ type Args = { ownerId?: string; expire?: number };
 // The rule of the Postgres locking provider: a taken key is refused to every other owner
 function ownedLocking() {
   const owners = new Map<string, string | undefined>();
-  const calls: { call: string; ownerId: string | undefined; expire?: number | undefined }[] = [];
+  const calls: { call: string; key: string; ownerId: string | undefined; expire?: number | undefined }[] = [];
   return {
     calls,
     acquire: async (key: string, args?: Args) => {
-      calls.push({ call: 'acquire', ownerId: args?.ownerId, expire: args?.expire });
+      calls.push({ call: 'acquire', key, ownerId: args?.ownerId, expire: args?.expire });
       if (owners.has(key) && owners.get(key) !== args?.ownerId) {
         // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:75
         throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
@@ -35,7 +35,7 @@ function ownedLocking() {
       owners.set(key, args?.ownerId);
     },
     release: async (key: string, args?: Args) => {
-      calls.push({ call: 'release', ownerId: args?.ownerId });
+      calls.push({ call: 'release', key, ownerId: args?.ownerId });
       if (owners.get(key) !== args?.ownerId) return false;
       owners.delete(key);
       return true;
@@ -44,18 +44,18 @@ function ownedLocking() {
 }
 
 describe('the lock steps of a payment link', () => {
-  it('acquire and release with the transaction of the workflow as owner, and the ttl of the completion lock', async () => {
+  it('acquire and release the own key of the collection with the transaction of the workflow as owner, and the ttl of the completion lock', async () => {
     const locking = ownedLocking();
 
     await run(locking);
 
     const [acquire, release] = locking.calls;
     expect({
-      calls: locking.calls.map(({ call }) => call),
+      calls: locking.calls.map(({ call, key }) => `${call} ${key}`),
       ttl: acquire?.expire,
       same: acquire?.ownerId === release?.ownerId,
     }).toEqual({
-      calls: ['acquire', 'release'],
+      calls: ['acquire paypal:payment-collection:paycol_1', 'release paypal:payment-collection:paycol_1'],
       ttl: 120,
       same: true,
     });

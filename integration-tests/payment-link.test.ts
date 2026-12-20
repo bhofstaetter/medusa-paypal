@@ -406,12 +406,13 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      await locking.acquire('pay_col_busy', { ownerId: 'another-request', expire: 60 });
+      // the key every plugin side takes for a collection: link workflows, issue-token, stale sessions, cartless session
+      await locking.acquire('paypal:payment-collection:pay_col_busy', { ownerId: 'another-request', expire: 60 });
 
       const busy = await api
         .post('/admin/payment-links/pay_col_busy/abandon', {}, { headers })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
-      await locking.release('pay_col_busy', { ownerId: 'another-request' });
+      await locking.release('paypal:payment-collection:pay_col_busy', { ownerId: 'another-request' });
 
       expect([busy.status, busy.data]).toEqual([
         409,
@@ -450,15 +451,18 @@ medusaIntegrationTestRunner({
         await new Promise((resolve) => setTimeout(resolve, 500));
         return new StepResponse(undefined);
       });
-      const twoAtOnce = createWorkflow('two-link-requests-at-once', (input: { key: string; timeout: number }) => {
-        acquirePaymentLinkLockStep(input);
-        slowStep();
-        releasePaymentLinkLockStep(input);
-        return new WorkflowResponse(input);
-      });
+      const twoAtOnce = createWorkflow(
+        'two-link-requests-at-once',
+        (input: { payment_collection_id: string; timeout: number }) => {
+          acquirePaymentLinkLockStep(input);
+          slowStep();
+          releasePaymentLinkLockStep(input);
+          return new WorkflowResponse(input);
+        },
+      );
 
       const results = await Promise.allSettled(
-        [1, 2].map(() => twoAtOnce(container).run({ input: { key: 'pay_col_race', timeout: 0 } })),
+        [1, 2].map(() => twoAtOnce(container).run({ input: { payment_collection_id: 'pay_col_race', timeout: 0 } })),
       );
 
       expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected']);

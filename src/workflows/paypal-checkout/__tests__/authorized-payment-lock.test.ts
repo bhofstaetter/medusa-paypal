@@ -230,7 +230,7 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
 
     await deleteUnauthorizedPayPalSessionsOf({ query: queryOf(rows), locking, deleteSessions }, 'order_1');
 
-    expect(locking.acquire.mock.calls[0]?.[0]).toEqual(['paycol_1']);
+    expect(locking.acquire.mock.calls[0]?.[0]).toEqual(['paypal:payment-collection:paycol_1']);
     expect(events).toEqual(['locked']);
   });
 

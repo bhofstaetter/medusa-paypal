@@ -36,6 +36,6 @@ describe('withCompletionOfCollectionLocked', () => {
     ['a collection without cart', {}],
     ['an unknown collection', undefined],
   ])('runs the change of %s under the payment link lock of the collection', async (_name, collection) => {
-    expect(await lockedKeysFor(collection)).toEqual({ locked: ['paycol_1'], changed: true });
+    expect(await lockedKeysFor(collection)).toEqual({ locked: ['paypal:payment-collection:paycol_1'], changed: true });
   });
 });

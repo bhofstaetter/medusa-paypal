@@ -33,7 +33,7 @@ it('voids an authorization without an order under the lock of the cart completio
 
   expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
     voids: 1,
-    lockKeys: ['pay_col_1'],
+    lockKeys: ['paypal:payment-collection:pay_col_1'],
   });
 });
 

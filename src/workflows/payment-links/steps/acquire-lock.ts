@@ -1,6 +1,7 @@
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
+import { paymentCollectionLockKeyOf } from '../../paypal-checkout/lib/completion-lock';
 import { acquireLocked } from '../../paypal-checkout/lib/execute-locked';
 import { paymentLinkBusy } from '../lib/conflict';
 
@@ -15,14 +16,15 @@ function ownerOf(transactionId: string | undefined) {
 
 export const acquirePaymentLinkLockStep = createStep(
   'acquire-payment-link-lock',
-  async (input: { key: string; timeout: number }, { container, transactionId }) => {
+  async (input: { payment_collection_id: string; timeout: number }, { container, transactionId }) => {
     const ownerId = ownerOf(transactionId);
-    await acquireLocked(container.resolve(Modules.LOCKING), input.key, ownerId, {
+    const key = paymentCollectionLockKeyOf(input.payment_collection_id);
+    await acquireLocked(container.resolve(Modules.LOCKING), key, ownerId, {
       timeout: input.timeout,
       busy: paymentLinkBusy,
       logger: container.resolve(ContainerRegistrationKeys.LOGGER),
     });
-    return new StepResponse(undefined, { key: input.key, ownerId });
+    return new StepResponse(undefined, { key, ownerId });
   },
   async (acquired, { container }) => {
     if (acquired) {
@@ -33,8 +35,10 @@ export const acquirePaymentLinkLockStep = createStep(
 
 export const releasePaymentLinkLockStep = createStep(
   'release-payment-link-lock',
-  async (input: { key: string }, { container, transactionId }) => {
-    await container.resolve(Modules.LOCKING).release(input.key, { ownerId: ownerOf(transactionId) });
+  async (input: { payment_collection_id: string }, { container, transactionId }) => {
+    await container
+      .resolve(Modules.LOCKING)
+      .release(paymentCollectionLockKeyOf(input.payment_collection_id), { ownerId: ownerOf(transactionId) });
     return new StepResponse();
   },
 );

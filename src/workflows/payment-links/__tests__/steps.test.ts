@@ -244,7 +244,7 @@ describe('issuePaymentLinkTokenStep', () => {
         code: 'payment_link_conflict',
         message: `The open payment already has a payment session of pp_stripe_stripe (status ${status}) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.`,
       });
-      expect(events).toEqual(['lock paycol_1', 'unlock paycol_1']);
+      expect(events).toEqual(['lock paypal:payment-collection:paycol_1', 'unlock paypal:payment-collection:paycol_1']);
     },
   );
 
@@ -258,7 +258,13 @@ describe('issuePaymentLinkTokenStep', () => {
     const { result } = await run;
 
     expect(result).toMatchObject({ payment_collection_id: 'paycol_1', amount: 40, currency_code: 'eur' });
-    expect(events).toEqual(['lock paycol_1', 'delete payses_2', 'delete payses_3', 'write token', 'unlock paycol_1']);
+    expect(events).toEqual([
+      'lock paypal:payment-collection:paycol_1',
+      'delete payses_2',
+      'delete payses_3',
+      'write token',
+      'unlock paypal:payment-collection:paycol_1',
+    ]);
   });
 
   it('issues no link when the other provider cannot delete its session', async () => {
@@ -270,7 +276,7 @@ describe('issuePaymentLinkTokenStep', () => {
       message:
         'The open payment session of pp_stripe_stripe could not be canceled at that provider, so no payment link was created. Try again later. Nothing was changed.',
     });
-    expect(events).toEqual(['lock paycol_1', 'unlock paycol_1']);
+    expect(events).toEqual(['lock paypal:payment-collection:paycol_1', 'unlock paypal:payment-collection:paycol_1']);
   });
 
   it('refuses when the open payment changed while it waited for the lock', async () => {
@@ -280,7 +286,7 @@ describe('issuePaymentLinkTokenStep', () => {
       type: 'conflict',
       message: 'The open payment of the order changed meanwhile. Try again. Nothing was changed.',
     });
-    expect(events).toEqual(['lock paycol_1', 'unlock paycol_1']);
+    expect(events).toEqual(['lock paypal:payment-collection:paycol_1', 'unlock paypal:payment-collection:paycol_1']);
   });
 
   it.each([
@@ -292,7 +298,11 @@ describe('issuePaymentLinkTokenStep', () => {
 
     const { result } = await run;
 
-    expect(events).toEqual(['lock paycol_1', 'write token', 'unlock paycol_1']);
+    expect(events).toEqual([
+      'lock paypal:payment-collection:paycol_1',
+      'write token',
+      'unlock paypal:payment-collection:paycol_1',
+    ]);
     expect(updatePaymentCollections.mock.calls).toEqual([
       ['paycol_1', { metadata: { payment_link_token: result.token } }],
     ]);

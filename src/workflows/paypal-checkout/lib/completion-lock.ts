@@ -6,14 +6,18 @@ type Query = Pick<RemoteQueryFunction, 'graph'>;
 
 const LOCK_TIMEOUT_SECONDS = 30;
 
-// @medusajs/core-flows 2.23.2: completeCartWorkflow sperrt die Warenkorb-Id, completePaymentLinkWorkflow die Collection-Id
+// Medusa locks no payment collection id (core-flows 2.24.1, 2.25.0), so all plugin sides share this key of their own
+export const paymentCollectionLockKeyOf = (paymentCollectionId: string) =>
+  `paypal:payment-collection:${paymentCollectionId}`;
+
+// completeCartWorkflow and processPaymentWorkflow lock the bare cart id; a collection without cart takes the plugin key
 async function completionLockKeyOf(query: Query, paymentCollectionId: string): Promise<string> {
   const { data } = await query.graph({
     entity: 'payment_collection',
     fields: ['cart.id'],
     filters: { id: paymentCollectionId },
   });
-  return data[0]?.cart?.id ?? paymentCollectionId;
+  return data[0]?.cart?.id ?? paymentCollectionLockKeyOf(paymentCollectionId);
 }
 
 export async function withCompletionOfCollectionLocked<T>(
