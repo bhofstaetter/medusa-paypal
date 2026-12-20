@@ -204,7 +204,11 @@ tenth). With manual capture, the open authorizations add one call per payment no
 is held waits at most 1 s and is skipped (`[paypal] reconciliation skipped`). The lock has no time limit of its own: the
 Redis provider renews its lease while the run lives, the in-memory provider never expires it, and the Postgres provider
 ends it with the database connection of the run, so a crashed process leaves no row behind (the plugin's other locks on
-Postgres: [Locking providers](setup.md#locking-providers)). The skip answers after about 6 s on Postgres (measured). A
+Postgres: [Locking providers](setup.md#locking-providers)). The skip answers after about 6 s on Postgres, but its
+database connection keeps waiting for the lock until the running run ends (measured). Medusa's scheduler starts no such
+overlapping run: in one process the in-memory workflow engine plans the next run only after the last one ended, and the
+Redis workflow engine skips a run while an earlier one is still going in any process (Medusa 2.24.1 and 2.25.0). So a
+run is only skipped with several backend processes without Redis, which is not supported ([Redis](setup.md#redis)). A
 skipped lock is logged with its key and reason and does not count the run as failed. Each session is locked on its own
 (`paypal-reconciliation:<session id>`), so a run and a webhook never reconcile the same session at once; one of them
 skips it. On Postgres every running `execute` holds one connection of the pool (maximum 10) for its whole job. The

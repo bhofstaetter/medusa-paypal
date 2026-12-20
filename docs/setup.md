@@ -510,8 +510,11 @@ Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
   `DELETE FROM locking WHERE owner_id = '<owner>'`. Medusa's own `acquireLockStep` has the same limit. `execute` leaves
   no row. See [Stuck cart lock](#stuck-cart-lock).
 - A waiting `execute` that is refused answers about 5 s after its timeout (measured 6.0 s for a timeout of 1 s, 7.0 s
-  for 2 s). A refund that finds another refund of the same payment running answers 409 `payment_refund_busy` after about
-  35 s instead of 30 s. Before you retry, look at the refunds of the payment: the other refund may already cover it.
+  for 2 s). With these short timeouts its database connection kept waiting for the lock after the answer, until the
+  holder ended: a skipped session of the reconciliation holds a connection until the other reconciliation of that
+  session ends (with a timeout of 30 s, the connection was free at the answer). A refund that finds another refund of
+  the same payment running answers 409 `payment_refund_busy` after about 35 s instead of 30 s. Before you retry, look at
+  the refunds of the payment: the other refund may already cover it.
 - Each running `execute` holds one connection of the database pool (maximum 10 by default). The reconciliation reads 2
   sessions at a time and at most 2 admin refunds run at once for this reason
   ([Reconciliation load](operations.md#reconciliation-load)).
