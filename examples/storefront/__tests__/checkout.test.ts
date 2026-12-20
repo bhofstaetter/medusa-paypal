@@ -100,6 +100,7 @@ describe('startPayPalPayment', () => {
   it.each([
     [500, undefined],
     [400, undefined],
+    [500, 'paypal_payment_held'],
   ])('rethrows a refusal with status %s and code %s', async (status, code) => {
     const refusal = Object.assign(new Error('refused'), { status, code });
     medusaFake.store.payment.initiatePaymentSession.mockRejectedValue(refusal);
