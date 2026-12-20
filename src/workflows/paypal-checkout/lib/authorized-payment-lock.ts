@@ -1,6 +1,8 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import {
+  addShippingMethodToCartWorkflowId,
+  addToCartWorkflowId,
   capturePaymentWorkflowId,
   confirmClaimRequestWorkflowId,
   confirmDraftOrderEditWorkflowId,
@@ -9,16 +11,26 @@ import {
   confirmReturnReceiveWorkflowId,
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
+  createCartWorkflowId,
   createOrderPaymentCollectionWorkflowId,
   createPaymentSessionsWorkflowId,
+  deleteLineItemsWorkflowId,
   deleteOrderPaymentCollectionsId,
   deletePaymentSessionsWorkflowId,
   markPaymentCollectionAsPaidId,
   processPaymentWorkflowId,
+  refreshCartItemsWorkflowId,
+  refreshCartPromotionAdjustmentsWorkflowId,
+  refreshPaymentCollectionForCartWorkflowId,
   refundPaymentAndRecreatePaymentSessionWorkflowId,
   refundPaymentWorkflowId,
   refundPaymentsWorkflowId,
   requestDraftOrderEditId,
+  transferCartCustomerWorkflowId,
+  updateCartPromotionsWorkflowId,
+  updateCartWorkflowId,
+  updateLineItemInCartWorkflowId,
+  updateTaxLinesWorkflowId,
 } from '@medusajs/medusa/core-flows';
 
 import { REFUND_OF_CANCELED_ORDER_WORKFLOW_ID } from './canceled-order-refund';
@@ -78,6 +90,20 @@ const LOCKED_WORKFLOW_IDS = new Set([
   createPaymentSessionsWorkflowId,
   deletePaymentSessionsWorkflowId,
   deleteOrderPaymentCollectionsId,
+  // cart workflows delete the cart's sessions too, without the held check of the cart routes; when deletePayment refuses
+  // because PayPal holds the money, Medusa keeps the raised collection amount
+  addShippingMethodToCartWorkflowId,
+  addToCartWorkflowId,
+  createCartWorkflowId,
+  deleteLineItemsWorkflowId,
+  refreshCartItemsWorkflowId,
+  refreshCartPromotionAdjustmentsWorkflowId,
+  refreshPaymentCollectionForCartWorkflowId,
+  transferCartCustomerWorkflowId,
+  updateCartPromotionsWorkflowId,
+  updateCartWorkflowId,
+  updateLineItemInCartWorkflowId,
+  updateTaxLinesWorkflowId,
 ]);
 
 // These capture or refund PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route

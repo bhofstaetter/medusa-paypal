@@ -73,12 +73,12 @@ const LOCKED_WORKFLOW_IDS = [
 // workflow, so locking its id here would protect nothing
 const OPEN_ON_PURPOSE = new Set([cancelOrderWorkflowId]);
 
-const workflowsChangingPaymentCollections = () => {
+const workflowsRunning = (seeds: string[]) => {
   const flows = [...WorkflowManager.getWorkflows()].map(
     // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
     ([id, workflow]) => [id, JSON.stringify(workflow.flow_)] as const,
   );
-  const found = new Set(PAYMENT_COLLECTION_CHANGES);
+  const found = new Set(seeds);
   // a nested workflow shows up as <id>-as-step, so follow the ids until nothing new turns up
   for (let grew = true; grew;) {
     grew = false;
@@ -106,15 +106,23 @@ const isLocked = (workflowId: string) => {
 
 describe('locked workflows follow Medusa', () => {
   it('rejects every core-flows workflow that changes an order payment collection', () => {
-    expect(workflowsChangingPaymentCollections().filter((id) => !OPEN_ON_PURPOSE.has(id) && !isLocked(id))).toEqual([]);
+    expect(
+      workflowsRunning(PAYMENT_COLLECTION_CHANGES).filter((id) => !OPEN_ON_PURPOSE.has(id) && !isLocked(id)),
+    ).toEqual([]);
+  });
+
+  // Run directly, a cart workflow skips the held check of the cart routes; when deletePayment then refuses because
+  // PayPal holds the money, Medusa keeps the raised collection amount (measured on 2.24.1, integration-tests/checkout)
+  it('rejects every core-flows workflow that deletes payment sessions', () => {
+    expect(workflowsRunning([deletePaymentSessionsWorkflowId]).filter((id) => !isLocked(id))).toEqual([]);
   });
 
   it('locks only ids that Medusa or the plugin still registers', () => {
     expect(LOCKED_WORKFLOW_IDS.filter((id) => !WorkflowManager.getWorkflows().has(id) || !isLocked(id))).toEqual([]);
   });
 
-  // complete-cart runs the plugin's validate hook itself; the other two refuse or ignore a PayPal session (see
-  // integration-tests/payment-link.test.ts)
+  // complete-cart runs the plugin's validate hook itself and skips only the funding-source middleware, whose "paid with"
+  // is informational; the other two refuse or ignore a PayPal session (see integration-tests/payment-link.test.ts)
   it.each([
     completeCartWorkflowId,
     authorizePaymentSessionForOrderWorkflowId,
@@ -144,7 +152,7 @@ describe('locked workflows follow Medusa', () => {
   });
 
   it('finds cancel-order through the nested refund workflow, so the scan really recurses', () => {
-    expect(workflowsChangingPaymentCollections()).toContain(cancelOrderWorkflowId);
+    expect(workflowsRunning(PAYMENT_COLLECTION_CHANGES)).toContain(cancelOrderWorkflowId);
   });
 
   it('knows every payment step of cancel-order, so a new money step in Medusa shows up here', () => {

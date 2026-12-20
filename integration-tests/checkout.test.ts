@@ -1,5 +1,6 @@
 import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
-import { MedusaError, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { addToCartWorkflowId, refreshPaymentCollectionForCartWorkflowId } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it } from 'vitest';
 
@@ -363,6 +364,63 @@ medusaIntegrationTestRunner({
       expect(second.status).toBe(400);
       expect(refundCalls()).toHaveLength(1);
     });
+
+    // Cart workflows run through the admin run route skip the cart routes' held check; refresh deletes the sessions in
+    // parallel with raising the collection amount (refresh-payment-collection.js 2.24.1:114-116). deletePayment refuses
+    // while PayPal holds the money, but Medusa keeps the raised amount (measured: 110 -> 210 after add-to-cart)
+    it.each([
+      [
+        addToCartWorkflowId,
+        (cartId: string, variantId: string) => ({ cart_id: cartId, items: [{ variant_id: variantId, quantity: 1 }] }),
+      ],
+      [refreshPaymentCollectionForCartWorkflowId, (cartId: string) => ({ cart_id: cartId })],
+    ])(
+      'refuses to run %s through the admin run route and leaves the cart of a lost capture answer as it was',
+      async (workflowId, inputOf) => {
+        const paypal = fakePayPal();
+        const cartId = await createCart(api, store);
+        await startPayPalSession(api, store, cartId);
+        paypal.state.status = 'APPROVED';
+        const capture = paypal.captureWith('COMPLETED');
+        paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
+          capture();
+          throw new TypeError('fetch failed');
+        };
+        expect((await completeCart(api, store, cartId)).status).toBe(500);
+        const cartState = async () => {
+          const { data } = await getContainer()
+            .resolve(ContainerRegistrationKeys.QUERY)
+            .graph({
+              entity: 'cart',
+              fields: [
+                'total',
+                'items.quantity',
+                'payment_collection.amount',
+                'payment_collection.payment_sessions.id',
+                'payment_collection.payment_sessions.amount',
+                'payment_collection.payment_sessions.data',
+              ],
+              filters: { id: cartId },
+            });
+          return JSON.parse(JSON.stringify(data[0]));
+        };
+        const before = await cartState();
+
+        const run = await api.post(
+          `/admin/workflows-executions/${workflowId}/run`,
+          { input: inputOf(cartId, store.variantId) },
+          { headers: await loginAsAdmin(api, getContainer()), validateStatus: () => true },
+        );
+
+        expect([run.status, run.data.message]).toEqual([
+          400,
+          expect.stringContaining(
+            `The workflow ${workflowId} can cancel a PayPal authorization, delete a payment session`,
+          ),
+        ]);
+        expect(await cartState()).toEqual(before);
+      },
+    );
 
     it('runs a shop validation added with addCompleteCartValidation before PayPal is charged', async () => {
       const paypal = fakePayPal();
