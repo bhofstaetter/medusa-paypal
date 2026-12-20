@@ -19,6 +19,7 @@ import {
   holdPaymentLinkLock,
   loginAsAdmin,
   loginAsCustomer,
+  paymentOfCart,
   seedStore,
   startPayPalSession,
 } from './helpers';
@@ -467,6 +468,44 @@ medusaIntegrationTestRunner({
         },
       ]);
     }, 90_000);
+
+    it('does not start a refund whose caller hung up while it waited for another refund of the payment', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      await completeCart(api, store, cartId);
+      const payment = await paymentOfCart(container, cartId);
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
+      const headers = await loginAsAdmin(api, container);
+      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      let finishOtherRefund: (() => void) | undefined;
+      const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
+      await new Promise<void>((held) => {
+        void locking.execute(`payment-refund:${payment.id}`, () => (held(), otherRefund), { timeout: 5 });
+      });
+      const hangUp = new AbortController();
+      const refund = api
+        .post(`/admin/payments/${payment.id}/refund`, { amount: 30 }, { headers, signal: hangUp.signal })
+        .catch((error: unknown) => error);
+      // the request waits for the lock by now
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      hangUp.abort();
+      await refund;
+      // the server sees the hang-up, then the other refund ends
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      finishOtherRefund?.();
+      // the waiting refund takes the lock and ends before the test can take it
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await locking.execute(`payment-refund:${payment.id}`, async () => {}, { timeout: 30 });
+
+      expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
+      expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
+    }, 90_000);
+
     it('lets one of two payment link requests at once take the lock of the link, the other answers busy', async () => {
       const container = getContainer();
       const slowStep = createStep('hold-payment-link-lock', async () => {

@@ -145,6 +145,10 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
       req.scope.resolve(Modules.LOCKING),
       paymentId,
       async () => {
+        // A caller that hung up while waiting for the lock never learns the outcome and may retry: start nothing
+        if (res.destroyed) {
+          return;
+        }
         if (!(await isOrderOfPaymentCanceled(query, paymentId))) {
           next();
           await answered;
