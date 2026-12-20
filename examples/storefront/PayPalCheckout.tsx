@@ -39,15 +39,18 @@ export function PayPalCheckout({ clientId, currencyCode, onPaid, onRedirectAvail
   const [notice, setNotice] = useState<string | null>(null);
   const [stopMessage, setStopMessage] = useState<string | null>(null);
   const unavailable = useRef<'cartExpired' | 'paymentHeld' | { orderId: string }>('cartExpired');
+  // PayPalPayment starts a new session whenever `start` changes, so `start` must not follow the callback's identity
+  const redirectAvailable = useRef(onRedirectAvailable);
+  redirectAvailable.current = onRedirectAvailable;
   const start = useCallback(async () => {
     const result = await startPayPalPayment();
     if (typeof result === 'object' && 'paypalOrderId' in result) {
-      onRedirectAvailable(result.approveUrl !== undefined);
+      redirectAvailable.current(result.approveUrl !== undefined);
       return result;
     }
     unavailable.current = result;
     return null;
-  }, [onRedirectAvailable]);
+  }, []);
 
   function reportSessionUnavailable() {
     const reason = unavailable.current;
