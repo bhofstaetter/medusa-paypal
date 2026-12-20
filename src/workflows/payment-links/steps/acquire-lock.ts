@@ -5,7 +5,7 @@ import { completionLockKeyOf } from '../../paypal-checkout/lib/completion-lock';
 import { acquireLocked, releaseLocked } from '../../paypal-checkout/lib/execute-locked';
 import { paymentLinkBusy } from '../lib/conflict';
 
-// Medusa's acquireLockStep and releaseLockStep skip in a sub workflow, but not in the same way for both in every version:
+// Medusa's acquireLockStep and releaseLockStep skip in a sub workflow unless executeOnSubWorkflow is set:
 // both steps of the plugin take part in every workflow, the owner is the transaction of the workflow
 function ownerOf(transactionId: string | undefined) {
   if (!transactionId) {
