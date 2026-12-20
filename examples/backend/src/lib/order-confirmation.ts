@@ -16,7 +16,7 @@ export async function sendOrderConfirmation(container: MedusaContainer, orderId:
       channel: 'email',
       template: 'order-confirmation',
       idempotency_key: `order-placed:${order.id}`,
-      data: { subject: `Bestellbestätigung #${order.display_id}`, text: 'Vielen Dank für Ihre Bestellung.' },
+      data: { subject: `Order confirmation #${order.display_id}`, text: 'Thank you for your order.' },
     },
   ]);
 }

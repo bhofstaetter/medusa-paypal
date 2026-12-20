@@ -65,11 +65,10 @@ module.exports = defineConfig({
       options: {
         providers: [
           {
-            // In Produktion braucht Kanal email einen echten Provider: docs/setup.md#email
+            // In production the channel email needs a real provider: docs/setup.md#email
             resolve: '@medusajs/medusa/notification-local',
             id: 'local',
             options: {
-              name: 'Local Notification Provider',
               channels: process.env.NODE_ENV === 'production' ? ['feed'] : ['feed', 'email'],
             },
           },
