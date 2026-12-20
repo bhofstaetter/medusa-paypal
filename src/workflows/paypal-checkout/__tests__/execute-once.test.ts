@@ -66,6 +66,20 @@ describe('executeOnce', () => {
     expect(locking.count.most).toBe(3);
   });
 
+  it('asks the locking module for the key with the timeout given', async () => {
+    const asked: [string | string[], { timeout?: number } | undefined][] = [];
+    const locking = {
+      execute: async <T>(key: string | string[], job: () => Promise<T>, args?: { timeout?: number }) => {
+        asked.push([key, args]);
+        return job();
+      },
+    };
+
+    await expect(executeOnce(locking, 'k', async () => 'done', { timeout: 7 })).resolves.toEqual({ result: 'done' });
+
+    expect(asked).toEqual([['k', { timeout: 7 }]]);
+  });
+
   it('gives the turn on when a job fails', async () => {
     const locking = countingLocking();
     const failing = () => executeOnce(locking, 'x', () => Promise.reject(new Error('boom')), { timeout: 1 });

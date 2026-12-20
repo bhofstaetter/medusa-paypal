@@ -180,6 +180,15 @@ describe('executeLocked', () => {
   });
 });
 describe('a release that fails', () => {
+  it.each([
+    ['fails', () => Promise.reject(OUTAGE)],
+    ['finds the lock gone', async () => false],
+  ])('leaves the result alone without a logger when the release %s', async (_name, release) => {
+    const locking = { ...lockingOf(), release };
+
+    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 0 })).resolves.toBe('done');
+  });
+
   it('is tried once more, then named with key and owner and the SQL that removes a Postgres row', async () => {
     const warn = vi.fn<(message: string) => void>();
     const release = vi.fn<() => Promise<boolean>>(() => Promise.reject(OUTAGE));
@@ -188,6 +197,8 @@ describe('a release that fails', () => {
     await executeLocked(locking, 'k', async () => 'done', { timeout: 0, logger: { warn } });
 
     expect(release.mock.calls.length).toBe(2);
+    // a failed release is not also reported as a lost lock
+    expect(warn.mock.calls.length).toBe(1);
     expect(warn.mock.calls[0]?.[0]).toMatch(
       /^\[paypal\] lock k of owner [0-9a-f-]{36} not released .*Postgres locking provider keeps the row until it is deleted: DELETE FROM locking WHERE owner_id = '[0-9a-f-]{36}'$/,
     );

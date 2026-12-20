@@ -218,6 +218,43 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       expect(paypal.request).not.toHaveBeenCalled();
     });
 
+    it('takes the lock as soon as one session is marked, whatever the others are', async () => {
+      const unmarked = session({ id: 'payses_2', data: { paypal_order_id: 'ORDER2', status: 'APPROVED' } });
+      const { deps, lockKeys } = depsOf(cartWith(unmarked, marked()), payPalWithCapture());
+
+      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
+      expect(lockKeys).toEqual(['cart_1']);
+    });
+
+    it('skips an empty session entry instead of failing on it', async () => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the query may answer null for a session
+      const query = cartWith(null as unknown as Session, marked());
+      const { deps, lockKeys } = depsOf(query, payPalWithCapture());
+
+      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
+      expect(lockKeys).toEqual(['cart_1']);
+    });
+
+    it('gives up waiting for the lock after 30 seconds, not before and not never', async () => {
+      vi.useFakeTimers();
+      try {
+        const taken = new Error('taken');
+        const { deps } = depsOf(cartWith(marked()), payPalWithCapture());
+        const locking = { acquire: async () => Promise.reject(taken), release: async () => true };
+        let outcome: unknown;
+        void assertPayPalHoldsNoPaymentOf({ ...deps, locking }, 'cart', 'cart_1').catch((error: unknown) => {
+          outcome = error;
+        });
+
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(outcome).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(outcome).toBe(taken);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('refuses a new payment session without lock while PayPal holds the money', async () => {
       const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
       const paypal = payPalWithCapture('PENDING');
