@@ -162,3 +162,27 @@ describe('the lock steps of a payment link, failure paths', () => {
     expect(release?.ownerId).toBe(acquire?.ownerId);
   });
 });
+
+describe('the lock steps of a payment link, a refused acquire', () => {
+  it('compensates without anything to release and ends the transaction as reverted', async () => {
+    const locking = ownedLocking();
+    await locking.acquire('paypal:payment-collection:paycol_1', { ownerId: 'someone else' });
+    locking.calls.length = 0;
+    const container = createMedusaContainer();
+    container.register(Modules.LOCKING, asValue(locking));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{}] }) }));
+    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+
+    const { errors, transaction } = await workflow(container).run({
+      input: { payment_collection_id: 'paycol_1', timeout: 0 },
+      throwOnError: false,
+    });
+
+    expect({
+      errors: errors.map((error) => error.error.type),
+      state: transaction.getFlow().state,
+      // the release is the give-back of acquireLocked: the compensation has nothing to release
+      calls: locking.calls.map(({ call }) => call),
+    }).toEqual({ errors: ['conflict'], state: 'reverted', calls: ['acquire', 'release'] });
+  });
+});
