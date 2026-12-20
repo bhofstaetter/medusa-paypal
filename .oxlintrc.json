@@ -74,12 +74,33 @@
       }
     },
     {
-      // Medusa's dist/src folders are not its public API (S.md); the guard tests read them on purpose and are exempt below
-      "files": ["src/**/*.{ts,tsx,js}", "storefront/**/*.{ts,tsx}", "examples/**/*.{ts,tsx,js}"],
+      // Medusa's dist/src folders are not its public API (S.md). Shipped code is CommonJS, so require and createRequire
+      // would reach them past the import rule. The guard tests read dist files via createRequire and fs, see the exemption below
+      "files": [
+        "src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "storefront/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "examples/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"
+      ],
       "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          { "name": "require", "message": "require would reach past the public API of Medusa packages; use import" }
+        ],
         "eslint/no-restricted-imports": [
           "error",
           {
+            "paths": [
+              {
+                "name": "node:module",
+                "importNames": ["createRequire"],
+                "message": "createRequire would reach past the public API of Medusa packages; use import"
+              },
+              {
+                "name": "module",
+                "importNames": ["createRequire"],
+                "message": "createRequire would reach past the public API of Medusa packages; use import"
+              }
+            ],
             "patterns": [
               {
                 "group": ["@medusajs/*/dist", "@medusajs/*/dist/**", "@medusajs/*/src", "@medusajs/*/src/**"],
@@ -241,8 +262,15 @@
       }
     },
     {
-      "files": ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "**/_testing.*"],
-      "rules": { "eslint/no-restricted-imports": "off" }
+      "files": [
+        "**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "**/*.spec.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "**/_testing.*"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": "off",
+        "eslint/no-restricted-globals": "off"
+      }
     }
   ],
   "jsPlugins": ["@medusajs/eslint-plugin"]
