@@ -54,7 +54,23 @@ describe('refund-not-recorded alert', () => {
 
     await alertKindsAfterReconciling([refundAt('R1', '2.00')]);
 
-    expect(inputs).toMatchObject([{ input: { idempotency_key: 'paypal-refund:R1:2.00', amount: 2 } }]);
+    expect(inputs).toMatchObject([
+      { input: { idempotency_key: 'paypal-refund:R1:2.00', amount: 2, note: 'PayPal refund R1 recorded from PayPal' } },
+    ]);
+  });
+
+  it('does not fail on a refund PayPal answered without an amount', async () => {
+    const inputs: unknown[] = [];
+    recording.run = async (args) => {
+      inputs.push(args);
+      return {};
+    };
+
+    await alertKindsAfterReconciling([{ id: 'R1', status: 'COMPLETED' }, refundAt('R2', '1.00', 'PENDING')]);
+
+    expect(inputs).toMatchObject([
+      { input: { idempotency_key: expect.stringMatching(/^paypal-refund:R1/), amount: 0 } },
+    ]);
   });
 
   it('alerts with the refund amount still unrecorded', async () => {

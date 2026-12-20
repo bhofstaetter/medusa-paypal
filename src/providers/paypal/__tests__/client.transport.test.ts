@@ -218,6 +218,14 @@ describe('error reports', () => {
     expect([unknown, fromProxy, otherJson].map(isUnknownToPayPal)).toEqual([true, false, false]);
   });
 
+  it('takes only the status 404 of an error of PayPal as an unknown order', async () => {
+    const wrongStatus = await failureOf(json(notFound, 400));
+    const lookalike = { httpStatus: 404, hasIssue: () => true };
+
+    expect(wrongStatus).toMatchObject({ httpStatus: 400, paypalIssues: ['INVALID_RESOURCE_ID'] });
+    expect([wrongStatus, lookalike].map(isUnknownToPayPal)).toEqual([false, false]);
+  });
+
   it('takes the issue RESOURCE_NOT_FOUND of a 404 as an unknown order too', async () => {
     const byResource = await failureOf(json({ ...notFound, details: [{ issue: 'RESOURCE_NOT_FOUND' }] }, 404));
 

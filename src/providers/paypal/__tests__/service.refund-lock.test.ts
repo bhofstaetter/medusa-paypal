@@ -134,6 +134,13 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     expect(calls.map((call) => call.method)).toEqual(['GET']);
   });
 
+  it('names the refund of another Medusa refund even when PayPal answered it without an amount', async () => {
+    const other = payPalRefund({ id: 'REF9', custom_id: `medusa-refund.${'ab'.repeat(32)}`, amount: undefined });
+    mockPayPal({ ...capturedOrderRoute(other), ...refundRoute });
+
+    await expect(refund()).rejects.toMatchObject({ type: MedusaError.Types.NOT_ALLOWED });
+  });
+
   it('tells to refund in PayPal when Medusa shows as much refunded as PayPal for an older Medusa refund without key', async () => {
     mockPayPal({ ...capturedOrderRoute(payPalRefund({ id: 'REF9', custom_id: 'medusa-refund' })), ...refundRoute });
 
