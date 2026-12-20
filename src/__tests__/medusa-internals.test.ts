@@ -243,6 +243,23 @@ describe('errors of Medusa', () => {
       message: lockConflict,
     });
   });
+
+  it('both locking providers end a too long wait with "Timed-out acquiring lock." (exclusive-refund.ts, conflict.ts)', async () => {
+    type Waiting = { getTimeout: (seconds: number, token: object) => Promise<never> };
+    const { InMemoryLockingProvider } = nodeRequire('@medusajs/locking/dist/providers/in-memory') as {
+      InMemoryLockingProvider: new () => Waiting;
+    };
+    const { RedisLockingProvider } = nodeRequire('@medusajs/locking-redis/dist/services/redis-lock') as {
+      RedisLockingProvider: new (deps: object, options: object) => Waiting;
+    };
+    const redis = new RedisLockingProvider({ redisClient: { defineCommand: () => undefined } }, {});
+
+    await expect(new InMemoryLockingProvider().getTimeout(0.001, {})).rejects.toThrow(/^Timed-out acquiring lock\.$/);
+    await expect(redis.getTimeout(0.001, {})).rejects.toMatchObject({
+      type: 'conflict',
+      message: 'Timed-out acquiring lock.',
+    });
+  });
 });
 
 const routeFileOf = (matcher: string) =>
