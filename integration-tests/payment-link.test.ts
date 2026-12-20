@@ -156,6 +156,24 @@ medusaIntegrationTestRunner({
       return { store, headers, collectionId, token };
     }
 
+    // Medusa saves the session status before processPayment throws NOT_ALLOWED (payment-module.js authorizePaymentSession)
+    it('answers a payment link that PayPal declines with 422 and asks for a new payment', async () => {
+      const { store, collectionId, token } = await issuedPaymentLink();
+      const paypal = fakePayPal();
+      await api.post(`/store/payment-links/${collectionId}/paypal`, { token }, { headers: store.headers });
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('DECLINED');
+
+      const declined = await api
+        .post(`/store/payment-links/${collectionId}/complete`, { token }, { headers: store.headers })
+        .catch((error: { response: { status: number; data: { message: string } } }) => error.response);
+
+      expect([declined.status, declined.data.message]).toEqual([
+        422,
+        'PayPal declined the payment; start a new payment',
+      ]);
+    });
+
     // The collection reaches its order through the link Order-PaymentCollection (payment_collection.order)
     it('refuses to abandon an unpaid link and does not know the collection of an open cart', async () => {
       const { store, headers, collectionId } = await issuedPaymentLink();

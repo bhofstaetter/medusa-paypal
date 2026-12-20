@@ -41,6 +41,13 @@ medusaIntegrationTestRunner({
       const createdAt = new Date(data[0].created_at).getTime();
       const selectedAt = async (ms: number) =>
         (await findPayPalSessionsToReconcile(query, new Date(ms))).some(({ id }) => id === session.id);
+      // Medusa books the capture of a completed cart as an order transaction with reference 'capture' (complete-cart.js)
+      const [state] = await findPayPalSessionsByPayPalIds(query, [PAYPAL_ORDER_ID]);
+      const captureIds = state?.payment?.capture_rows.map(({ id }) => id);
+      expect({ count: captureIds?.length, order_capture_ids: state?.order_capture_ids }).toEqual({
+        count: 1,
+        order_capture_ids: captureIds,
+      });
 
       const before = [
         await selectedAt(Date.now()),
