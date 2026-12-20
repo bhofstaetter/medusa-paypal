@@ -99,8 +99,10 @@ the PayPal order: `start` returns the order ID that the backend created with the
    `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at most one
    per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from `start`;
    `data.approve_url` is returned too if present ([Checkout by redirect](#checkout-by-redirect)). If the answer is 400
-   `PayPal already holds a payment for this cart …`, return `null` and show that
-   [PayPal holds money](#paypal-holds-money).
+   with `code: 'paypal_payment_held'` (`PayPal already holds a payment for this cart …`) or
+   `code: 'payment_session_already_paid'` (the provider's
+   `… this payment cannot be replaced while PayPal holds the money; do not pay again`, when a capture lands during the
+   replacement), return `null` and show that [PayPal holds money](#paypal-holds-money). The example matches the codes.
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
    `funding_source` in the PayPal payment data if it is 1 to 20 lower-case letters or digits, and ignores it otherwise.
@@ -140,10 +142,10 @@ Responses of `POST /store/carts/:id/complete`:
     transaction in PayPal ([Money taken, but no order](troubleshooting.md#money-taken-but-no-order)). If PayPal holds
     nothing, the buyer reloads the checkout page, which starts a new payment. The backend replaces the marked session
     only after PayPal shows no money for it, and answers `PayPal already holds a payment for this cart …` otherwise (or
-    the provider's `… this payment cannot be replaced while PayPal holds the money …`, when a capture lands during the
-    replacement; the example answers both with `paymentHeld`). If a capture whose answer was lost still lands at PayPal
-    after the change, no order follows: the webhook makes Medusa authorize and capture the session first (it ends
-    `captured`), then its completion of the cart is refused the same way. Reconciliation reports it as
+    the provider's `… this payment cannot be replaced while PayPal holds the money; do not pay again`, when a capture
+    lands during the replacement; the example answers both with `paymentHeld`). If a capture whose answer was lost still
+    lands at PayPal after the change, no order follows: the webhook makes Medusa authorize and capture the session first
+    (it ends `captured`), then its completion of the cart is refused the same way. Reconciliation reports it as
     `capture-without-order` (`COMPLETED` capture) or `payment-pending-without-order` (`PENDING` capture) in the hourly
     run after it is more than 1 hour old, so within 1 to 2 hours; refund it in PayPal
     ([Money taken, but no order](troubleshooting.md#money-taken-but-no-order)).
@@ -183,6 +185,15 @@ holds no money, the change goes through. Once a session carries the mark, every 
 the cart lock, also after a declined card, and fails with 500 while PayPal does not answer: the plugin accepts this so
 that money that lands after a check is still found. Changes before the buyer has approved cost no PayPal call. If PayPal
 does not answer within 5 s, the route fails with 500 and nothing is changed.
+
+Between this check and Medusa's deletion of the old session the provider asks PayPal again. If a capture lands in
+between, the route answers 400
+`PayPal order <id> holds capture <id> (<status>); this payment cannot be replaced while PayPal holds the money; do not pay again`
+(`code: 'payment_session_already_paid'`; `authorization` instead of `capture` for a held authorization). If PayPal does
+not answer that second read, the route answers 500 `Could not delete all payment sessions` (Medusa's text, no code).
+Either way the session stays and no second one is created. A cart change keeps its cart as it was, but Medusa keeps the
+payment collection's amount it raised for the change (measured: 110 to 210 after adding an item). The order the webhook
+places then shows the collection `partially_authorized`.
 
 ### What the backend checks
 
