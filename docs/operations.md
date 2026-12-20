@@ -139,14 +139,14 @@ the calls of the action taken on it.
 Outside the hourly job, each webhook for a change Medusa does not book (for example a refund made in PayPal) reads the
 PayPal order of its session once or twice.
 
-Transaction Search pages are read one after another, sessions 3 at a time; the client retries PayPal's `429` and `5xx`
+Transaction Search pages are read one after another, sessions 2 at a time; the client retries PayPal's `429` and `5xx`
 and honors `Retry-After` ([PayPal calls](reference.md#timeouts-and-retries)).
 
 Example: a shop with 50,000 PayPal orders a month (about 70 an hour, 300,000 captured payments in 180 days) needs about
 2,730 calls per run. Of these, 49 are pages of Transaction Search (one row per order: 24 pages for the last 7 days, 25
 for the daily slice) and 2,678 are order reads (sessions of the last 6 hours, this hour's share of the weekly check and
 sessions changed at PayPal). In the sandbox an order read took 0.8 s and a page 1.1 s (median; 1.1 s and 1.7 s for the
-slowest tenth of the calls). At 3 order reads in parallel, a run then takes about 13 minutes (18 minutes for the slowest
+slowest tenth of the calls). At 2 order reads in parallel, a run then takes about 19 minutes (26 minutes for the slowest
 tenth). With manual capture, the open authorizations add one call per payment not yet captured. A run holds the lock
 `paypal-reconciliation` through Medusa's locking module (`execute`) for as long as it runs; a run that starts while it
 is held waits at most 1 s and is skipped (`[paypal] reconciliation skipped`). The lock has no time limit of its own: the
@@ -155,9 +155,11 @@ ends it with the database connection of the run, so a crashed process leaves no 
 Postgres: [Locking providers](setup.md#locking-providers)). The skip answers after about 6 s on Postgres (measured). A
 skipped lock is logged with its key and reason and does not count the run as failed. Each session is locked on its own
 (`paypal-reconciliation:<session id>`), so a run and a webhook never reconcile the same session at once; one of them
-skips it. On Postgres every running `execute` holds one connection of the pool (maximum 10) for its whole job, so the
-run reads 3 sessions at a time and holds at most 1 + 3 × 2 = 7 connections (measured: with 10 held, a query waited 5005
-ms).
+skips it. On Postgres every running `execute` holds one connection of the pool (maximum 10) for its whole job. The
+plugin therefore runs at most 2 chains of locked jobs per process, whatever starts them (run sessions, webhooks, refund
+requests); the others wait in the process for a turn, and a lock taken inside a job (the refund booking of a session)
+uses its chain's turn. With the run's own lock that holds at most 5 connections (measured: with 10 held, a query waited
+5005 ms; with the limit, the run plus 12 webhooks held at most 5).
 
 ## Checklist before the first live purchase
 

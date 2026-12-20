@@ -32,7 +32,7 @@ The job `reconcile-paypal-payments` compares Medusa with PayPal at every full ho
 is registered in `medusa-config.ts`. You cannot start it by hand. It writes no "run finished" line, so a quiet log does
 not prove that it runs.
 
-Each run reads the PayPal order of these payment sessions, 3 at a time:
+Each run reads the PayPal order of these payment sessions, 2 at a time:
 
 - **Every hour:** sessions created in the last 6 hours; sessions with an authorized payment, neither captured nor
   canceled, up to 30 days old; sessions whose payment was captured, canceled or refunded in Medusa in the last 6 hours;

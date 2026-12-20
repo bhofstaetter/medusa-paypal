@@ -62,7 +62,8 @@ For everyone who updates the plugin: what changed in each version and what to do
 - A payment session that never asked for money is deleted without a PayPal call; PayPal's 404 `INVALID_RESOURCE_ID` or
   `RESOURCE_NOT_FOUND` means "holds nothing", any other error keeps the session
   ([Deleting a payment session](reference.md#deleting-a-payment-session)).
-- The reconciliation reads 3 sessions at a time, no longer 8 ([Reconciliation load](operations.md#reconciliation-load)).
+- The reconciliation reads 2 sessions at a time, no longer 8, and the plugin runs at most 2 chains of locked jobs per
+  process; webhooks and refund requests wait for a turn ([Reconciliation load](operations.md#reconciliation-load)).
 
 ### Fixed
 
