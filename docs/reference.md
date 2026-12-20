@@ -425,6 +425,10 @@ Known limits that no test of Medusa can remove:
   remembers the deletion, not after a restart); Transaction Search reports `capture-without-session` (up to 4 hours) or
   `authorization-without-session`. Act as the [alert](alerts.md#alert-kinds) says. A charge that starts after the
   session row is gone fails before PayPal is asked.
+- **Admin configuration.** Removing PayPal from a cart's region, or deleting its shipping option or a variant in it,
+  after a capture whose answer was lost leaves PayPal's money without an order until reconciliation reports
+  `capture-without-order`:
+  [Changing regions, shipping options and variants](operations.md#changing-regions-shipping-options-and-variants).
 - **Crash during a payment link on a cart collection.** On the Postgres provider the cart lock stays until its row is
   deleted: [Stuck cart lock](setup.md#stuck-cart-lock).
 

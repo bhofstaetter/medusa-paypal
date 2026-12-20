@@ -124,6 +124,24 @@ Evaluate only payments with `provider_id` `pp_paypal_paypal`. Part of `data`, wi
   breakdown for it.
 - PayPal's own reports remain authoritative, because Medusa does not record disputes and reversals.
 
+## Changing regions, shipping options and variants
+
+The plugin does not guard Medusa's admin configuration. After a capture whose answer was lost, an admin who removes
+PayPal from the cart's region (`POST /admin/regions/:id` without `pp_paypal_paypal` in `payment_providers`, the
+`update-regions` run route or `DELETE /admin/regions/:id`), deletes the cart's shipping option or deletes a variant in
+the cart gets 200 (measured on Medusa 2.24.1 and 2.25.0). The signed capture webhook then answers 200 but places no
+order: Medusa's `complete-cart` refuses the cart (for the region: `validateCartPaymentsStep`, core-flows
+`cart/steps/validate-cart-payments.js:49`, called at `cart/workflows/complete-cart.js:336`). PayPal keeps the money.
+
+Reconciliation reports it as `capture-without-order` (`classify.ts:90`) once the capture is older than 1 hour, at its
+next hourly run (`schedule: '0 * * * *'`), so after 1 to 2 hours ([alert](alerts.md#alert-kinds)).
+
+- Before you remove PayPal from a region or delete shipping options or variants, wait until no PayPal payment is open
+  there.
+- If it has happened, restore the setting so the order can be placed, or refund the payment in PayPal.
+
+Listed with the other [limits](reference.md#limits).
+
 ## Failed webhooks
 
 While the provider is registered, Medusa answers every webhook with 200 and processes it about 5 s later, so PayPal does
