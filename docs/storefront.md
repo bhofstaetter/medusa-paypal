@@ -191,9 +191,13 @@ between, the route answers 400
 `PayPal order <id> holds capture <id> (<status>); this payment cannot be replaced while PayPal holds the money; do not pay again`
 (`code: 'payment_session_already_paid'`; `authorization` instead of `capture` for a held authorization). If PayPal does
 not answer that second read, the route answers 500 `Could not delete all payment sessions` (Medusa's text, no code).
-Either way the session stays and no second one is created. A cart change keeps its cart as it was, but Medusa keeps the
-payment collection's amount it raised for the change (measured: 110 to 210 after adding an item). The order the webhook
-places then shows the collection `partially_authorized`.
+Either way the session stays and no second one is created. A cart change keeps its cart as it was. Medusa raises the
+payment collection's amount for the change and keeps it after the refusal (measured: 110 to 210 after adding an item);
+the plugin sets it back to the cart total before the route answers. If PayPal's webhook takes the cart lock in the
+milliseconds between Medusa's refusal and this reset, Medusa records the payment against the raised amount: its payment
+collection stays `partially_authorized` until a later capture or refund on it (with intent CAPTURE the order shows
+`captured` once the amount is set back). No money is missing. If the reset fails, the server logs
+`[paypal] payment collection amount of cart <id> not set back to the cart total: <error>`.
 
 ### What the backend checks
 

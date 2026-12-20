@@ -263,7 +263,8 @@ Only in the log, with no feed entry:
   Check the payment in PayPal. The provider asks PayPal only for a session that may hold money (`payment_requested_at`
   in its data, or an order status past approval). If it cannot read the order, it raises no alert but fails the deletion
   with the error of PayPal, and the session stays: Medusa logs
-  `Encountered an error when trying to delete payment session - <id> - <PayPal's error>` and answers 500
+  `Encountered an error when trying to delete payment session - <id> - Error: <PayPal's error>` (for example
+  `Error: PayPal get order failed: 503 SERVICE_UNAVAILABLE (debug id …)`) and answers 500
   `Could not delete all payment sessions`. For PayPal's 404 with the issue `INVALID_RESOURCE_ID` or `RESOURCE_NOT_FOUND`
   it deletes the session: an order PayPal does not know holds no money. A 404 without that issue (a proxy, an HTML page)
   counts as an error.
