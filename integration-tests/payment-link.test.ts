@@ -1,10 +1,15 @@
 import type { ILockingModule, IPaymentModuleService, IPaymentProvider } from '@medusajs/framework/types';
 import { Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
+import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
 import PayPalProviderService from '../.medusa/server/src/providers/paypal/service';
+import {
+  acquirePaymentLinkLockStep,
+  releasePaymentLinkLockStep,
+} from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -246,18 +251,13 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      // execute, as the refund route takes it: the Postgres locking provider does not see a lock taken with acquire
-      let finishOtherRefund: (() => void) | undefined;
-      const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
-      const holding = new Promise<void>((held) => {
-        void locking.execute('payment-refund:pay_busy', () => (held(), otherRefund), { timeout: 5 });
-      });
-      await holding;
+      // acquire, as Medusa's acquireLockStep takes a lock: the plugin must not wait on a different mechanism
+      await locking.acquire('payment-refund:pay_busy', { ownerId: 'another-refund', expire: 120 });
 
       const busy = await api
         .post('/admin/payments/pay_busy/refund', { amount: 1 }, { headers })
         .catch((error: { response: { status: number; data: unknown } }) => error.response);
-      finishOtherRefund?.();
+      await locking.release('payment-refund:pay_busy', { ownerId: 'another-refund' });
 
       expect([busy.status, busy.data]).toEqual([
         409,
@@ -268,5 +268,41 @@ medusaIntegrationTestRunner({
         },
       ]);
     }, 90_000);
+    it('lets one of two payment link requests at once take the lock of the link, the other answers busy', async () => {
+      const container = getContainer();
+      const slowStep = createStep('hold-payment-link-lock', async () => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return new StepResponse(undefined);
+      });
+      const twoAtOnce = createWorkflow('two-link-requests-at-once', (input: { key: string; timeout: number }) => {
+        acquirePaymentLinkLockStep(input);
+        slowStep();
+        releasePaymentLinkLockStep(input);
+        return new WorkflowResponse(input);
+      });
+
+      const results = await Promise.allSettled(
+        [1, 2].map(() => twoAtOnce(container).run({ input: { key: 'pay_col_race', timeout: 0 } })),
+      );
+
+      expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+        reason: { type: 'conflict', code: 'payment_link_busy' },
+      });
+    });
+
+    it('does not let an old holder release the lock of the new holder', async () => {
+      const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
+      await locking.acquire('pay_col_owner', { ownerId: 'new', expire: 60 });
+
+      await locking.release('pay_col_owner', { ownerId: 'old' });
+      const stillHeld = await locking.acquire('pay_col_owner', { ownerId: 'third', expire: 60 }).then(
+        () => false,
+        () => true,
+      );
+      await locking.release('pay_col_owner', { ownerId: 'new' });
+
+      expect(stillHeld).toBe(true);
+    });
   },
 });

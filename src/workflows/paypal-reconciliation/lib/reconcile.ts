@@ -162,18 +162,23 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
     const amount = Number(refund.amount?.value ?? 0);
     try {
       // oxlint-disable-next-line no-await-in-loop -- each booking changes the payment's totals and runs sequentially
-      await refundPaymentExclusively(container.resolve(Modules.LOCKING), paymentId, async () => {
-        const orderCanceled = await isOrderOfPaymentCanceled(query, paymentId);
-        const recordRefund = orderCanceled ? refundPaymentOfCanceledOrderWorkflow : refundPaymentWorkflow;
-        return recordRefund(container).run({
-          input: {
-            payment_id: paymentId,
-            amount,
-            idempotency_key: recordedRefundKeyOf(refund.id, refund.amount?.value),
-            note: `PayPal refund ${refund.id} recorded from PayPal`,
-          },
-        });
-      });
+      await refundPaymentExclusively(
+        container.resolve(Modules.LOCKING),
+        paymentId,
+        async () => {
+          const orderCanceled = await isOrderOfPaymentCanceled(query, paymentId);
+          const recordRefund = orderCanceled ? refundPaymentOfCanceledOrderWorkflow : refundPaymentWorkflow;
+          return recordRefund(container).run({
+            input: {
+              payment_id: paymentId,
+              amount,
+              idempotency_key: recordedRefundKeyOf(refund.id, refund.amount?.value),
+              note: `PayPal refund ${refund.id} recorded from PayPal`,
+            },
+          });
+        },
+        logger,
+      );
       recordedTotal += amount;
       logger.info(
         `[paypal] reconciliation recorded PayPal refund ${refund.id} of ${refund.amount?.value} ${refund.amount?.currency_code} on payment ${paymentId}`,

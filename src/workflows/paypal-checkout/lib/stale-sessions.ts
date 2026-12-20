@@ -1,6 +1,12 @@
-import type { PaymentCollectionDTO, PaymentSessionDTO, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  ILockingModule,
+  PaymentCollectionDTO,
+  PaymentSessionDTO,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { PaymentCollectionStatus, PaymentSessionStatus } from '@medusajs/framework/utils';
 
+import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
@@ -43,7 +49,7 @@ async function findUnauthorizedPayPalSessionIdsOf(query: Query, orderId: string)
 export async function deleteUnauthorizedPayPalSessionsOf(
   deps: {
     query: Query;
-    locking: { execute: (keys: string[], job: () => Promise<void>, args: { timeout: number }) => Promise<unknown> };
+    locking: Pick<ILockingModule, 'acquire' | 'release'>;
     deleteSessions: (ids: string[]) => Promise<unknown>;
   },
   orderId: string,
@@ -54,7 +60,8 @@ export async function deleteUnauthorizedPayPalSessionsOf(
   if (collectionIds.length === 0) {
     return;
   }
-  await deps.locking.execute(
+  await executeLocked(
+    deps.locking,
     collectionIds,
     async () => {
       const ids = await findUnauthorizedPayPalSessionIdsOf(deps.query, orderId);

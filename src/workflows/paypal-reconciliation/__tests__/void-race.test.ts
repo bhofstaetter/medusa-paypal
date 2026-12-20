@@ -14,11 +14,12 @@ function world() {
   const row = sessionRow();
   const made = setup([row], { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) });
   const lockKeys: string[] = [];
+  const locking = lockingOf();
   made.registrations[Modules.LOCKING] = {
-    ...lockingOf(),
-    execute: async (key: string, job: () => Promise<unknown>) => {
-      lockKeys.push(key);
-      return job();
+    ...locking,
+    acquire: async (key: string) => {
+      if (!key.startsWith('paypal-reconciliation')) lockKeys.push(key);
+      return locking.acquire(key);
     },
   };
   return { ...made, row, lockKeys };

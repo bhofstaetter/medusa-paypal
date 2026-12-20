@@ -12,7 +12,7 @@ export type { OrderEditTarget } from './lib/authorized-payment-lock';
 export { assertPayPalHoldsNoPaymentOf } from './lib/held-payment-lock';
 export type { PaymentHolder } from './lib/held-payment-lock';
 export { withCompletionOfCollectionLocked } from './lib/completion-lock';
-export { refusingLocking } from './lib/refusing-locking';
+export { executeLocked } from './lib/execute-locked';
 export { recordCartFundingSource, recordPayPalFundingSource } from './lib/funding-source';
 export { PAYPAL_PROVIDER_ID, payPalClientOf, payPalSettingsOf, payPalWebhookIdOf } from './lib/provider';
 export { deleteUnauthorizedPayPalSessionsOf } from './lib/stale-sessions';

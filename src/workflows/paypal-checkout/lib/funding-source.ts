@@ -1,6 +1,7 @@
-import type { IPaymentModuleService, Logger, RemoteQueryFunction } from '@medusajs/framework/types';
+import type { ILockingModule, IPaymentModuleService, Logger, RemoteQueryFunction } from '@medusajs/framework/types';
 
 import { errorMessageOf } from '../../../providers/paypal/client';
+import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Session = { id: string; provider_id: string; status: string; data?: Record<string, unknown> | null };
@@ -53,7 +54,7 @@ export async function recordPayPalFundingSource(
 export async function recordCartFundingSource(
   deps: Deps & {
     query: Pick<RemoteQueryFunction, 'graph'>;
-    locking: { execute: <T>(keys: string, job: () => Promise<T>, args: { timeout: number }) => Promise<T> };
+    locking: Pick<ILockingModule, 'acquire' | 'release'>;
   },
   cartId: string,
   body: unknown,
@@ -64,7 +65,8 @@ export async function recordCartFundingSource(
   }
   try {
     // completeCartWorkflow and processPaymentWorkflow lock the cart id while they authorize
-    await deps.locking.execute(
+    await executeLocked(
+      deps.locking,
       cartId,
       async () => {
         const { data } = await deps.query.graph({

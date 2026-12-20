@@ -19,10 +19,8 @@ function depsOf(query: Pick<RemoteQueryFunction, 'graph'>, paypal: ReturnType<ty
   const writes: unknown[] = [];
   const lockKeys: string[] = [];
   const locking = {
-    execute: async <T>(key: string, job: () => Promise<T>) => {
-      lockKeys.push(key);
-      return job();
-    },
+    acquire: async (key: string | string[]) => void lockKeys.push(String(key)),
+    release: async () => true,
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only the generated updatePaymentSessions
   const payment = {

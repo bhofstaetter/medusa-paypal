@@ -12,12 +12,10 @@ function queryOf(collection: object | undefined) {
 }
 
 async function lockedKeysFor(collection: object | undefined) {
-  const locked: { keys: string | string[]; timeout: number | undefined }[] = [];
+  const locked: (string | string[])[] = [];
   const locking = {
-    execute: async <T>(keys: string | string[], job: () => Promise<T>, args?: { timeout?: number }) => {
-      locked.push({ keys, timeout: args?.timeout });
-      return job();
-    },
+    acquire: async (keys: string | string[]) => void locked.push(keys),
+    release: async () => true,
   };
   let changed = false;
   await withCompletionOfCollectionLocked({ query: queryOf(collection), locking }, 'paycol_1', async () => {
@@ -29,7 +27,7 @@ async function lockedKeysFor(collection: object | undefined) {
 describe('withCompletionOfCollectionLocked', () => {
   it('runs the change under the cart lock of the cart completion', async () => {
     expect(await lockedKeysFor({ cart: { id: 'cart_1' } })).toEqual({
-      locked: [{ keys: 'cart_1', timeout: 30 }],
+      locked: ['cart_1'],
       changed: true,
     });
   });
@@ -38,6 +36,6 @@ describe('withCompletionOfCollectionLocked', () => {
     ['a collection without cart', {}],
     ['an unknown collection', undefined],
   ])('runs the change of %s under the payment link lock of the collection', async (_name, collection) => {
-    expect(await lockedKeysFor(collection)).toEqual({ locked: [{ keys: 'paycol_1', timeout: 30 }], changed: true });
+    expect(await lockedKeysFor(collection)).toEqual({ locked: ['paycol_1'], changed: true });
   });
 });

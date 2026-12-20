@@ -164,7 +164,7 @@ async function deletedSessionIdsOf(paymentCollections: unknown[]): Promise<strin
   await deleteUnauthorizedPayPalSessionsOf(
     {
       query: queryOf({ order: [{ payment_collections: paymentCollections }] }),
-      locking: { execute: async (_keys, job) => job() },
+      locking: { acquire: async () => {}, release: async () => true },
       deleteSessions: async (ids) => deleted.push(...ids),
     },
     'order_1',
@@ -221,16 +221,16 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
       events.push(`delete:${ids.join()}`),
     );
     const locking = {
-      execute: vi.fn<(keys: string[], job: () => Promise<void>) => Promise<void>>(async (_keys, job) => {
+      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(async () => {
         rows.order[0]!.payment_collections = [collection('paycol_1', 'authorized')];
         events.push('locked');
-        return job();
       }),
+      release: async () => true,
     };
 
     await deleteUnauthorizedPayPalSessionsOf({ query: queryOf(rows), locking, deleteSessions }, 'order_1');
 
-    expect(locking.execute.mock.calls[0]?.[0]).toEqual(['paycol_1']);
+    expect(locking.acquire.mock.calls[0]?.[0]).toEqual(['paycol_1']);
     expect(events).toEqual(['locked']);
   });
 
@@ -238,11 +238,8 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
     const query = queryOf({ order: [{ payment_collections: [collection('paycol_1', 'pending')] }] });
     const events: string[] = [];
     const locking = {
-      execute: async (_keys: string[], job: () => Promise<void>) => {
-        events.push('lock');
-        await job();
-        events.push('unlock');
-      },
+      acquire: async () => void events.push('lock'),
+      release: async () => !!events.push('unlock'),
     };
 
     await deleteUnauthorizedPayPalSessionsOf(

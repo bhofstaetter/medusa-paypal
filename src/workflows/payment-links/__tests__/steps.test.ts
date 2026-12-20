@@ -216,14 +216,8 @@ function runIssue(sessions: Session[], { failingDelete = false, openCollectionId
     createPaymentSession: async () => {},
   };
   const locking = {
-    execute: async (key: string, job: () => Promise<unknown>) => {
-      events.push(`lock ${key}`);
-      try {
-        return await job();
-      } finally {
-        events.push(`unlock ${key}`);
-      }
-    },
+    acquire: async (key: string) => void events.push(`lock ${key}`),
+    release: async (key: string) => !!events.push(`unlock ${key}`),
   };
   const logger = { error: () => {}, info: () => {}, warn: () => {} };
   const run = issueWorkflow(

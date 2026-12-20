@@ -3,6 +3,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 
 import { heldPaymentOf, pathId } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
+import { executeLocked } from './execute-locked';
 import type { SessionWriter } from './funding-source';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
@@ -12,7 +13,7 @@ type Session = { id: string; provider_id: string; data: Record<string, unknown> 
 type Deps = {
   query: Query;
   paypal: PayPal | undefined;
-  locking: Pick<ILockingModule, 'execute'>;
+  locking: Pick<ILockingModule, 'acquire' | 'release'>;
   payment: IPaymentModuleService;
 };
 
@@ -104,7 +105,7 @@ export async function assertPayPalHoldsNoPaymentOf(deps: Deps, holder: PaymentHo
     return;
   }
   // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check
-  await deps.locking.execute(id, async () => assertNoneHeldAndUnmark(deps, holder, id), {
+  await executeLocked(deps.locking, id, async () => assertNoneHeldAndUnmark(deps, holder, id), {
     timeout: LOCK_TIMEOUT_SECONDS,
   });
 }

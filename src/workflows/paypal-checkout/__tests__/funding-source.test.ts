@@ -115,13 +115,13 @@ describe('recordPayPalFundingSource', () => {
 
 function cartDepsOf(cart: object | undefined, { lockFails = false } = {}) {
   const graph = vi.fn<(config: object) => Promise<{ data: object[] }>>(async () => ({ data: cart ? [cart] : [] }));
-  const locked: { keys: string | string[]; timeout: number | undefined }[] = [];
+  const locked: (string | string[])[] = [];
   const locking = {
-    execute: async <T>(keys: string | string[], job: () => Promise<T>, args?: { timeout?: number }) => {
-      locked.push({ keys, timeout: args?.timeout });
+    acquire: async (keys: string | string[]) => {
+      locked.push(keys);
       if (lockFails) throw new MedusaError(MedusaError.Types.CONFLICT, 'timeout');
-      return job();
     },
+    release: async () => true,
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub has only graph, which the function uses
   const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
@@ -134,7 +134,7 @@ describe('recordCartFundingSource', () => {
 
     await recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'sepa' });
 
-    expect(deps.locked).toEqual([{ keys: 'cart_1', timeout: 30 }]);
+    expect(deps.locked).toEqual(['cart_1']);
     expect(deps.graph).toHaveBeenCalledExactlyOnceWith({
       entity: 'cart',
       fields: [
@@ -174,7 +174,11 @@ describe('recordCartFundingSource', () => {
   it('logs a lock that is not granted instead of stopping the completion', async () => {
     const deps = cartDepsOf({ payment_collection: { payment_sessions: [session()] } }, { lockFails: true });
 
-    await recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'card' });
+    vi.useFakeTimers();
+    const recording = recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'card' });
+    await vi.advanceTimersByTimeAsync(31_000);
+    await recording;
+    vi.useRealTimers();
 
     expect(deps.warn).toHaveBeenCalledExactlyOnceWith(
       '[paypal] could not record funding source "card" of cart cart_1: timeout',

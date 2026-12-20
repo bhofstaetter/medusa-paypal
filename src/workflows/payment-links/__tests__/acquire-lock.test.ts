@@ -1,37 +1,93 @@
 import { asValue } from '@medusajs/framework/awilix';
-import { MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
 import { WorkflowResponse, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
-import { acquirePaymentLinkLockStep } from '../steps/acquire-lock';
+import { acquirePaymentLinkLockStep, releasePaymentLinkLockStep } from '../steps/acquire-lock';
 
-const workflow = createWorkflow(
-  'workflow',
-  (input: { key: string; timeout: number; ttl: number }) => new WorkflowResponse(acquirePaymentLinkLockStep(input)),
-);
+const workflow = createWorkflow('workflow', (input: { key: string; timeout: number }) => {
+  acquirePaymentLinkLockStep(input);
+  releasePaymentLinkLockStep(input);
+  return new WorkflowResponse(input);
+});
 
 const run = (locking: object, timeout = 0) => {
   const container = createMedusaContainer();
   container.register(Modules.LOCKING, asValue(locking));
-  return workflow(container).run({ input: { key: 'paycol_1', timeout, ttl: 120 } });
+  container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+  return workflow(container).run({ input: { key: 'paycol_1', timeout } });
 };
 
-// @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:66
-const alreadyLockedByPostgres = () => Promise.reject(new Error('"paycol_1" is already locked.'));
+type Args = { ownerId?: string; expire?: number };
 
-describe('acquirePaymentLinkLockStep', () => {
-  it('takes the lock with the ttl', async () => {
-    const acquire = vi.fn<(key: string, args: object) => Promise<void>>(async () => {});
+// The rule of the Postgres locking provider: a taken key is refused to every other owner
+function ownedLocking() {
+  const owners = new Map<string, string | undefined>();
+  const calls: { call: string; ownerId: string | undefined; expire?: number | undefined }[] = [];
+  return {
+    calls,
+    acquire: async (key: string, args?: Args) => {
+      calls.push({ call: 'acquire', ownerId: args?.ownerId, expire: args?.expire });
+      if (owners.has(key) && owners.get(key) !== args?.ownerId) {
+        // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:75
+        throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
+      }
+      owners.set(key, args?.ownerId);
+    },
+    release: async (key: string, args?: Args) => {
+      calls.push({ call: 'release', ownerId: args?.ownerId });
+      if (owners.get(key) !== args?.ownerId) return false;
+      owners.delete(key);
+      return true;
+    },
+  };
+}
 
-    await run({ acquire });
+describe('the lock steps of a payment link', () => {
+  it('acquire and release with the transaction of the workflow as owner, and the ttl of the completion lock', async () => {
+    const locking = ownedLocking();
 
-    expect(acquire.mock.calls).toEqual([['paycol_1', { expire: 120 }]]);
+    await run(locking);
+
+    const [acquire, release] = locking.calls;
+    expect({
+      calls: locking.calls.map(({ call }) => call),
+      ttl: acquire?.expire,
+      same: acquire?.ownerId === release?.ownerId,
+    }).toEqual({
+      calls: ['acquire', 'release'],
+      ttl: 120,
+      same: true,
+    });
+    expect(acquire?.ownerId).toEqual(expect.any(String));
+  });
+
+  it('exclude each other: of two runs at once one answers payment_link_busy', async () => {
+    const locking = ownedLocking();
+    const slow = {
+      ...locking,
+      release: async (key: string, args?: Args) => (
+        await new Promise((r) => setTimeout(r, 50)),
+        locking.release(key, args)
+      ),
+    };
+
+    const results = await Promise.allSettled([run(slow), run(slow)]);
+
+    expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+      reason: { type: 'conflict', code: 'payment_link_busy' },
+    });
   });
 
   it('answers payment_link_busy when the lock stays taken, whatever text the provider throws', async () => {
-    await expect(run({ acquire: alreadyLockedByPostgres })).rejects.toMatchObject({
+    // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:66
+    const taken = new Error('"paycol_1" is already locked.');
+
+    await expect(run({ acquire: () => Promise.reject(taken), release: async () => true })).rejects.toMatchObject({
       type: 'conflict',
       code: 'payment_link_busy',
+      cause: taken,
     });
   });
 
@@ -41,7 +97,7 @@ describe('acquirePaymentLinkLockStep', () => {
       if (refusals-- > 0) throw new MedusaError(MedusaError.Types.CONFLICT, 'taken');
     });
 
-    await run({ acquire }, 5);
+    await run({ acquire, release: async () => true }, 5);
 
     expect(acquire.mock.calls.length).toBe(3);
   });

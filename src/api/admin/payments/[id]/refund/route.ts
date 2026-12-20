@@ -12,15 +12,21 @@ import {
 export const POST: typeof refundPayment = async (req, res) => {
   const paymentId = req.params['id'] ?? '';
   try {
-    return await refundPaymentExclusively(req.scope.resolve(Modules.LOCKING), paymentId, async () => {
-      if (!(await isOrderOfPaymentCanceled(req.scope.resolve(ContainerRegistrationKeys.QUERY), paymentId))) {
-        return refundPayment(req, res);
-      }
-      await refundPaymentOfCanceledOrderWorkflow(req.scope).run({
-        input: { payment_id: paymentId, created_by: req.auth_context.actor_id, ...req.validatedBody },
-      });
-      res.status(200).json({ payment: await refetchPayment(paymentId, req.scope, req.queryConfig.fields) });
-    });
+    const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER);
+    return await refundPaymentExclusively(
+      req.scope.resolve(Modules.LOCKING),
+      paymentId,
+      async () => {
+        if (!(await isOrderOfPaymentCanceled(req.scope.resolve(ContainerRegistrationKeys.QUERY), paymentId))) {
+          return refundPayment(req, res);
+        }
+        await refundPaymentOfCanceledOrderWorkflow(req.scope).run({
+          input: { payment_id: paymentId, created_by: req.auth_context.actor_id, ...req.validatedBody },
+        });
+        res.status(200).json({ payment: await refetchPayment(paymentId, req.scope, req.queryConfig.fields) });
+      },
+      logger,
+    );
   } catch (error) {
     // Medusa's error handler replaces the text of every CONFLICT with a generic retry message
     if (MedusaError.isMedusaError(error) && error.code === REFUND_BUSY_CODE) {

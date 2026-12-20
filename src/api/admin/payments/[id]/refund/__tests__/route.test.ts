@@ -9,12 +9,14 @@ const state = vi.hoisted(() => ({
   canceledChecks: [] as unknown[],
   workflowInputs: [] as unknown[],
   queryRef: { query: true },
-  lock: { execute: async <T>(_key: string, job: () => Promise<T>) => job() },
+  lock: { acquire: async (): Promise<void> => {}, release: async () => true },
+  refundError: undefined as unknown,
 }));
 
 vi.mock('@medusajs/medusa/api/admin/payments/[id]/refund/route', () => ({
   POST: async (...args: unknown[]) => {
     state.medusaRefund = args;
+    if (state.refundError) throw state.refundError;
     return 'medusa-result';
   },
 }));
@@ -45,7 +47,7 @@ function call() {
     validatedBody: { amount: 5, note: 'n' },
     queryConfig: { fields: ['id', 'amount'] },
     scope: {
-      resolve: (key: string) => (key === 'locking' ? state.lock : state.queryRef),
+      resolve: (key: string) => ({ locking: state.lock, logger: { warn: () => undefined } })[key] ?? state.queryRef,
     },
   };
   const res = { status, json };
@@ -59,7 +61,8 @@ beforeEach(() => {
   state.medusaRefund = undefined;
   state.canceledChecks = [];
   state.workflowInputs = [];
-  state.lock = { execute: async (_key, job) => job() };
+  state.lock = { acquire: async () => {}, release: async () => true };
+  state.refundError = undefined;
 });
 
 describe('POST /admin/payments/:id/refund', () => {
@@ -89,12 +92,11 @@ describe('POST /admin/payments/:id/refund', () => {
   });
 
   it('answers a refund held up by another refund with 409 as JSON that keeps its own text', async () => {
-    state.lock = {
-      execute: async () => {
-        throw new MedusaError(MedusaError.Types.CONFLICT, 'Timed-out acquiring lock.');
-      },
-    };
+    state.lock = { acquire: () => Promise.reject(new Error('taken')), release: async () => true };
+    vi.useFakeTimers();
     const { result, status, type, end, json } = call();
+    await vi.advanceTimersByTimeAsync(31_000);
+    vi.useRealTimers();
 
     await expect(result).resolves.toBeUndefined();
     expect(status.mock.calls).toEqual([[409]]);
@@ -115,12 +117,7 @@ describe('POST /admin/payments/:id/refund', () => {
     ['a plain error', new Error('boom')],
   ])('rethrows %s without answering', async (_name, error) => {
     // the refund started, so the error does not come from a lock that was not acquired
-    state.lock = {
-      execute: async (_key, job) => {
-        await job();
-        throw error;
-      },
-    };
+    state.refundError = error;
     const { result, status } = call();
 
     await expect(result).rejects.toBe(error);
