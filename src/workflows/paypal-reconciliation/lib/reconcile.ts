@@ -1,5 +1,5 @@
 import type { ILockingModule, IPaymentModuleService, Logger, MedusaContainer } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows';
 
 import {
@@ -56,12 +56,7 @@ function referencesOf(session: SessionState, order: PayPalOrderState) {
   };
 }
 
-async function voidOrphanedAuthorization(
-  container: MedusaContainer,
-  client: PayPalClient,
-  session: SessionState,
-  order: PayPalOrderState,
-) {
+async function voidOrphanedAuthorization(container: MedusaContainer, session: SessionState, order: PayPalOrderState) {
   const { payment } = session;
   if (payment && payment.canceled_at === null) {
     await container.resolve<IPaymentModuleService>(Modules.PAYMENT).cancelPayment(payment.id);
@@ -70,7 +65,11 @@ async function voidOrphanedAuthorization(
   const authorizationId = paypalFactsOf(order).activeAuthorization?.id;
   if (authorizationId) {
     // under the completion lock: a call with a budget
-    await voidAuthorization(payPalClientOf(container, DELETE_LIMITS) ?? client, session.id, authorizationId);
+    const voider = payPalClientOf(container, DELETE_LIMITS);
+    if (!voider) {
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'PayPal is not set up in medusa-config.ts');
+    }
+    await voidAuthorization(voider, session.id, authorizationId);
   }
 }
 
@@ -221,7 +220,7 @@ async function actOnFinding(
         if (!classify(current, order, now).includes(kind)) {
           return false;
         }
-        await voidOrphanedAuthorization(container, client, current, order);
+        await voidOrphanedAuthorization(container, current, order);
         return true;
       },
     );
@@ -330,9 +329,9 @@ async function reconcileSession(
 }
 
 // Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
-// Fewer than PayPal's limit would allow: with the Postgres locking provider each session pins a connection of the pool
-// (execute holds its advisory lock inside a transaction, PayPal calls included; knex default max 10) for its whole job
-export const PARALLEL_SESSIONS = 3;
+// Fewer than PayPal's limit would allow: the plugin runs at most this many chains of locked jobs in a process
+// (MAX_CHAINS in execute-once.ts), as with the Postgres locking provider each pins a connection of the pool
+export const PARALLEL_SESSIONS = 2;
 
 async function forEachBounded<T>(items: T[], work: (item: T) => Promise<void>) {
   // One iterator for all workers: each takes the next item when it is done
@@ -387,7 +386,7 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
         await recordReconciliationRun(container, now, succeeded);
       }
     },
-    { timeout: SKIP_AFTER_SECONDS, logger },
+    { timeout: SKIP_AFTER_SECONDS, logger, unlimited: true },
   );
   if ('busy' in outcome) {
     logger.warn(`[paypal] reconciliation skipped: the previous run is still going (${errorMessageOf(outcome.busy)})`);

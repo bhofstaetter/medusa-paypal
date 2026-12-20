@@ -122,6 +122,12 @@ medusaIntegrationTestRunner({
       await seedStore(container);
       fakePayPal();
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      // the second CI run (LOCKING_POSTGRES=true) must not fall back to another provider unnoticed
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Medusa's module keeps the id of its default provider
+      const providerId = (locking as unknown as { defaultProviderId: string }).defaultProviderId;
+      expect(process.env['LOCKING_POSTGRES'] === 'true' ? providerId : 'locking-postgres').toContain(
+        'locking-postgres',
+      );
       await locking.acquire('paypal-reconciliation', { ownerId: 'dead', expire: 1 });
       await new Promise((resolve) => setTimeout(resolve, 2500));
 

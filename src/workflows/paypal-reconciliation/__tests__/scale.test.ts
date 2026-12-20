@@ -122,7 +122,7 @@ describe('reconciliation of a shop with 50,000 PayPal orders a month', () => {
     vi.unstubAllGlobals();
   });
 
-  it('reads PayPal a few thousand times at most, 3 at a time, and records the refunds made in PayPal', async () => {
+  it('reads PayPal a few thousand times at most, 2 at a time, and records the refunds made in PayPal', async () => {
     const world = setup(shop(), {});
     const counts: Record<string, number> = {};
     const violations: string[] = [];
@@ -175,7 +175,7 @@ describe('reconciliation of a shop with 50,000 PayPal orders a month', () => {
     }).toEqual({
       violations: [],
       recorded: CHANGED,
-      maxInFlight: 3,
+      maxInFlight: 2,
       errors: [],
     });
     // Transaction Search: 24 pages of the last 7 days (11,667 captures and the refunds), 25 of the history slice

@@ -248,7 +248,9 @@ describe('the ttl of the lock', () => {
             .map((file) => join(root, file))
         : [root],
     );
-    // reconcile.ts and status.ts build the client of their calls outside any lock without limits on purpose
+    // reconcile.ts builds the client of its reads without limits on purpose (2 calls): they run in the run and inside the
+    // execute lock of a session, which has no ttl (Redis renews its lease, Postgres holds a connection), never inside a
+    // lock with a ttl; the void under the completion lock takes its own client with limits (DELETE_LIMITS)
     const unlimited = Object.fromEntries(
       files.flatMap((file) => {
         const count = readFileSync(file, 'utf8').match(/payPalClientOf\([^,()]*\)/g)?.length ?? 0;

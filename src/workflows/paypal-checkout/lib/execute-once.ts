@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { ILockingModule } from '@medusajs/framework/types';
 
 type Logger = { warn: (message: string) => void };
@@ -9,7 +11,48 @@ type Logger = { warn: (message: string) => void };
 // Measured on Postgres 2.24.1 (scratchT/P2/postgres-stuck-lock.md, addendum): a refused execute answered 6.0 s (timeout 1)
 // and 7.0 s (timeout 2) while the holder held for 9 s and for 25 s, so not when the holder ended. Each running execute
 // pins a connection of the pool for the whole job (knex default max 10): 10 pinned made a query wait until they ended
+// With the Postgres provider every running execute pins a connection of the pool (and its job needs another one for its
+// queries), whether the hourly run, a webhook or a refund started it. So the plugin runs at most this many chains of jobs at
+// once in a process, whatever the mix; the others wait their turn before they ask for the lock (this wait is not the timeout)
+const MAX_CHAINS = 2;
+let freeTurns = MAX_CHAINS;
+const waiting: (() => void)[] = [];
+// A job that takes another lock inside itself (the refund in a session) is part of its chain: it must not wait for a turn,
+// as all turns could be held by chains that wait for exactly that
+const inChain = new AsyncLocalStorage<true>();
+
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (inChain.getStore()) {
+    return work();
+  }
+  if (freeTurns > 0) {
+    freeTurns--;
+  } else {
+    await new Promise<void>((turn) => waiting.push(turn));
+  }
+  try {
+    return await inChain.run(true, work);
+  } finally {
+    const next = waiting.shift();
+    if (next) {
+      next();
+    } else {
+      freeTurns++;
+    }
+  }
+}
+
 export async function executeOnce<T>(
+  locking: Pick<ILockingModule, 'execute'>,
+  key: string,
+  job: () => Promise<T>,
+  // unlimited: the job of the hourly run, whose own key already allows one at a time; its sessions take the turns
+  options: { timeout: number; logger?: Logger | undefined; unlimited?: boolean },
+): Promise<{ result: T } | { busy: unknown }> {
+  return options.unlimited ? lockOnce(locking, key, job, options) : inTurn(() => lockOnce(locking, key, job, options));
+}
+
+async function lockOnce<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
   job: () => Promise<T>,

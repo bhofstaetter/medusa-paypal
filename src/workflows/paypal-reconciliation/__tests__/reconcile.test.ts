@@ -19,7 +19,7 @@ import {
   withOrder,
 } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
-import { PARALLEL_SESSIONS } from '../lib/reconcile';
+import { reconcilePayPalSessionsOf } from '../lib/reconcile';
 
 const DAYS_AGO = (days: number) => HOURS_AGO(days * 24).toISOString();
 
@@ -291,11 +291,40 @@ describe('reconcilePayPalPayments', () => {
     });
   });
 
-  // With the Postgres locking provider every execute pins a connection of the pool (knex default max 10; measured on
-  // 2.24.1: 9 pinned still answer a query at once, 10 pinned make a query wait for them) for the whole job, PayPal calls
-  // included. The run takes one, each parallel session one, and the refund booking inside a session one more
-  it('pins at most 7 of the 10 connections of the pool with the locks of one run', () => {
-    expect(1 + PARALLEL_SESSIONS * 2).toBeLessThanOrEqual(7);
+  // With the Postgres locking provider every running execute pins a connection of the pool (knex default max 10) for its
+  // whole job. The plugin holds a fixed share whatever mix of hourly run and webhooks runs: the run key, and at most
+  // 2 chains of sessions (execute-once.ts)
+  it('runs at most 3 locked jobs at once while the run and several webhooks reconcile sessions', async () => {
+    const ids = ['payses_1', 'payses_2', 'payses_3', 'payses_4', 'payses_5', 'payses_6'];
+    const { container, registrations, fetchStub } = setup(
+      ids.map((id) => sessionRow({ id })),
+      { ORDER1: paypalOrder({}) },
+    );
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      // timers are faked here: let the other jobs start meanwhile
+      await vi.advanceTimersByTimeAsync(20);
+      return fetchStub(url, init);
+    });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
+    const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
+    const execute = locking.execute.bind(locking);
+    let running = 0;
+    let most = 0;
+    locking.execute = async (key, job) => {
+      running++;
+      most = Math.max(most, running);
+      try {
+        return await execute(key, job);
+      } finally {
+        running--;
+      }
+    };
+    const webhook = (id: string) =>
+      reconcilePayPalSessionsOf(container, { session_ids: [id], paypal_ids: [] }, ENV, new Date());
+
+    await Promise.all([reconcilePayPalPayments(container, ENV), ...ids.map((id) => webhook(id))]);
+
+    expect(most).toBeLessThanOrEqual(3);
   });
 
   it('says so when a lock of the run is lost or not released after the run', async () => {
