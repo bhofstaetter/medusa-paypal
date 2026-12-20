@@ -259,25 +259,18 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     expect(await screen.findByText('PayPal hält die Autorisierung noch.')).toBeTruthy();
   });
 
-  // Keys of the order page in @medusajs/dashboard 2.23.0-2.25.0: useOrderPreview (hooks/api/orders.tsx:24-26, read by
-  // order-detail.tsx:53), usePayment, and the payment collection keys, which the dashboard does not export
-  it.each([
-    [[['orders', 'detail', 'order_1'], 'preview']],
-    [[['orders', 'detail', 'order_1'], 'changes']],
-    [['orders', 'detail', 'order_1', { fields: '*payment_collections' }]],
-    [['payment', 'detail', 'pay_1']],
-    [['payment-collection', 'detail', 'paycol_1']],
-  ])('lädt nach dem Aufgeben Medusas Abfrage %j der Bestellseite neu', async (key) => {
+  // The order page reads keys ['orders'] does not prefix (the preview) and keys the dashboard does not export (payment
+  // collections), so the widget invalidates every query
+  it('lädt nach dem Aufgeben alle Abfragen der Bestellseite neu', async () => {
     stubBackend([authorized], undefined, stuckPayment);
     const client = renderWidget();
-    client.setQueryData(key, {});
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
     fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
 
     fireEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Link-Zahlung aufgeben' }),
     );
 
-    await vi.waitFor(() => expect(abandonCalls()).toHaveLength(1));
-    await vi.waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledExactlyOnceWith());
   });
 });

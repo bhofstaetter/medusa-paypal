@@ -497,14 +497,20 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   The workflow IDs are `create-or-update-order-payment-collection`, `create-order-payment-collection`,
   `confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
   `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`, `cancel-payment-collection`,
-  `create-payment-sessions`, `delete-payment-sessions` and `delete-order-payment-collectionworkflow`. Workflows that
-  capture or refund a PayPal payment (`capture-payment-workflow`, `refund-payment-workflow`, `refund-payments-workflow`,
-  `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`, `process-payment-workflow`,
-  `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
+  `create-payment-sessions`, `delete-payment-sessions`, `delete-order-payment-collectionworkflow` and the cart workflows
+  that delete payment sessions: `create-cart`, `update-cart`, `add-to-cart`, `update-line-item-in-cart`,
+  `delete-line-items`, `add-shipping-method-to-cart`, `update-cart-promotions`, `refresh-cart-promotion-adjustments`,
+  `update-tax-lines`, `transfer-cart-customer`, `refresh-cart-items` and `refresh-payment-collection-for-cart` (use the
+  store cart routes). Workflows that capture or refund a PayPal payment (`capture-payment-workflow`,
+  `refund-payment-workflow`, `refund-payments-workflow`, `refund-captured-payments-workflow`,
+  `refund-payment-and-recreate-payment-session`, `process-payment-workflow`, `mark-payment-collection-as-paid` and
+  `refund-payment-of-canceled-order`) also answer 400:
   `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
 - `DELETE /admin/payment-collections/:id` waits until a running completion of the collection ends and answers 400
-  `paypal_payment_held` while PayPal holds money for one of its PayPal sessions, for example after a lost answer to a
-  capture; otherwise the payment would stay at PayPal without an order.
+  `paypal_payment_held` while PayPal holds money for a PayPal session that has started a charge, for example after a
+  lost answer to a capture; otherwise the payment would stay at PayPal without an order.
+- `POST /admin/payment-links` answers 404 for a draft order, and a link page of a draft order answers 404: deleting a
+  draft order unlinks its payment collections without a check. Convert the draft order first.
 - `POST /store/payment-collections/:id/payment-sessions` answers 400 for a collection with a payment link, whatever the
   provider, and for PayPal on an order collection without link. Other providers can pay order collections without link
   through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.
