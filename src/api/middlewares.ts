@@ -140,19 +140,24 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
       // the restore never rejects (a failed restore is logged); a throwing end must not become an unhandled rejection
       void restoreCollectionAmountOfCart(deps, cartId)
         .then(() => {
-          res.statusCode = statusCode;
-          for (const name of res.getHeaderNames()) {
-            res.removeHeader(name);
-          }
-          for (const [name, value] of Object.entries(headers)) {
-            if (value !== undefined) {
-              res.setHeader(name, value);
+          // headers written meanwhile cannot change any more; the answer still ends
+          if (!res.headersSent) {
+            res.statusCode = statusCode;
+            for (const name of res.getHeaderNames()) {
+              res.removeHeader(name);
+            }
+            for (const [name, value] of Object.entries(headers)) {
+              if (value !== undefined) {
+                res.setHeader(name, value);
+              }
             }
           }
           return Reflect.apply(end, res, args);
         })
         .catch((error: unknown) =>
-          deps.logger.error(`[paypal] answer of a refused change of cart ${cartId} failed: ${String(error)}`),
+          deps.logger.error(
+            `[paypal] answer of a refused change of cart ${JSON.stringify(cartId)} failed: ${JSON.stringify(String(error))}`,
+          ),
         );
       return res;
     },

@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   restores: [] as unknown[][],
+  endError: undefined as Error | undefined,
   finishRestore: () => {},
 }));
 
@@ -29,6 +30,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   state.restores = [];
+  state.endError = undefined;
 });
 
 function call(statusCode: number) {
@@ -41,6 +43,9 @@ function call(statusCode: number) {
     setHeader: (name: string, value: unknown) => headers.set(name, value),
     removeHeader: (name: string) => headers.delete(name),
     end: (...args: unknown[]) => {
+      if (state.endError) {
+        throw state.endError;
+      }
       ended.push([...args, res.statusCode, Object.fromEntries(headers)]);
       return res;
     },
@@ -102,21 +107,33 @@ describe('restore of the collection amount after a refused cart change', () => {
     await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
   });
 
-  it('logs instead of rejecting when the held end throws', async () => {
-    const { res } = call(400);
-    const gone = new TypeError('socket gone');
+  it('ends the held refusal unchanged when its headers were written meanwhile', async () => {
+    const { res, ended } = call(400);
+
+    res.end('first');
+    res.statusCode = 500;
+    const sent = new TypeError('ERR_HTTP_HEADERS_SENT');
     Object.assign(res, {
-      getHeaderNames: () => {
-        throw gone;
+      headersSent: true,
+      removeHeader: () => {
+        throw sent;
       },
     });
+    state.finishRestore();
+
+    await vi.waitFor(() => expect(ended).toEqual([['first', 500, { 'content-length': '22' }]]));
+  });
+
+  it('logs instead of rejecting when the held end throws', async () => {
+    const { res } = call(400);
+    state.endError = new TypeError('socket gone');
 
     res.end('first');
     state.finishRestore();
 
     await vi.waitFor(() =>
       expect(logger.error.mock.calls).toEqual([
-        ['[paypal] answer of a refused change of cart cart_1 failed: TypeError: socket gone'],
+        ['[paypal] answer of a refused change of cart "cart_1" failed: "TypeError: socket gone"'],
       ]),
     );
   });
