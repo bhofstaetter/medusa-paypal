@@ -17,7 +17,7 @@ export async function refundPaymentExclusively<T>(
     timeout: REFUND_LOCK_TIMEOUT_SECONDS,
     logger,
     // No turn: an admin request must not queue behind session jobs for minutes (a retry would refund twice); it is bounded
-    // by this lock's timeout. Admin refunds are rare, so the pool bound is the 5 of the run plus the concurrent admin refunds
+    // by this lock's timeout. Admin refunds are rare; each adds about 2 pool connections to the 5 of the run on Postgres
     unlimited: true,
   });
   if ('result' in outcome) {

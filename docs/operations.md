@@ -160,7 +160,8 @@ plugin therefore runs at most 2 chains of locked jobs per process, whatever star
 others wait in the process for a turn, and a lock taken inside a job (the refund booking of a session) uses its chain's
 turn. With the run's own lock that holds at most 5 connections (measured: with 10 held, a query waited 5005 ms; with the
 limit, the run plus 12 webhooks held at most 5). An admin refund takes no turn, so that it answers within its 30 s lock
-budget whatever the sessions do; the bound is then 5 plus the admin refunds running at once, which are rare.
+budget whatever the sessions do; each admin refund running or waiting for its lock adds about 2 connections (its lock
+and the queries of Medusa's refund), so 3 at once during a run would exhaust the pool. Admin refunds are rare.
 
 ## Checklist before the first live purchase
 
