@@ -443,6 +443,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
         `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${held.id} (${held.status}); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it`,
+        MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
       );
     }
     if (capture) {
