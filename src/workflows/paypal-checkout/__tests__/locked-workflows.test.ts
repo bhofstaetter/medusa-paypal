@@ -112,24 +112,25 @@ const CART_AND_PAYMENT_WORKFLOWS = [
   ),
 ];
 // Every step file of the cart, line item, payment session and payment folders, so a step that only names Modules.PAYMENT
-// (update-payment-collection, delete-payment-sessions, cancel/capture/refund) counts, minus these, which write nothing:
-// validate-*, get-*, list-*, find-*, retrieve-*, confirm-* and prepare-* (it only queries, order previews run it) read or refuse; reserve-inventory only writes inventory reservations; the refund reason and account holder
+// (update-payment-collection, delete-payment-sessions, cancel/capture/refund) counts, minus these, which write no cart,
+// payment collection, session or payment: validate-*, get-*, list-*, find-*, retrieve-*, confirm-* and prepare-* (it only
+// queries, order previews run it) read or refuse; find-or-create-customer writes customers and reserve-inventory
+// reservations; the refund reason and account holder
 // steps change no cart, collection, session or PayPal payment (a refund reason is a label, an account holder is customer
 // data at the provider and only create-payment-session, which is locked, runs them)
 const READ_ONLY_OR_UNRELATED_STEP_FILE =
   /^(validate|get|list|find|retrieve|confirm|prepare)-|^reserve-inventory|refund-reasons|account-holder|^index\.js$/;
-const CART_OR_PAYMENT_COLLECTION_STEPS = filesOf('steps')
-  .filter(
-    ({ domain, path }) =>
-      ['cart', 'line-item', 'payment', 'payment-collection'].includes(domain) &&
-      !READ_ONLY_OR_UNRELATED_STEP_FILE.test(basename(path)),
-  )
-  .flatMap(({ source }) =>
-    Array.from(
-      source.matchAll(/StepId = "([^"]+)"|createStep\)\("([^"]+)"/g),
-      ([, exported, inline]) => exported ?? inline ?? '',
-    ),
+const STEP_FILES = filesOf('steps').filter(
+  ({ domain, path }) =>
+    ['cart', 'line-item', 'payment', 'payment-collection'].includes(domain) &&
+    !READ_ONLY_OR_UNRELATED_STEP_FILE.test(basename(path)),
+);
+const stepIdsOf = (source: string) =>
+  Array.from(
+    source.matchAll(/Id = "([^"]+)"|createStep\)\("([^"]+)"/g),
+    ([, exported, inline]) => exported ?? inline ?? '',
   );
+const CART_OR_PAYMENT_COLLECTION_STEPS = STEP_FILES.flatMap(({ source }) => stepIdsOf(source));
 
 // these change no cart a PayPal payment may be held for: they only read, refuse a cart that has a collection already
 // (create-payment-collection-for-cart), start with no sessions (create-cart), run the plugin's checks themselves
@@ -263,6 +264,7 @@ describe('locked workflows follow Medusa', () => {
     expect(CART_OR_PAYMENT_COLLECTION_STEPS).toEqual(
       expect.arrayContaining([
         'update-carts',
+        'update-line-items-with-selector',
         'create-line-items-step',
         'create-payment-session',
         'update-payment-collection',
@@ -273,6 +275,14 @@ describe('locked workflows follow Medusa', () => {
     expect(
       running.filter((id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
     ).toEqual([]);
+  });
+
+  // a file whose id the pattern misses (update-line-items-with-selector is exported as ...StepWithSelectorId) would
+  // silently drop its step from the scan
+  it('finds a step id in every step file it scans', () => {
+    expect(STEP_FILES.filter(({ source }) => stepIdsOf(source).length === 0).map(({ path }) => basename(path))).toEqual(
+      [],
+    );
   });
 
   it('lets the product workflows run link workflows only for variants and inventory items', () => {
