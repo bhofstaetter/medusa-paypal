@@ -111,6 +111,10 @@ describe('reconciliation on a webhook Medusa does not book', () => {
     await reconcilePayPalSessionsOf(world.container, { session_ids: ['payses_1'], paypal_ids: [] }, ENV, NOW);
 
     expect(calls).toEqual([]);
+    // a skip names its key and reason, so that an error of the lock is not mistaken for a busy session
+    expect(world.logs).toEqual([
+      'warn [paypal] lock paypal-reconciliation:payses_1 not acquired: Error: Failed to acquire lock for key "paypal-reconciliation:payses_1"',
+    ]);
   });
 });
 

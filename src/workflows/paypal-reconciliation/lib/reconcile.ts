@@ -325,12 +325,14 @@ async function reconcileSession(
     container.resolve<ILockingModule>(Modules.LOCKING),
     `paypal-reconciliation:${session.id}`,
     () => reconcileSessionNow(container, client, session, now, autoVoid),
-    { timeout: SKIP_AFTER_SECONDS },
+    { timeout: SKIP_AFTER_SECONDS, logger: container.resolve<Logger>(ContainerRegistrationKeys.LOGGER) },
   );
 }
 
 // Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
-export const PARALLEL_SESSIONS = 8;
+// Fewer than PayPal's limit would allow: with the Postgres locking provider each session pins a connection of the pool
+// (execute holds its advisory lock inside a transaction, PayPal calls included; knex default max 10) for its whole job
+export const PARALLEL_SESSIONS = 3;
 
 async function forEachBounded<T>(items: T[], work: (item: T) => Promise<void>) {
   // One iterator for all workers: each takes the next item when it is done
@@ -385,7 +387,7 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
         await recordReconciliationRun(container, now, succeeded);
       }
     },
-    { timeout: SKIP_AFTER_SECONDS },
+    { timeout: SKIP_AFTER_SECONDS, logger },
   );
   if ('busy' in outcome) {
     logger.warn(`[paypal] reconciliation skipped: the previous run is still going (${errorMessageOf(outcome.busy)})`);

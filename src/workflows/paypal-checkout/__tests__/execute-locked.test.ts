@@ -211,19 +211,23 @@ describe('the ttl of the lock', () => {
     expect(Number.isFinite((limit as { budgetMs?: number }).budgetMs)).toBe(true);
   });
 
+  // cancelPayment of the provider (service.ts): read the order, void with the normal client, on a failed void read the authorization
+  const cancelPayment = sum(CALL, CALL, CALL);
+  // deletePayment of the provider: read the order, void, read the authorization, all with DELETE_LIMITS
+  const deletePayment = sum(DELETE, DELETE, DELETE);
   const jobs = {
-    // authorizePayment (also mark-as-paid): read order, authorize or capture, read again after a 422; then a void and its read
-    'completion of a payment link': sum(CALL, MONEY, CALL, DELETE, CALL),
-    // read the session at PayPal, delete the old sessions at PayPal (3 calls each), create the order
-    'start of a PayPal session of a payment link': sum(CALL, DELETE, DELETE, DELETE, CALL),
-    // the check, cancelPayment (read, void)
-    'abandon of a payment link': sum(CHECK, CALL, DELETE),
+    // authorizePayment (also mark-as-paid): read order, authorize or capture, read again after a 422; then cancelPayment
+    'completion of a payment link': sum(CALL, MONEY, CALL) + cancelPayment,
+    // read the session at PayPal, delete the old session at PayPal, create the order
+    'start of a PayPal session of a payment link': sum(CALL, CALL) + deletePayment,
+    // the check, cancelPayment
+    'abandon of a payment link': sum(CHECK) + cancelPayment,
     // the held check and the guard of the deletion of a collection: calls in parallel, one budget
     'check of a held PayPal payment': sum(CHECK),
-    // issue-token deletes the sessions of other providers (3 calls each)
-    'issue of a payment link': sum(DELETE, DELETE, DELETE),
-    // reconciliation voids an authorization without order: cancelPayment (read, void) or the void alone
-    'void of a reconciliation': sum(CALL, DELETE),
+    // issue-token deletes a session of another provider
+    'issue of a payment link': deletePayment,
+    // reconciliation voids an authorization without order: cancelPayment, or the void alone with DELETE_LIMITS
+    'void of a reconciliation': cancelPayment,
   };
 
   it.each(Object.entries(jobs))('outlasts the worst case of the %s by a quarter', (_name, worstMs) => {
@@ -231,7 +235,12 @@ describe('the ttl of the lock', () => {
   });
 
   it('is not undercut by a client without limits in the code that runs under a lock', () => {
-    const roots = ['src/workflows/payment-links', 'src/workflows/paypal-reconciliation/lib/reconcile.ts', 'src/api'];
+    const roots = [
+      'src/workflows/payment-links',
+      'src/workflows/paypal-checkout',
+      'src/workflows/paypal-reconciliation/lib',
+      'src/api',
+    ];
     const files = roots.flatMap((root) =>
       statSync(root).isDirectory()
         ? readdirSync(root, { recursive: true, encoding: 'utf8' })
@@ -239,10 +248,13 @@ describe('the ttl of the lock', () => {
             .map((file) => join(root, file))
         : [root],
     );
-    // reconcile.ts builds the client of its read-only calls without limits on purpose (no lock of Medusa around them)
-    const unlimited = files.filter(
-      (file) => !file.endsWith('reconcile.ts') && /payPalClientOf\([^,()]*\)/.test(readFileSync(file, 'utf8')),
+    // reconcile.ts and status.ts build the client of their calls outside any lock without limits on purpose
+    const unlimited = Object.fromEntries(
+      files.flatMap((file) => {
+        const count = readFileSync(file, 'utf8').match(/payPalClientOf\([^,()]*\)/g)?.length ?? 0;
+        return count > 0 ? [[file, count]] : [];
+      }),
     );
-    expect(unlimited).toEqual([]);
+    expect(unlimited).toEqual({ 'src/workflows/paypal-reconciliation/lib/reconcile.ts': 2 });
   });
 });

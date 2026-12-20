@@ -6,8 +6,9 @@ type Logger = { warn: (message: string) => void };
 // that ends with the connection, where an acquire row of a crashed process would block the key for good (docs: the row of
 // a dead owner is refused to everybody, advisory-lock.js:49-78). The locking providers word "not acquired" differently, so
 // no text is read: an execute that fails before the job started never held the lock; an error of the job passes on.
-// Measured on Postgres 2.24.1: a refused execute answers after its timeout plus about 5 s, and the waiters pin a connection
-// until then (execute rolls back on the connection that waits for pg_advisory_xact_lock)
+// Measured on Postgres 2.24.1 (scratchT/P2/postgres-stuck-lock.md, addendum): a refused execute answered 6.0 s (timeout 1)
+// and 7.0 s (timeout 2) while the holder held for 9 s and for 25 s, so not when the holder ended. Each running execute
+// pins a connection of the pool for the whole job (knex default max 10): 10 pinned made a query wait until they ended
 export async function executeOnce<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,

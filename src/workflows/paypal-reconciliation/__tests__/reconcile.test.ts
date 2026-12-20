@@ -19,6 +19,7 @@ import {
   withOrder,
 } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
+import { PARALLEL_SESSIONS } from '../lib/reconcile';
 
 const DAYS_AGO = (days: number) => HOURS_AGO(days * 24).toISOString();
 
@@ -261,6 +262,7 @@ describe('reconcilePayPalPayments', () => {
 
     expect({ logs, queries, requests }).toEqual({
       logs: [
+        'warn [paypal] lock paypal-reconciliation not acquired: Error: Failed to acquire lock for key "paypal-reconciliation"',
         'warn [paypal] reconciliation skipped: the previous run is still going (Failed to acquire lock for key "paypal-reconciliation")',
       ],
       queries: [],
@@ -287,5 +289,29 @@ describe('reconcilePayPalPayments', () => {
       keys: ['paypal-reconciliation'],
       held: [],
     });
+  });
+
+  // With the Postgres locking provider every execute pins a connection of the pool (knex default max 10; measured on
+  // 2.24.1: 9 pinned still answer a query at once, 10 pinned make a query wait for them) for the whole job, PayPal calls
+  // included. The run takes one, each parallel session one, and the refund booking inside a session one more
+  it('pins at most 7 of the 10 connections of the pool with the locks of one run', () => {
+    expect(1 + PARALLEL_SESSIONS * 2).toBeLessThanOrEqual(7);
+  });
+
+  it('says so when a lock of the run is lost or not released after the run', async () => {
+    const { container, registrations, logs, fetchStub } = setup([], {});
+    vi.stubGlobal('fetch', fetchStub);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
+    const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
+    locking.execute = async (_key, job) => {
+      await job();
+      return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'lease lost'));
+    };
+
+    await reconcilePayPalPayments(container, ENV);
+
+    expect(logs.filter((line) => line.includes('paypal-reconciliation'))).toEqual([
+      'warn [paypal] lock paypal-reconciliation was lost or could not be released after the job: Error: lease lost',
+    ]);
   });
 });
