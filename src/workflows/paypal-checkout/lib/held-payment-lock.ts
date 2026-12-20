@@ -25,6 +25,7 @@ export type PaymentHolder = 'cart' | 'payment_collection';
 
 const SESSION_FIELDS = ['id', 'provider_id', 'data'];
 const LOCK_TIMEOUT_SECONDS = 30;
+const RESTORE_LOCK_TIMEOUT_SECONDS = 2;
 const CART_REFUSAL =
   'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again';
 
@@ -110,9 +111,40 @@ export async function assertPayPalHoldsNoPaymentOf(
   );
 }
 
+// The fields and the comparison of refresh-payment-collection.js:59-62,89 (2.23.0 to 2.25.0); raw_total needs total
+async function raisedCollectionOf(
+  query: Query,
+  cartId: string,
+): Promise<{ id: string; total: BigNumberInput } | undefined> {
+  const { data } = await query.graph({
+    entity: 'cart',
+    fields: ['total', 'raw_total', 'payment_collection.id', 'payment_collection.raw_amount'],
+    filters: { id: cartId },
+  });
+  const cart = data[0];
+  const collection = cart?.payment_collection;
+  return cart && collection && !MathBN.eq(collection.raw_amount, cart.raw_total)
+    ? { id: collection.id, total: cart.raw_total }
+    : undefined;
+}
+
+async function hasPayPalSession(query: Query, cartId: string): Promise<boolean> {
+  const { data } = await query.graph({
+    entity: 'cart',
+    fields: ['payment_collection.payment_sessions.provider_id'],
+    filters: { id: cartId },
+  });
+  return (data[0]?.payment_collection?.payment_sessions ?? []).some(
+    (session: { provider_id: string } | null) => session?.provider_id === PAYPAL_PROVIDER_ID,
+  );
+}
+
 // refresh-payment-collection raises the amount next to deleting the old sessions and keeps it when the delete fails: its
 // compensation reads no amount (update-payment-collection.js:25-31, 2.24.1 and 2.25.0). A new session or the webhook's
-// authorization would meet the raised amount. Runs after Medusa's answer is ready, a failure is only logged
+// authorization would meet the raised amount. Runs after Medusa's answer is ready, a failure is only logged.
+// A refusal because Medusa's cart lock was busy raised nothing, so the first reads take no lock; the lock waits as long as
+// Medusa's cart workflows do (acquireLockStep timeout 2 s, refresh-payment-collection.js:79-81)
+// A change that stays partly applied gets its own total too, as Medusa would; payment-matches-cart refuses the old session
 export async function restoreCollectionAmountOfCart(
   deps: {
     query: Query;
@@ -122,31 +154,23 @@ export async function restoreCollectionAmountOfCart(
   },
   cartId: string,
 ): Promise<void> {
-  await executeLocked(
-    deps.locking,
-    cartId,
-    async () => {
-      const { data } = await deps.query.graph({
-        entity: 'cart',
-        fields: [
-          'total',
-          'payment_collection.id',
-          'payment_collection.amount',
-          'payment_collection.payment_sessions.provider_id',
-        ],
-        filters: { id: cartId },
-      });
-      const cart = data[0];
-      const collection = cart?.payment_collection;
-      const paidWithPayPal = collection?.payment_sessions?.some(
-        (session: { provider_id: string } | null) => session?.provider_id === PAYPAL_PROVIDER_ID,
-      );
-      if (cart && collection && paidWithPayPal && !MathBN.eq(collection.amount, cart.total)) {
-        await deps.payment.updatePaymentCollections(collection.id, { amount: cart.total });
-      }
-    },
-    { timeout: LOCK_TIMEOUT_SECONDS },
-  ).catch((error: unknown) => {
+  const restore = async () => {
+    if (!(await hasPayPalSession(deps.query, cartId)) || !(await raisedCollectionOf(deps.query, cartId))) {
+      return;
+    }
+    await executeLocked(
+      deps.locking,
+      cartId,
+      async () => {
+        const raised = await raisedCollectionOf(deps.query, cartId);
+        if (raised) {
+          await deps.payment.updatePaymentCollections(raised.id, { amount: raised.total });
+        }
+      },
+      { timeout: RESTORE_LOCK_TIMEOUT_SECONDS },
+    );
+  };
+  await restore().catch((error: unknown) => {
     deps.logger.error(
       `[paypal] payment collection amount of cart ${cartId} not set back to the cart total: ${String(error)}`,
     );
