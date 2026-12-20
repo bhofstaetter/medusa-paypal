@@ -22,6 +22,17 @@ function countingLocking() {
 const later = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 describe('executeOnce', () => {
+  it('keeps the result of a finished job when the lock is lost and nobody gave it a logger', async () => {
+    const locking = {
+      execute: async <T>(_key: string, job: () => Promise<T>) => {
+        await job();
+        return Promise.reject(new Error('lease lost'));
+      },
+    };
+
+    await expect(executeOnce(locking, 'k', async () => 'done', { timeout: 1 })).resolves.toEqual({ result: 'done' });
+  });
+
   it('runs at most 2 jobs of the plugin at once in this process, the others wait their turn', async () => {
     const locking = countingLocking();
 

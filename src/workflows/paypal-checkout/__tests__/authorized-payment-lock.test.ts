@@ -225,6 +225,31 @@ const collection = (id: string, sessionStatus: string) => ({
 });
 
 describe('deleteUnauthorizedPayPalSessionsOf', () => {
+  it('asks for the lock key of an empty collection id when the collection has none', async () => {
+    const filters: unknown[] = [];
+    const rows = { order: [{ payment_collections: [{ status: 'not_paid', payment_sessions: [] }] }] };
+    const query = queryOf(rows);
+    const graph = query.graph.bind(query);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph
+    const recording = {
+      graph: async (args: Parameters<typeof graph>[0]) => {
+        filters.push([args.entity, 'filters' in args ? args.filters : undefined]);
+        return graph(args);
+      },
+    } as unknown as typeof query;
+
+    await deleteUnauthorizedPayPalSessionsOf(
+      {
+        query: recording,
+        locking: { acquire: async () => {}, release: async () => true },
+        deleteSessions: async () => {},
+      },
+      'order_1',
+    );
+
+    expect(filters).toContainEqual(['payment_collection', { id: '' }]);
+  });
+
   it('reads the sessions only after the collection lock is held and skips one authorized meanwhile', async () => {
     const rows = { order: [{ payment_collections: [collection('paycol_1', 'pending')] }] };
     const events: string[] = [];

@@ -1,5 +1,5 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { withCompletionOfCollectionLocked } from '../index';
 
@@ -37,5 +37,29 @@ describe('withCompletionOfCollectionLocked', () => {
     ['an unknown collection', undefined],
   ])('runs the change of %s under the payment link lock of the collection', async (_name, collection) => {
     expect(await lockedKeysFor(collection)).toEqual({ locked: ['paypal:payment-collection:paycol_1'], changed: true });
+  });
+});
+
+const busy = () => new Error('busy');
+
+describe('withCompletionOfCollectionLocked while the lock is taken', () => {
+  it('gives up after 30 seconds with the error of the caller and logs it', async () => {
+    const warn = vi.fn<(message: string) => void>();
+    const locking = { acquire: async () => Promise.reject(new Error('taken')), release: async () => true };
+    vi.useFakeTimers();
+    const change = vi.fn<() => Promise<void>>(async () => {});
+    const run = withCompletionOfCollectionLocked(
+      { query: queryOf({ cart: { id: 'cart_1' } }), locking, busy, logger: { warn } },
+      'paycol_1',
+      change,
+    ).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(31_000);
+    vi.useRealTimers();
+
+    expect(await run).toMatchObject({ message: 'busy', cause: new Error('taken') });
+    expect([change.mock.calls, warn.mock.calls]).toEqual([
+      [],
+      [['[paypal] lock of cart_1 not acquired: Error: taken']],
+    ]);
   });
 });
