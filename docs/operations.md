@@ -40,10 +40,36 @@ data.
 
 - **Secret rotated:** enter the new secret and restart. Once PayPal no longer accepts the old secret, PayPal calls fail,
   at the latest when the cached access token expires. The storefront needs only the client ID.
-- **New app:** client ID (backend and storefront), secret and webhook ID change together.
+- **New app:** client ID (backend and storefront), secret and webhook ID change together. A new app of the same PayPal
+  account reads the orders of the old one (measured in the sandbox: 200).
+- **Another PayPal account:** see [Switching to another PayPal account](#switching-to-another-paypal-account).
 - **Wrong webhook ID:** see [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 - **Certificates:** the plugin checks signatures through PayPal's API. Nothing to do when PayPal changes certificates.
 - **New backend URL:** change the webhook URL in PayPal.
+
+## Switching to another PayPal account
+
+The backend holds one PayPal configuration. After the switch, every PayPal call for an old payment uses the new account:
+capture, refund and void from the admin, the order read when Medusa deletes a session, and reconciliation. What PayPal
+answers another account for these orders was not measured (the tests have one sandbox account). The plugin then acts by
+the answer:
+
+- **404 with the issue `INVALID_RESOURCE_ID` or `RESOURCE_NOT_FOUND`:** the order counts as unknown and holding no
+  money. Medusa deletes the session without a void and without an alert (`deletePayment` in
+  `src/providers/paypal/service.ts`). A cart change with such a session is allowed (`held-payment-lock.ts`).
+  Reconciliation logs `[paypal] reconciliation failed for session …` on level `warn`, no alert.
+- **Any other error:** deleting the session fails and the session stays; the cart change fails. Reconciliation logs the
+  same line on level `error`.
+- Capture, refund and void of old payments fail with PayPal's error. Transaction Search reads the new account only, so
+  nothing reports changes in the old account any more (disputes, refunds there, expiring authorizations).
+
+So money the old account holds is no longer handled from the shop. Before the switch:
+
+1. Capture or void every open authorization; refund what is due.
+2. Let open checkouts and payment links be paid first. A session of the old account that is still open after the switch
+   goes as described above.
+3. Keep access to the old account: disputes and later refunds of old payments are handled there, and Medusa does not
+   learn about them.
 
 ## Routine tasks
 

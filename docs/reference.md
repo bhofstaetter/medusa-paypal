@@ -55,8 +55,9 @@ storage) their requests fail (`src/admin/lib/request-json.ts`). On Medusa's refu
 - `POST /admin/payment-links/:id/abandon` answers 409 with a reason if nothing was changed.
 - `POST /admin/payments/:id/refund` also works on canceled orders and blocks concurrent refunds of the same payment: a
   second refund waits up to 30 s and then answers 409 `payment_refund_busy` (on the Postgres locking provider after
-  about 35 s, [Locking providers](setup.md#locking-providers)). It takes no turn behind the locked jobs of
-  reconciliation ([Reconciliation load](operations.md#reconciliation-load)).
+  about 35 s, [Locking providers](setup.md#locking-providers)). A second refund whose client hangs up while it waits is
+  not started. It takes no turn behind the locked jobs of reconciliation
+  ([Reconciliation load](operations.md#reconciliation-load)).
 
 The store routes for the payment link page: [Payment link page](storefront.md#payment-link-page). The store routes the
 plugin guards: [PayPal holds money](storefront.md#paypal-holds-money) and
@@ -408,13 +409,19 @@ Known limits that no test of Medusa can remove:
 - **Postgres locking provider.** A process that crashes between `acquire` and `release` leaves a row that never expires
   for another owner ([Locking providers](setup.md#locking-providers)).
 - **Foreign merchant.** A PayPal order of another app of the same merchant answers 200, an unknown ID 404
-  `INVALID_RESOURCE_ID`; so a switch to another merchant account is not recognized by the 404. Not measurable with one
-  sandbox merchant.
+  `INVALID_RESOURCE_ID`; what another merchant account answers is not measurable with one sandbox merchant. What a
+  switch does to open payments:
+  [Switching to another PayPal account](operations.md#switching-to-another-paypal-account).
 - **Long parent step.** Medusa's cart lock for a new payment session lasts 10 s. If a step of Medusa's own parent
   workflow runs longer, the lock can end while `deletePayment` runs; measured window about 600 ms. The plugin bounds its
-  own PayPal calls to 2.5 s each ([Deleting a payment session](#deleting-a-payment-session)).
+  own PayPal calls to 2.5 s each ([Deleting a payment session](#deleting-a-payment-session)) but cannot extend Medusa's
+  lock. A completion of the cart in that window can charge the session that is being deleted: PayPal then holds money
+  for a deleted session and no order exists. Its webhook raises `money-for-deleted-session` (only while the process
+  remembers the deletion, not after a restart); Transaction Search reports `capture-without-session` (up to 4 hours) or
+  `authorization-without-session`. Act as the [alert](alerts.md#alert-kinds) says. A charge that starts after the
+  session row is gone fails before PayPal is asked.
 - **Crash during a payment link on a cart collection.** On the Postgres provider the cart lock stays until its row is
-  deleted.
+  deleted: [Stuck cart lock](setup.md#stuck-cart-lock).
 
 ## Limits
 
