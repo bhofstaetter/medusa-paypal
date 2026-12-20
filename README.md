@@ -106,8 +106,8 @@ Medusa's database rows. This suite is not in the repository.
 ## Limits
 
 - **Full capture only,** one capture per authorization. Refunds may be full or partial.
-- **PayPal's buttons and checkout by redirect only,** not the card fields, Apple Pay or Google Pay that PayPal also
-  offers to integrate.
+- **No card fields, Apple Pay or Google Pay.** PayPal offers these as separate integrations; the plugin covers checkout
+  with PayPal's buttons (popup) and by redirect.
 - **No saved payment methods** (vault), **no subscriptions.**
 - **Payment links pay with the buttons only,** not by redirect.
 - **One PayPal configuration per backend.**

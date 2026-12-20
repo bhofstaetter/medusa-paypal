@@ -453,8 +453,9 @@ Known limits that no test of Medusa can remove:
 What the plugin does not do. Each point holds for this version; a search of the repository's `src/` and `storefront/`
 (the sources of the package's compiled files) finds no code for it.
 
-- **Only PayPal's buttons and checkout by redirect**, none of PayPal's other integrations. Card, SEPA or Pay Later
-  appear only as buttons PayPal itself offers in `PayPalPayment`.
+- **No card fields, Apple Pay or Google Pay.** PayPal offers these as separate integrations; the plugin covers checkout
+  with PayPal's buttons (popup) and by redirect. Card, SEPA or Pay Later appear only as buttons PayPal itself offers in
+  `PayPalPayment`.
 - **No Pay Later messages** next to prices.
 - **No saved payment methods** (vault) and **no subscriptions** or billing plans.
 - **Full capture only,** one capture per authorization ([Capture](admin.md#capture)). Refunds may be partial.
