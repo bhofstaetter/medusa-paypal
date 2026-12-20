@@ -1,5 +1,6 @@
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
+  capturePaymentStepId,
   capturePaymentWorkflowId,
   confirmClaimRequestWorkflowId,
   confirmDraftOrderEditWorkflowId,
@@ -9,17 +10,31 @@ import {
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
+  markPaymentCollectionAsPaidId,
+  processPaymentWorkflowId,
+  refundPaymentAndRecreatePaymentSessionWorkflowId,
+  refundPaymentStepId,
   refundPaymentWorkflowId,
+  refundPaymentsStepId,
+  refundPaymentsWorkflowId,
   requestDraftOrderEditId,
 } from '@medusajs/medusa/core-flows';
 import { describe, expect, it } from 'vitest';
 
 import { assertWorkflowIsNotLocked } from '../index';
+import { REFUND_OF_CANCELED_ORDER_WORKFLOW_ID } from '../lib/canceled-order-refund';
 
 const PAYMENT_COLLECTION_CHANGES = [
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
   'cancel-payment-collection',
+  // the plugin captures in full and refunds through its own routes only
+  capturePaymentStepId,
+  refundPaymentStepId,
+  refundPaymentsStepId,
+  capturePaymentWorkflowId,
+  refundPaymentWorkflowId,
+  refundPaymentsWorkflowId,
 ];
 
 const LOCKED_WORKFLOW_IDS = [
@@ -35,6 +50,12 @@ const LOCKED_WORKFLOW_IDS = [
   'cancel-payment-collection',
   capturePaymentWorkflowId,
   refundPaymentWorkflowId,
+  refundPaymentsWorkflowId,
+  'refund-captured-payments-workflow', // core-flows does not export its id
+  refundPaymentAndRecreatePaymentSessionWorkflowId,
+  processPaymentWorkflowId,
+  markPaymentCollectionAsPaidId,
+  REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
 ];
 
 const workflowsChangingPaymentCollections = () =>
@@ -58,7 +79,14 @@ describe('locked workflows follow Medusa', () => {
     expect(workflowsChangingPaymentCollections().filter((id) => !isLocked(id))).toEqual([]);
   });
 
-  it('locks only ids that Medusa still registers', () => {
+  it('locks only ids that Medusa or the plugin still registers', () => {
     expect(LOCKED_WORKFLOW_IDS.filter((id) => !WorkflowManager.getWorkflows().has(id) || !isLocked(id))).toEqual([]);
   });
+
+  it.each([capturePaymentWorkflowId, refundPaymentsWorkflowId, markPaymentCollectionAsPaidId])(
+    'names the route to use for the money workflow %s',
+    (id) => {
+      expect(() => assertWorkflowIsNotLocked(id)).toThrow(/\/admin\/payments\/:id\/(capture|refund)/);
+    },
+  );
 });

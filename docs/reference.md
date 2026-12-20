@@ -289,17 +289,18 @@ plugin passes such an error on unchanged, Medusa answers 500 with this text; a r
 
 ### Admin API
 
-| Text                                                                                                               | When                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `Order <id> has no open payment collection`                                                                        | 404, `POST /admin/payment-links`                                                               |
-| `The open payment session of <provider> could not be canceled at that provider, so no payment link was created. …` | 409 `payment_link_conflict`, `POST /admin/payment-links`                                       |
-| `The open payment already has a payment session of <provider> (status <status>) that can still take money; …`      | 409 `payment_link_conflict`, `POST /admin/payment-links`                                       |
-| `The open payment of the order changed meanwhile. Try again. Nothing was changed.`                                 | 409 `payment_link_conflict`, `POST /admin/payment-links`                                       |
-| `The payment is being processed by another request. Please try again shortly.`                                     | 409 `payment_link_busy`, payment link admin routes                                             |
-| `This is not a payment-link payment. Nothing was changed.` and further texts ending with `Nothing was changed.`    | 409 `payment_link_conflict`, abandoning ([Payment links](admin.md#payment-links))              |
-| `The PayPal provider is not registered`                                                                            | 404, `GET /admin/paypal/status`                                                                |
-| `The workflow <id> can cancel a PayPal authorization or open a payment collection outside the payment link; use …` | 400, `POST /admin/workflows-executions/:workflow_id/run` and `POST /admin/payment-collections` |
-| `The PayPal payment of order <id> is only authorized; capture it first …`                                          | 400, order changes ([Edit lock](admin.md#edit-lock))                                           |
+| Text                                                                                                                           | When                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `Order <id> has no open payment collection`                                                                                    | 404, `POST /admin/payment-links`                                                               |
+| `The open payment session of <provider> could not be canceled at that provider, so no payment link was created. …`             | 409 `payment_link_conflict`, `POST /admin/payment-links`                                       |
+| `The open payment already has a payment session of <provider> (status <status>) that can still take money; …`                  | 409 `payment_link_conflict`, `POST /admin/payment-links`                                       |
+| `The open payment of the order changed meanwhile. Try again. Nothing was changed.`                                             | 409 `payment_link_conflict`, `POST /admin/payment-links`                                       |
+| `The payment is being processed by another request. Please try again shortly.`                                                 | 409 `payment_link_busy`, payment link admin routes                                             |
+| `This is not a payment-link payment. Nothing was changed.` and further texts ending with `Nothing was changed.`                | 409 `payment_link_conflict`, abandoning ([Payment links](admin.md#payment-links))              |
+| `The PayPal provider is not registered`                                                                                        | 404, `GET /admin/paypal/status`                                                                |
+| `The workflow <id> can cancel a PayPal authorization or open a payment collection outside the payment link; use …`             | 400, `POST /admin/workflows-executions/:workflow_id/run` and `POST /admin/payment-collections` |
+| `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture …` | 400, `POST /admin/workflows-executions/:workflow_id/run`                                       |
+| `The PayPal payment of order <id> is only authorized; capture it first …`                                                      | 400, order changes ([Edit lock](admin.md#edit-lock))                                           |
 
 The abandon texts are: `This is not a payment-link payment.`,
 `This payment also belongs to the checkout of a cart, not only to a payment link.`, `The order is canceled.`,

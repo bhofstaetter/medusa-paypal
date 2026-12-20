@@ -21,6 +21,7 @@ import * as coreFlows from '@medusajs/medusa/core-flows';
 import { describe, expect, it, vi } from 'vitest';
 
 import defineMiddlewares from '../api/middlewares';
+import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/lib/call-budgets';
 
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
@@ -150,13 +151,15 @@ describe('workflow hooks and step ids of Medusa', () => {
     );
   });
 
-  it('retries a failed webhook 3 times unless the shop sets webhook_retries (call-budgets.ts WEBHOOK_LIMITS)', () => {
+  it('runs a failing webhook 3 times in total unless the shop sets webhook_retries (call-budgets.ts WEBHOOK_LIMITS)', () => {
     expect(readFileSync(join(medusaRoot, 'dist/api/hooks/payment/[provider]/route.js'), 'utf8')).toContain(
       'attempts: options.webhook_retries || 3,',
     );
+    expect(3 * WEBHOOK_LIMITS.budgetMs).toBe(180_000);
+    expect(Math.max(CALL_LIMITS.budgetMs, MONEY_POST_LIMITS.budgetMs, WEBHOOK_LIMITS.budgetMs)).toBeLessThan(120_000);
   });
 
-  it('cancelPaymentStep swallows the error of the provider (service.ts alertVoidFailed relies on it)', async () => {
+  it('cancelPaymentStep swallows the error of the provider (only a note: alertVoidFailed alerts before it and does not rely on this)', async () => {
     const error = vi.fn<(message: string) => void>();
     const container = createMedusaContainer();
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ error }));

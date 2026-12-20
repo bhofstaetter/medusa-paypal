@@ -496,6 +496,10 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   The workflow IDs are `create-or-update-order-payment-collection`, `create-order-payment-collection`,
   `confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
   `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit` and `cancel-payment-collection`.
+  Workflows that capture or refund a PayPal payment (`capture-payment-workflow`, `refund-payment-workflow`,
+  `refund-payments-workflow`, `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`,
+  `process-payment-workflow`, `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
+  `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
 - `POST /store/payment-collections/:id/payment-sessions` answers 400 for a collection with a payment link, whatever the
   provider, and for PayPal on an order collection without link. Other providers can pay order collections without link
   through the store API, as in plain Medusa; once you create a link for such a collection, that route is closed for it.

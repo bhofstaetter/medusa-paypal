@@ -10,10 +10,15 @@ import {
   confirmReturnRequestWorkflowId,
   createOrUpdateOrderPaymentCollectionWorkflowId,
   createOrderPaymentCollectionWorkflowId,
+  markPaymentCollectionAsPaidId,
+  processPaymentWorkflowId,
+  refundPaymentAndRecreatePaymentSessionWorkflowId,
   refundPaymentWorkflowId,
+  refundPaymentsWorkflowId,
   requestDraftOrderEditId,
 } from '@medusajs/medusa/core-flows';
 
+import { REFUND_OF_CANCELED_ORDER_WORKFLOW_ID } from './canceled-order-refund';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
@@ -66,12 +71,28 @@ const LOCKED_WORKFLOW_IDS = new Set([
   confirmDraftOrderEditWorkflowId,
   requestDraftOrderEditId,
   'cancel-payment-collection',
-  // the plugin's own routes guard these: full capture only, exclusive refund route
+]);
+
+// these move PayPal money: run directly they skip the full-capture-only guard, the exclusive refund route and the
+// completion lock (process-payment takes the amount from its input; mark-as-paid takes any provider_id)
+const MONEY_WORKFLOW_IDS = new Set([
   capturePaymentWorkflowId,
   refundPaymentWorkflowId,
+  refundPaymentsWorkflowId,
+  'refund-captured-payments-workflow', // core-flows does not export its id
+  refundPaymentAndRecreatePaymentSessionWorkflowId,
+  processPaymentWorkflowId,
+  markPaymentCollectionAsPaidId,
+  REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
 ]);
 
 export function assertWorkflowIsNotLocked(workflowId: string): void {
+  if (MONEY_WORKFLOW_IDS.has(workflowId)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `The workflow ${workflowId} can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`,
+    );
+  }
   if (LOCKED_WORKFLOW_IDS.has(workflowId)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
