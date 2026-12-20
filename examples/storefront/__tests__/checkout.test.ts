@@ -203,8 +203,8 @@ describe('completePayPalCheckout', () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('cartChanged');
   });
 
-  // The backend never clears the mark: after a capture whose answer was lost, a 400 before the next authorization keeps
-  // saying "do not pay again", until a completion reaches PayPal and records its answer
+  // The backend never clears the mark: after a capture whose answer was lost, every 400 keeps saying "do not pay again"
+  // while the session stays pending
   it('reports paymentPending for a cart-changed 400 while the session carries the payment mark', async () => {
     medusaFake.store.cart.retrieve.mockResolvedValue({
       cart: {

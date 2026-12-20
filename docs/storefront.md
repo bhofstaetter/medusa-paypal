@@ -129,10 +129,17 @@ Responses of `POST /store/carts/:id/complete`:
   - `status` is `authorized` or `captured`, or `status` is `pending` and `data.status` is none of `CREATED`, `SAVED`,
     `APPROVED`, `PAYER_ACTION_REQUIRED`: PayPal holds money or has not completed the payment yet (`PENDING`). Show the
     `onCompletionUnconfirmed` text: do not pay again.
-  - `status` is `pending` and `data.payment_requested_at` is set: the backend asked PayPal for the money and PayPal's
-    answer is not recorded yet. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well. The backend
-    never removes the mark, so after an answer that was lost, every 400 before the next authorization (sold out, cart
-    changed) gets this answer too, until a completion reaches PayPal and records its answer.
+  - `status` is `pending` and `data` has the key `payment_requested_at` (v0.3.0 left it as `null`): the backend asked
+    PayPal for the money. PayPal may have taken it. Show the `onCompletionUnconfirmed` text as well. The backend never
+    removes the key, so every 400 (sold out, cart changed) gets this answer while the session stays `pending`, also
+    after PayPal answered with a `PENDING` capture.
+  - After a shipping address change, every completion is refused before it reaches PayPal. The change went through only
+    because PayPal held no money at that moment ([PayPal holds money](#paypal-holds-money)). The buyer pays by starting
+    a new payment; the example starts one when the checkout page loads again. The backend replaces the marked session
+    only after PayPal shows no money for it, and answers `PayPal already holds a payment for this cart …` otherwise. If
+    a capture whose answer was lost still lands at PayPal after the change, no order follows: Medusa's completion after
+    the webhook is refused the same way. Reconciliation reports it after more than 1 hour as `capture-without-order`;
+    refund it in PayPal ([Money taken, but no order](troubleshooting.md#money-taken-but-no-order)).
   - Otherwise PayPal declined and nothing was charged. Show a notice and call `restart()`.
 - **Outcome unclear.** Retry the completion once inside `onApprove` (the example's `completeWithOneRetry`); if that
   fails too, throw from `onApprove`. The component then calls `onCompletionUnconfirmed`.
