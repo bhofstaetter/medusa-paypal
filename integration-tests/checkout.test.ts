@@ -641,7 +641,7 @@ medusaIntegrationTestRunner({
         await new Promise((resolve) => setTimeout(resolve, 1000));
         return refundedEvents;
       };
-      return { payment, refundCalls, refundTransactions, eventsSettled };
+      return { payment, orderId, refundCalls, refundTransactions, eventsSettled };
     }
 
     it('refunds the PayPal capture of a canceled order through the admin refund route, which Medusa refuses, once per idempotency key', async ({
@@ -749,6 +749,31 @@ medusaIntegrationTestRunner({
       expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);
       expect(await refundTransactions()).toEqual([-30, -30]);
       expect(await eventsSettled()).toEqual([{ id: payment.id }, { id: payment.id }]);
+    });
+
+    // The workflow is exported: a payment whose collection belongs to no order is refunded and nothing is booked
+    it('refunds and announces a payment whose collection belongs to no order', async ({ onTestFinished }) => {
+      const { payment, orderId, refundCalls, refundTransactions, eventsSettled } =
+        await canceledOrderPayment(onTestFinished);
+      const { data } = await getContainer()
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({ entity: 'payment', fields: ['payment_collection_id'], filters: { id: payment.id } });
+      await getContainer()
+        .resolve(ContainerRegistrationKeys.LINK)
+        .dismiss({
+          [Modules.ORDER]: { order_id: orderId },
+          [Modules.PAYMENT]: { payment_collection_id: data[0]?.payment_collection_id },
+        });
+
+      const { errors } = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({
+        input: { payment_id: payment.id, amount: 30, idempotency_key: 'orderless-1' },
+        throwOnError: false,
+      });
+
+      expect(errors).toEqual([]);
+      expect(refundCalls()).toHaveLength(1);
+      expect(await refundTransactions()).toEqual([]);
+      expect(await eventsSettled()).toEqual([{ id: payment.id }]);
     });
 
     it.each([
