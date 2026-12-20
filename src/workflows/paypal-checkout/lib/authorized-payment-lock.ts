@@ -18,6 +18,7 @@ import {
   deletePaymentSessionsWorkflowId,
   markPaymentCollectionAsPaidId,
   processPaymentWorkflowId,
+  refreshCartPromotionAdjustmentsWorkflowId,
   refreshCartItemsWorkflowId,
   refreshPaymentCollectionForCartWorkflowId,
   refundPaymentAndRecreatePaymentSessionWorkflowId,
@@ -90,7 +91,9 @@ const LOCKED_WORKFLOW_IDS = new Set([
   deleteOrderPaymentCollectionsId,
   // cart workflows delete the cart's sessions too, without the held check of the cart routes; when deletePayment refuses
   // because PayPal holds the money, Medusa keeps the raised collection amount (create-cart stays open: a new cart has no
-  // sessions)
+  // sessions). refresh-cart-promotion-adjustments deletes none but changes the cart's totals without refreshing the
+  // collection
+  refreshCartPromotionAdjustmentsWorkflowId,
   addShippingMethodToCartWorkflowId,
   addToCartWorkflowId,
   deleteLineItemsWorkflowId,

@@ -141,10 +141,15 @@ describe('locked workflows follow Medusa', () => {
     expect(deleting.filter((id) => id !== createCartWorkflowId && !isLocked(id))).toEqual([]);
   });
 
-  // a new cart has no payment sessions yet, so there is nothing to delete; refresh-cart-promotion-adjustments only
-  // runs the step update-cart-promotions, not the workflow of that name
-  it.each([createCartWorkflowId, refreshCartPromotionAdjustmentsWorkflowId])('leaves %s runnable', (id) => {
-    expect(isLocked(id)).toBe(false);
+  // a new cart has no payment sessions yet, so there is nothing to delete
+  it('leaves create-cart runnable', () => {
+    expect(isLocked(createCartWorkflowId)).toBe(false);
+  });
+
+  // it deletes no session, but changes the adjustments and totals of a cart whose PayPal payment may be held, without
+  // refreshing the collection and without the held check of the cart routes
+  it('rejects refresh-cart-promotion-adjustments', () => {
+    expect(isLocked(refreshCartPromotionAdjustmentsWorkflowId)).toBe(true);
   });
 
   it('locks only ids that Medusa or the plugin still registers', () => {
