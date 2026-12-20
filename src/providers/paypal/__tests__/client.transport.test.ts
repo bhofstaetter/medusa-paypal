@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
 import { PayPalClient, isUnknownToPayPal } from '../client';
+import { DELETE_LIMITS } from '../lib/call-budgets';
 import PayPalProviderService from '../service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
@@ -564,37 +565,46 @@ describe('call limits of the provider clients', () => {
 
   // Medusa deletes old sessions under a cart lock that expires after 10 s (create-payment-sessions and the cart
   // workflows, core-flows 2.24.1); past it a completion could charge the session deletePayment found unpaid
-  it('the client of deletePayment reads the order, voids and checks the void within 10 s', async () => {
-    let timeoutMs = 0;
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-      timeoutMs = ms;
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(), ms);
-      return controller.signal;
-    });
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-    // PayPal answers the order read just before its timeout, and then neither the void nor the check after it
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      if (url.endsWith('/v1/oauth2/token')) {
-        return json(recordedToken);
-      }
-      if (url.endsWith('/v2/checkout/orders/ORDER1')) {
-        await new Promise((resolve) => setTimeout(resolve, timeoutMs - 1));
-        return json(order('COMPLETED', authorizedPayments));
-      }
-      return new Promise((_resolve, reject) =>
-        init.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
-      );
-    });
-    const { service } = createService();
-    const started = Date.now();
+  it.each([
+    ['', 0],
+    [', after a token that took its whole timeout', 1],
+  ])(
+    'the client of deletePayment reads the order, voids and checks the void within 10 s%s',
+    async (_name, slowToken) => {
+      // the rest of the 10 s is left for Medusa's own steps under the same lock
+      expect(3 * DELETE_LIMITS.budgetMs + 2500).toBeLessThanOrEqual(10_000);
+      let timeoutMs = 0;
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        timeoutMs = ms;
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      // PayPal answers the order read just before its timeout, and then neither the void nor the check after it
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (url.endsWith('/v1/oauth2/token')) {
+          await new Promise((resolve) => setTimeout(resolve, slowToken * (timeoutMs - 1)));
+          return json(recordedToken);
+        }
+        if (url.endsWith('/v2/checkout/orders/ORDER1')) {
+          await new Promise((resolve) => setTimeout(resolve, timeoutMs - 1));
+          return json(order('COMPLETED', authorizedPayments));
+        }
+        return new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      });
+      const { service } = createService();
+      const started = Date.now();
 
-    const deleted = service.deletePayment({ data: sessionData() });
-    await vi.runAllTimersAsync();
-    await deleted;
+      const deleted = service.deletePayment({ data: sessionData({ status: 'COMPLETED' }) }).catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await deleted;
 
-    expect(Date.now() - started).toBeLessThan(10_000);
-  });
+      expect(Date.now() - started).toBeLessThanOrEqual(3 * DELETE_LIMITS.budgetMs);
+    },
+  );
 });

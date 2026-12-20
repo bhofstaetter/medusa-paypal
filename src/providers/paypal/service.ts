@@ -55,7 +55,7 @@ import { reauthorize } from './lib/reauthorize';
 import { confirmExternalRefund, createRefund } from './lib/refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './lib/refunds';
 import { resultAfterRefusal } from './lib/refusal';
-import { optionalString, requireIntent, requireString, sessionDataOf } from './lib/session-data';
+import { mayHoldMoney, optionalString, requireIntent, requireString, sessionDataOf } from './lib/session-data';
 import type { Intent, PayPalOptions, PayPalOrder, PayPalOrderPayment } from './lib/types';
 import { voidAuthorization } from './lib/void-authorization';
 import {
@@ -398,7 +398,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
     const orderId = optionalString(input.data, 'paypal_order_id');
-    if (orderId) {
+    if (orderId && mayHoldMoney(input.data)) {
       await this.releaseAuthorization(input.data ?? {}, orderId);
     }
     const sessionId = optionalString(input.data, 'session_id');

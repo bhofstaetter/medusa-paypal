@@ -16,6 +16,16 @@ type Field =
   | 'funding_source'
   | 'approve_url';
 
+const ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
+
+// The provider marks a session (payment_requested_at) before it asks PayPal for money; an unmarked session whose
+// PayPal order is still before payment can hold none
+export function mayHoldMoney(data: Record<string, unknown> | null | undefined): boolean {
+  return (
+    typeof data?.['payment_requested_at'] === 'string' || !ORDER_STATUSES_BEFORE_PAYMENT.has(String(data?.['status']))
+  );
+}
+
 export function optionalString(data: Record<string, unknown> | undefined, field: Field): string | undefined {
   const value = data?.[field];
   return typeof value === 'string' && value !== '' ? value : undefined;

@@ -296,7 +296,9 @@ describe('deletePayment', () => {
     mockPayPal(getOrder(order('COMPLETED', capturedPayments)));
     const { service, logged } = createService();
 
-    await expect(service.deletePayment({ data: sessionData() })).rejects.toThrow('holds capture CAP1');
+    await expect(service.deletePayment({ data: sessionData({ status: 'COMPLETED' }) })).rejects.toThrow(
+      'holds capture CAP1',
+    );
 
     expect(logged).toEqual([
       '[paypal] ALERT delete {"session_id":"payses_1","paypal_order_id":"ORDER1","capture_id":"CAP1"}',

@@ -18,3 +18,4 @@ export type { ReconcileRequest } from './lib/webhook';
 export type { PayPalAlert } from './lib/alerts';
 export type { PayPalSessionData } from './lib/checkout-details';
 export { voidAuthorization } from './lib/void-authorization';
+export { mayHoldMoney } from './lib/session-data';

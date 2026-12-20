@@ -1,7 +1,7 @@
 import type { ILockingModule, IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 
-import { heldPaymentOf, isUnknownToPayPal, pathId } from '../../../providers/paypal/client';
+import { heldPaymentOf, isUnknownToPayPal, mayHoldMoney, pathId } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { executeLocked } from './execute-locked';
 import type { SessionWriter } from './funding-source';
@@ -23,7 +23,6 @@ const SESSION_FIELDS = ['id', 'provider_id', 'data'];
 const LOCK_TIMEOUT_SECONDS = 30;
 const CART_REFUSAL =
   'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again';
-const ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 
 async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: string): Promise<Session[]> {
   if (holder === 'cart') {
@@ -51,9 +50,7 @@ function isMarked(session: Session): boolean {
 // Unpaid sessions without the mark stay unchecked on purpose, so cart changes before the charge cost no PayPal call
 function paidPayPalOrderIdOf(session: Session): string[] {
   const orderId = session?.data?.['paypal_order_id'];
-  const paid =
-    session?.provider_id === PAYPAL_PROVIDER_ID &&
-    (isMarked(session) || !ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data?.['status'])));
+  const paid = session?.provider_id === PAYPAL_PROVIDER_ID && mayHoldMoney(session.data);
   return paid && typeof orderId === 'string' ? [orderId] : [];
 }
 
