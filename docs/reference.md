@@ -53,11 +53,13 @@ storage) their requests fail (`src/admin/lib/request-json.ts`). On Medusa's refu
   400 case the collection is already marked as a payment link and no mail goes out. Fix the variable, restart and call
   again; the link keeps its token.
 - `POST /admin/payment-links/:id/abandon` answers 409 with a reason if nothing was changed.
-- `POST /admin/payments/:id/refund` also works on canceled orders and blocks concurrent refunds of the same payment: a
-  second refund waits up to 30 s and then answers 409 `payment_refund_busy` (on the Postgres locking provider after
-  about 35 s, [Locking providers](setup.md#locking-providers)). A second refund whose client hangs up while it waits is
-  not started. It takes no turn behind the locked jobs of reconciliation
-  ([Reconciliation load](operations.md#reconciliation-load)).
+- `POST /admin/payments/:id/refund` of a PayPal payment also works on canceled orders and blocks concurrent refunds of
+  the same payment: a second refund waits up to 30 s and then answers 409 `payment_refund_busy` (on the Postgres locking
+  provider after about 35 s, [Locking providers](setup.md#locking-providers)). A second refund whose client hangs up
+  while it waits is not started. It takes no turn behind the locked jobs of reconciliation; instead at most 2 refunds of
+  PayPal payments run at once per backend process, a third answers 409 `payment_refund_busy` at once with its own text
+  ([Reconciliation load](operations.md#reconciliation-load)). Refunds of other providers' payments stay Medusa's
+  unchanged.
 
 The store routes for the payment link page: [Payment link page](storefront.md#payment-link-page). The store routes the
 plugin guards: [PayPal holds money](storefront.md#paypal-holds-money) and
@@ -355,6 +357,7 @@ The abandon texts are: `This is not a payment-link payment.`,
 | `PayPal order <id> returned no payment`                                                        | Completion; PayPal's answer holds neither capture nor authorization                         |
 | `PayPal refund needs an idempotency key`                                                       | Refund without key                                                                          |
 | `Another refund of payment <id> is still running, this refund was not started; …`              | 409 `payment_refund_busy`, refund while another runs ([Refund](admin.md#refund))            |
+| `2 refunds of PayPal payments are already running in this server process, this refund was …`   | 409 `payment_refund_busy`, a third refund at once ([Refund](admin.md#refund))               |
 | `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`         | 400, PayPal refused the refund                                                              |
 | `PayPal refund <id> of capture <id> ended with status <status>`                                | PayPal answered `FAILED` or `CANCELLED`                                                     |
 | `PayPal holds refund <id> that Medusa has not booked; …`                                       | 400, refund while an unrecorded PayPal refund exists                                        |

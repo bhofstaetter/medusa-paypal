@@ -84,11 +84,16 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
   `payment_refund_busy` and the text `Another refund of payment <id> is still running, this refund was not started; …`.
   Nothing was refunded. Check, then send again. A refund whose request is aborted while it waits (page closed,
   connection lost) is not started either. A refund aborted after it started may still have refunded: check first.
+- At most 2 refunds of PayPal payments run at once per backend process. A third answers 409 `payment_refund_busy` at
+  once with the text
+  `2 refunds of PayPal payments are already running in this server process, this refund was not started; …`. Nothing was
+  refunded; send it again a few seconds later.
 - Medusa refuses more than captured minus refunded. If PayPal refuses, for example during a dispute, the backend answers
   400 `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`. No money moved.
-- The plugin also refunds on canceled orders through this route, although Medusa itself would refuse there. It records
-  the refund in the order's transactions and fires `payment.refunded`. Unlike Medusa's own refund, it books no credit
-  line for the part of the refund that exceeds what the order owes the customer.
+- The plugin also refunds PayPal payments on canceled orders through this route, although Medusa itself would refuse
+  there (it still refuses for other providers). It records the refund in the order's transactions and fires
+  `payment.refunded`. Unlike Medusa's own refund, it books no credit line for the part of the refund that exceeds what
+  the order owes the customer.
 - **Do not cancel an order while a refund of the same order is running.** The cancel route and
   `POST /admin/workflows-executions/cancel-order/run` refund without the lock against concurrent refunds. If they
   overlap with another refund of the same payment, Medusa can lose a refund ID. The lock against unrecorded PayPal
