@@ -1,7 +1,9 @@
+import type { ICachingModuleService, ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
+import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation';
 import {
   findPayPalSessionsByPayPalIds,
   findPayPalSessionsToReconcile,
@@ -111,6 +113,21 @@ medusaIntegrationTestRunner({
         inSixHours: true,
         afterSixHours: false,
       });
+    });
+
+    // Runs with every locking provider; on Postgres (LOCKING_POSTGRES=true) an acquire row of a dead owner would stop the run
+    it('runs although a lock row of a dead run is left (a restart in the middle of a run)', async () => {
+      const container = getContainer();
+      await seedStore(container);
+      fakePayPal();
+      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      await locking.acquire('paypal-reconciliation', { ownerId: 'dead', expire: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+
+      await reconcilePayPalPayments(container, {});
+
+      const cache = container.resolve<ICachingModuleService>(Modules.CACHING);
+      expect(await cache.get({ key: 'paypal:reconciliation:last-run' })).toMatchObject({ succeeded: true });
     });
   },
 });

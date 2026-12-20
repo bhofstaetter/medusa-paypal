@@ -268,12 +268,12 @@ describe('reconcilePayPalPayments', () => {
     });
   });
 
-  it('holds the lock for an hour at most and releases it after the run, also after a failure', async () => {
+  it('releases the lock after the run, also after a failure', async () => {
     const { container, registrations, fetchStub } = setup([sessionRow()], { ORDER1: paypalOrder({}) });
     vi.stubGlobal('fetch', fetchStub);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
     const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
-    const acquire = vi.spyOn(locking, 'acquire');
+    const execute = vi.spyOn(locking, 'execute');
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers a graph function
     const graph = registrations[ContainerRegistrationKeys.QUERY] as { graph: () => Promise<unknown> };
     graph.graph = async () => {
@@ -282,8 +282,9 @@ describe('reconcilePayPalPayments', () => {
 
     await expect(reconcilePayPalPayments(container, ENV)).rejects.toThrow('database down');
 
-    expect({ acquire: acquire.mock.calls, held: [...locking.held] }).toEqual({
-      acquire: [['paypal-reconciliation', { ownerId: expect.any(String), expire: 3600 }]],
+    // execute, not acquire: on Postgres a row of an acquire that a restart left would stop every later run
+    expect({ keys: execute.mock.calls.map(([key]) => key), held: [...locking.held] }).toEqual({
+      keys: ['paypal-reconciliation'],
       held: [],
     });
   });

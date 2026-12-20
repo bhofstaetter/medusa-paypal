@@ -13,6 +13,7 @@ export { assertPayPalHoldsNoPaymentOf } from './lib/held-payment-lock';
 export type { PaymentHolder } from './lib/held-payment-lock';
 export { withCompletionOfCollectionLocked } from './lib/completion-lock';
 export { executeLocked } from './lib/execute-locked';
+export { executeOnce } from './lib/execute-once';
 export { recordCartFundingSource, recordPayPalFundingSource } from './lib/funding-source';
 export { PAYPAL_PROVIDER_ID, payPalClientOf, payPalSettingsOf, payPalWebhookIdOf } from './lib/provider';
 export { deleteUnauthorizedPayPalSessionsOf } from './lib/stale-sessions';

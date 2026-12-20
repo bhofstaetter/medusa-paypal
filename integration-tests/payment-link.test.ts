@@ -493,6 +493,7 @@ medusaIntegrationTestRunner({
       });
     });
 
+    // Runs with every locking provider; with LOCKING_POSTGRES=true (the example backend then uses the Postgres one) against it
     it('takes its lock the way Medusa does: excluded by a holder from acquire, free again after the job', async () => {
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });

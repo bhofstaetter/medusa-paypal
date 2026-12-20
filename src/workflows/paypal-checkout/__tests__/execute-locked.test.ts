@@ -1,7 +1,16 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS } from '../../../providers/paypal/lib/call-budgets';
+import {
+  CALL_LIMITS,
+  CHECK_LIMITS,
+  DELETE_LIMITS,
+  MONEY_POST_LIMITS,
+  WEBHOOK_LIMITS,
+} from '../../../providers/paypal/lib/call-budgets';
 import { LOCK_TTL_SECONDS, executeLocked } from '../lib/execute-locked';
 
 afterEach(() => vi.useRealTimers());
@@ -170,27 +179,70 @@ describe('executeLocked', () => {
     expect({ heldWhileWaiting, first: events[0] }).toEqual({ heldWhileWaiting: [], first: 'take a' });
   });
 });
-// The ttl is not renewed: the PayPal calls one job makes one after the other (their budgets, call-budgets.ts) must end
-// well inside it. A new PayPal call in one of these jobs belongs in its sum.
+describe('a release that fails', () => {
+  it('is tried once more, then named with key and owner and the SQL that removes a Postgres row', async () => {
+    const warn = vi.fn<(message: string) => void>();
+    const release = vi.fn<() => Promise<boolean>>(() => Promise.reject(OUTAGE));
+    const locking = { ...lockingOf(), release };
+
+    await executeLocked(locking, 'k', async () => 'done', { timeout: 0, logger: { warn } });
+
+    expect(release.mock.calls.length).toBe(2);
+    expect(warn.mock.calls[0]?.[0]).toMatch(
+      /^\[paypal\] lock k of owner [0-9a-f-]{36} not released .*Postgres locking provider keeps the row until it is deleted: DELETE FROM locking WHERE owner_id = '[0-9a-f-]{36}'$/,
+    );
+  });
+});
+
+// The ttl is not renewed: the PayPal calls that one job makes one after the other must end well inside it. Every sum is
+// made of the exported limits (call-budgets.ts), so a changed limit fails here; a new PayPal call in a job needs its entry.
+const CALL = CALL_LIMITS;
+const CHECK = CHECK_LIMITS;
+const DELETE = DELETE_LIMITS;
+const MONEY = MONEY_POST_LIMITS;
+const WEBHOOK = WEBHOOK_LIMITS;
+
+const sum = (...calls: { budgetMs: number }[]) => calls.reduce((total, { budgetMs }) => total + budgetMs, 0);
+
 describe('the ttl of the lock', () => {
+  const limits = { CALL, CHECK, DELETE, MONEY, WEBHOOK };
+
+  it.each(Object.entries(limits))('%s has a finite budget', (_name, limit) => {
+    expect(Number.isFinite((limit as { budgetMs?: number }).budgetMs)).toBe(true);
+  });
+
   const jobs = {
-    // authorizePayment: read order, authorize or capture, read order again after a 422; a failed payment is voided (DELETE) and read
-    'completion of a payment link':
-      CALL_LIMITS.budgetMs +
-      MONEY_POST_LIMITS.budgetMs +
-      CALL_LIMITS.budgetMs +
-      DELETE_LIMITS.budgetMs +
-      CALL_LIMITS.budgetMs,
-    // read the open session, delete the old session at PayPal, create the new order
-    'start of a PayPal session of a payment link': CALL_LIMITS.budgetMs + DELETE_LIMITS.budgetMs + CALL_LIMITS.budgetMs,
-    // cancel at PayPal: read, void
-    'abandon of a payment link': CALL_LIMITS.budgetMs + DELETE_LIMITS.budgetMs,
-    // the checks run in parallel: one call
-    'check of a held PayPal payment': CALL_LIMITS.budgetMs,
-    // refund and capture are not under an acquire lock (execute renews)
+    // authorizePayment (also mark-as-paid): read order, authorize or capture, read again after a 422; then a void and its read
+    'completion of a payment link': sum(CALL, MONEY, CALL, DELETE, CALL),
+    // read the session at PayPal, delete the old sessions at PayPal (3 calls each), create the order
+    'start of a PayPal session of a payment link': sum(CALL, DELETE, DELETE, DELETE, CALL),
+    // the check, cancelPayment (read, void)
+    'abandon of a payment link': sum(CHECK, CALL, DELETE),
+    // the held check and the guard of the deletion of a collection: calls in parallel, one budget
+    'check of a held PayPal payment': sum(CHECK),
+    // issue-token deletes the sessions of other providers (3 calls each)
+    'issue of a payment link': sum(DELETE, DELETE, DELETE),
+    // reconciliation voids an authorization without order: cancelPayment (read, void) or the void alone
+    'void of a reconciliation': sum(CALL, DELETE),
   };
 
   it.each(Object.entries(jobs))('outlasts the worst case of the %s by a quarter', (_name, worstMs) => {
     expect(worstMs * 1.25).toBeLessThanOrEqual(LOCK_TTL_SECONDS * 1000);
+  });
+
+  it('is not undercut by a client without limits in the code that runs under a lock', () => {
+    const roots = ['src/workflows/payment-links', 'src/workflows/paypal-reconciliation/lib/reconcile.ts', 'src/api'];
+    const files = roots.flatMap((root) =>
+      statSync(root).isDirectory()
+        ? readdirSync(root, { recursive: true, encoding: 'utf8' })
+            .filter((file) => file.endsWith('.ts') && !file.includes('__tests__'))
+            .map((file) => join(root, file))
+        : [root],
+    );
+    // reconcile.ts builds the client of its read-only calls without limits on purpose (no lock of Medusa around them)
+    const unlimited = files.filter(
+      (file) => !file.endsWith('reconcile.ts') && /payPalClientOf\([^,()]*\)/.test(readFileSync(file, 'utf8')),
+    );
+    expect(unlimited).toEqual([]);
   });
 });

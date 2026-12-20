@@ -6,9 +6,23 @@ loadEnv(process.env.NODE_ENV || 'development', process.cwd());
 // Several backend processes share locks, events and workflows only through Redis: docs/setup.md#redis
 const redisUrl = process.env.REDIS_URL;
 
+// The integration tests run the locking of the plugin against Medusa's Postgres locking provider with LOCKING_POSTGRES=true
+// (without Redis); it differs from the others: its acquire rows never expire for another owner
+const lockingPostgres = !redisUrl && process.env.LOCKING_POSTGRES === 'true';
+
 module.exports = defineConfig({
   plugins: [{ resolve: '@bhofstaetter/medusa-paypal', options: {} }],
   modules: [
+    ...(lockingPostgres
+      ? [
+          {
+            resolve: '@medusajs/medusa/locking',
+            options: {
+              providers: [{ resolve: '@medusajs/medusa/locking-postgres', id: 'locking-postgres', is_default: true }],
+            },
+          },
+        ]
+      : []),
     ...(redisUrl
       ? [
           {

@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/frame
 import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflowId, deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
+import { CHECK_LIMITS } from '../providers/paypal/lib/call-budgets';
 import { assertStoreSessionIsAllowed, withoutPaymentLinkTokens } from '../workflows/payment-links';
 import {
   REFUND_BUSY_CODE,
@@ -93,7 +94,7 @@ function requireCapturedPayPalPayment(target: OrderEditTarget) {
 const DELETE_COLLECTION_REFUSAL =
   'PayPal already holds a payment for this payment collection, so it cannot be deleted. Wait until Medusa records the payment (the buyer completes the payment link again or PayPal sends its webhook)';
 
-const HELD_PAYMENT_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
+const HELD_PAYMENT_CHECK_LIMITS = CHECK_LIMITS;
 
 function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: string) {
   return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {

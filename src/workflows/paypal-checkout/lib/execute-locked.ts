@@ -17,7 +17,7 @@ const RETRY_INTERVAL_MS = 300;
 // A lock that is still taken at the timeout is "busy" without reading a text of Medusa; the error of the provider is its cause
 export async function acquireLocked(locking: Locking, keys: string | string[], ownerId: string, options: Options) {
   const giveUpAt = Date.now() + options.timeout * 1000;
-  // the same order everywhere, so two callers of several keys cannot wait for each other
+  // the same order everywhere (the Postgres provider takes the keys one after the other); each failed attempt gives back below
   const ordered = Array.isArray(keys) ? keys.toSorted() : keys;
   for (;;) {
     try {
@@ -39,11 +39,16 @@ export async function acquireLocked(locking: Locking, keys: string | string[], o
 }
 
 export async function releaseLocked(locking: Locking, keys: string | string[], ownerId: string, logger?: Logger) {
-  // the job is done (a refund may have happened): a failing release must not hide that, the ttl ends the lock
-  const released = await locking.release(keys, { ownerId }).catch((error: unknown) => {
-    logger?.warn(`[paypal] lock of ${String(keys)} not released, it ends with its ttl: ${String(error)}`);
-    return true;
-  });
+  // the job is done (a refund may have happened): a failing release must not hide that. One retry for a blip
+  const release = () => locking.release(keys, { ownerId });
+  const released = await release()
+    .catch(release)
+    .catch((error: unknown) => {
+      logger?.warn(
+        `[paypal] lock ${String(keys)} of owner ${ownerId} not released (${String(error)}). In memory and on Redis it ends with its ttl of ${LOCK_TTL_SECONDS} s; the Postgres locking provider keeps the row until it is deleted: DELETE FROM locking WHERE owner_id = '${ownerId}'`,
+      );
+      return true;
+    });
   // every locking provider answers false for a lock that expired or that another owner holds
   if (!released) {
     logger?.warn(`[paypal] lock of ${String(keys)} was lost before the job ended, the job ran partly without it`);

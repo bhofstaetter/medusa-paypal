@@ -121,8 +121,9 @@ const MONEY_WORKFLOW_IDS = new Set([
   REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
 ]);
 
-// The lock of these is owned by the transaction id of the run, so a run by id (/admin/workflows-executions/:id/run) of the
-// same transaction could re-enter it; they run from the storefront and admin routes of the payment link only
+// The three workflows with a lock step own it by the transaction id of the run, so a run by id
+// (/admin/workflows-executions/:id/run) of the same transaction could re-enter it; all four run from the routes of the
+// payment link only (create-payment-link takes its lock inside a step with a random owner, but belongs to the same set)
 const PAYMENT_LINK_WORKFLOW_IDS = new Set([
   'create-payment-link',
   'start-payment-link-pay-pal-session',

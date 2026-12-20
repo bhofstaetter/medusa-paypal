@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import type { ILockingModule, IPaymentModuleService, Logger, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows';
@@ -13,8 +11,10 @@ import {
   voidAuthorization,
 } from '../../../providers/paypal/client';
 import type { PayPalAlert, PayPalClient, ReconcileRequest } from '../../../providers/paypal/client';
+import { DELETE_LIMITS } from '../../../providers/paypal/lib/call-budgets';
 import {
   emitPayPalAlert,
+  executeOnce,
   isOrderOfPaymentCanceled,
   payPalClientOf,
   refundPaymentExclusively,
@@ -69,7 +69,8 @@ async function voidOrphanedAuthorization(
   }
   const authorizationId = paypalFactsOf(order).activeAuthorization?.id;
   if (authorizationId) {
-    await voidAuthorization(client, session.id, authorizationId);
+    // under the completion lock: a call with a budget
+    await voidAuthorization(payPalClientOf(container, DELETE_LIMITS) ?? client, session.id, authorizationId);
   }
 }
 
@@ -308,7 +309,8 @@ async function reconcileSessionNow(
   }
 }
 
-const SESSION_LOCK_EXPIRE_SECONDS = 10 * 60;
+// The shortest wait of execute (the Postgres provider waits at least 1 s): a lock that is still taken means skip
+const SKIP_AFTER_SECONDS = 1;
 
 // The hourly run and a webhook can name the same session at once; one reconciles it, the other skips it
 async function reconcileSession(
@@ -318,19 +320,13 @@ async function reconcileSession(
   now: Date,
   autoVoid: boolean,
 ) {
-  const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-  const key = `paypal-reconciliation:${session.id}`;
-  const ownerId = randomUUID();
-  try {
-    await locking.acquire(key, { ownerId, expire: SESSION_LOCK_EXPIRE_SECONDS });
-  } catch {
-    return;
-  }
-  try {
-    await reconcileSessionNow(container, client, session, now, autoVoid);
-  } finally {
-    await locking.release(key, { ownerId }).catch(() => undefined);
-  }
+  // Only the plugin takes this key: execute, so a restart mid-run leaves no row that blocks the session on Postgres
+  await executeOnce(
+    container.resolve<ILockingModule>(Modules.LOCKING),
+    `paypal-reconciliation:${session.id}`,
+    () => reconcileSessionNow(container, client, session, now, autoVoid),
+    { timeout: SKIP_AFTER_SECONDS },
+  );
 }
 
 // Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
@@ -363,7 +359,6 @@ function autoVoidOf(container: MedusaContainer, env: Env) {
   }
   return flagOf('PAYPAL_RECONCILIATION_AUTO_VOID', env.PAYPAL_RECONCILIATION_AUTO_VOID) !== false;
 }
-const RUN_LOCK_EXPIRE_SECONDS = 60 * 60;
 
 export async function reconcilePayPalPayments(container: MedusaContainer, env: Env, now = new Date()) {
   const client = payPalClientOf(container);
@@ -373,24 +368,27 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const autoVoid = autoVoidOf(container, env);
   const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-  const ownerId = randomUUID();
-  try {
-    await locking.acquire(RUN_LOCK, { ownerId, expire: RUN_LOCK_EXPIRE_SECONDS });
-  } catch (error) {
-    logger.warn(`[paypal] reconciliation skipped: the previous run is still going (${errorMessageOf(error)})`);
-    return;
-  }
-  let succeeded = false;
-  try {
-    await checkWebhookSubscription(container, client, now);
-    const changed = await changedSessionsOf(container, client, now);
-    const selected = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
-    const sessions = [...new Map([...selected, ...changed].map((session) => [session.id, session])).values()];
-    await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
-    succeeded = true;
-  } finally {
-    await recordReconciliationRun(container, now, succeeded);
-    await locking.release(RUN_LOCK, { ownerId }).catch(() => undefined);
+  // Only the plugin takes this key: execute, so a restart mid-run leaves no row that stops every later run on Postgres
+  const outcome = await executeOnce(
+    locking,
+    RUN_LOCK,
+    async () => {
+      let succeeded = false;
+      try {
+        await checkWebhookSubscription(container, client, now);
+        const changed = await changedSessionsOf(container, client, now);
+        const selected = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
+        const sessions = [...new Map([...selected, ...changed].map((session) => [session.id, session])).values()];
+        await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
+        succeeded = true;
+      } finally {
+        await recordReconciliationRun(container, now, succeeded);
+      }
+    },
+    { timeout: SKIP_AFTER_SECONDS },
+  );
+  if ('busy' in outcome) {
+    logger.warn(`[paypal] reconciliation skipped: the previous run is still going (${errorMessageOf(outcome.busy)})`);
   }
 }
 

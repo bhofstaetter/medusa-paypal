@@ -140,7 +140,18 @@ export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
 export function lockingOf() {
   const held = new Set<string>();
   return {
-    execute: async (_keys: string, job: () => Promise<unknown>) => job(),
+    // a key that is held is refused at once, as a lock whose timeout is over
+    execute: async (key: string, job: () => Promise<unknown>) => {
+      if (held.has(key)) {
+        throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
+      }
+      held.add(key);
+      try {
+        return await job();
+      } finally {
+        held.delete(key);
+      }
+    },
     acquire: async (key: string) => {
       if (held.has(key)) {
         throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);

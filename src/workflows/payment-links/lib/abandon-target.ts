@@ -3,6 +3,7 @@ import { MathBN, MedusaError } from '@medusajs/framework/utils';
 
 import { PayPalApiError, pathId } from '../../../providers/paypal/client';
 import type { PayPalClient, PayPalOrder } from '../../../providers/paypal/client';
+import { CHECK_LIMITS } from '../../../providers/paypal/lib/call-budgets';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from './abandon';
 import type { AbandonableCollection } from './abandon';
 import { findOpenCollectionOfOrderIfAny } from './collections';
@@ -27,7 +28,7 @@ const COLLECTION_FIELDS = [
   'payments.data',
 ];
 
-export const PAYPAL_CHECK_LIMITS = { timeoutMs: 5000, retries: 0 };
+export const PAYPAL_CHECK_LIMITS = CHECK_LIMITS;
 
 type PayPal = Pick<PayPalClient, 'request'>;
 

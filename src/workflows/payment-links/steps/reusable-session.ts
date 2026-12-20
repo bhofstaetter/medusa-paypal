@@ -1,7 +1,7 @@
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
-import { PayPalApiError, pathId } from '../../../providers/paypal/client';
+import { CALL_LIMITS, PayPalApiError, pathId } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { PAYPAL_PROVIDER_ID, payPalClientOf } from '../../paypal-checkout';
 import { findCollectionByToken } from '../lib/collections';
@@ -39,7 +39,9 @@ export const reusablePaymentLinkSessionStep = createStep(
     const data = pendingSessionOf(collection, PAYPAL_PROVIDER_ID)?.data;
     const orderId = data?.['paypal_order_id'];
     const status =
-      typeof orderId === 'string' ? await orderStatusAtPayPal(payPalClientOf(container), orderId) : undefined;
+      typeof orderId === 'string'
+        ? await orderStatusAtPayPal(payPalClientOf(container, CALL_LIMITS), orderId)
+        : undefined;
     if (status === 'COMPLETED') {
       throw paymentLinkConflict('PayPal has already completed the payment for this link');
     }

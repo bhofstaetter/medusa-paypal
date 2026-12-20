@@ -1,5 +1,8 @@
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
 import { MedusaError } from '@medusajs/framework/utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refundPaymentExclusively } from '../index';
 
@@ -7,7 +10,38 @@ const lockFree = { execute: async <T>(_keys: string | string[], job: () => Promi
 // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:123 (execute); acquire says other things
 const lockTimedOut = { execute: () => Promise.reject(new Error('Timed-out acquiring lock.')) };
 
+afterEach(() => vi.useRealTimers());
+
 describe('refundPaymentExclusively', () => {
+  it('does not start the refund while another refund of the payment holds the lock (real in-memory locking provider)', async () => {
+    vi.useFakeTimers();
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the provider class of Medusa has no public export
+    const { InMemoryLockingProvider } = createRequire(join(process.cwd(), 'package.json'))(
+      '@medusajs/locking/dist/providers/in-memory',
+    ) as {
+      InMemoryLockingProvider: new () => {
+        execute: <T>(keys: string, job: () => Promise<T>, args: { timeout: number }) => Promise<T>;
+      };
+    };
+    const locking = new InMemoryLockingProvider();
+    let finishOther: (() => void) | undefined;
+    const other = locking.execute('payment-refund:pay_1', () => new Promise<void>((done) => (finishOther = done)), {
+      timeout: 1,
+    });
+    const refund = vi.fn<() => Promise<string>>(async () => 'refunded');
+
+    const second = refundPaymentExclusively(locking, 'pay_1', refund).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(31_000);
+    const refused = await second;
+    finishOther?.();
+    await other;
+
+    expect({ refused, started: refund.mock.calls.length }).toEqual({
+      refused: expect.objectContaining({ code: 'payment_refund_busy' }),
+      started: 0,
+    });
+  });
+
   it('returns the result of the refund', async () => {
     await expect(refundPaymentExclusively(lockFree, 'pay_1', async () => 'refunded')).resolves.toBe('refunded');
   });
@@ -57,7 +91,7 @@ describe('refundPaymentExclusively', () => {
       'refunded',
     );
     expect(warn.mock.calls).toEqual([
-      ['[paypal] lock payment-refund:pay_1 could not be released after the refund: Error: ECONNREFUSED'],
+      ['[paypal] lock payment-refund:pay_1 was lost or could not be released after the job: Error: ECONNREFUSED'],
     ]);
   });
 });
