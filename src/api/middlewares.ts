@@ -26,7 +26,7 @@ import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkou
 const CaptureBody = z.object({ amount: z.number().optional() });
 const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(), z.unknown()).optional() });
 // what the refund of a canceled order takes from the request, after Medusa's authentication and body validator
-const RefundRequest = z.object({
+export const RefundRequest = z.object({
   auth_context: z.object({ actor_id: z.string() }),
   validatedBody: z.object({
     amount: z.number().optional(),
@@ -108,18 +108,22 @@ function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: st
   };
 }
 
+// Every answer ends in res.end: json and send call it, and so does an error handler. "close" would fire before the end of
+// the route if the client aborts, "finish" never fires on a socket that is already gone
 function answeredOf(res: MedusaResponse): Promise<void> {
   return new Promise((resolve) => {
-    const send = res.json.bind(res);
-    res.json = (body: unknown) => {
-      resolve();
-      return send(body);
-    };
+    const end = res.end.bind(res);
+    // res.end has three overloads; the arguments pass through unchanged
+    Object.assign(res, {
+      end: (...args: unknown[]): unknown => {
+        resolve();
+        return Reflect.apply(end, res, args);
+      },
+    });
   });
 }
 
 async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
-  // Route and error handling answer via res.json; "close" would fire before the end of the route if the client aborts
   const answered = answeredOf(res);
   const deps = {
     query: req.scope.resolve(ContainerRegistrationKeys.QUERY),

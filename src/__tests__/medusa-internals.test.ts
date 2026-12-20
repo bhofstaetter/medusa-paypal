@@ -20,7 +20,7 @@ import { WorkflowResponse, createHook, createWorkflow } from '@medusajs/framewor
 import * as coreFlows from '@medusajs/medusa/core-flows';
 import { describe, expect, it, vi } from 'vitest';
 
-import defineMiddlewares from '../api/middlewares';
+import defineMiddlewares, { RefundRequest } from '../api/middlewares';
 import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/lib/call-budgets';
 
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
@@ -255,6 +255,15 @@ describe('routes of Medusa that the plugin extends', () => {
     });
     expect(routes.length).toBeGreaterThan(20);
     expect(missing).toStrictEqual([]);
+  });
+
+  it('validates the refund body with the keys the refund of a canceled order passes on (middlewares.ts)', () => {
+    const { AdminCreatePaymentRefund } = nodeRequire(join(medusaRoot, 'dist/api/admin/payments/validators.js')) as {
+      AdminCreatePaymentRefund: { shape: object };
+    };
+    expect(Object.keys(RefundRequest.shape.validatedBody.shape).toSorted()).toStrictEqual(
+      Object.keys(AdminCreatePaymentRefund.shape).toSorted(),
+    );
   });
 
   it('answers with an order only on the store routes that hide the payment-link token (middlewares.ts)', () => {

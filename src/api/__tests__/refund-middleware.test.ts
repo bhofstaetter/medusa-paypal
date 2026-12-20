@@ -55,26 +55,36 @@ const { routes } = middlewares as unknown as {
 };
 const refundRoute = routes.find((route) => route.matcher === '/admin/payments/:id/refund');
 
+type Res = {
+  status: (status: number) => Res;
+  json: (body: unknown) => Res;
+  send: (body: string) => Res;
+  end: (chunk: string) => Res;
+};
+const answerWithJson = (res: Res) => res.status(200).json({ payment: 'from medusa' });
+
 // next() stands for Medusa's route: it answers once, later
-function call(medusaAnswers = true) {
+function call(medusaAnswers: (res: Res) => unknown = answerWithJson) {
   const sent: [number, unknown][] = [];
   let code = 200;
-  const res = {
+  // as Express: json calls send, send calls end, and a second answer throws ERR_HTTP_HEADERS_SENT
+  const res: Res = {
     status: (status: number) => {
       code = status;
       return res;
     },
-    // as Express: a second answer throws ERR_HTTP_HEADERS_SENT
-    json: (body: unknown) => {
+    json: (body: unknown) => res.send(JSON.stringify(body)),
+    send: (body: string) => res.end(body),
+    end: (chunk: string) => {
       if (sent.length > 0) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'ERR_HTTP_HEADERS_SENT');
       state.events.push(`answer ${code}`);
-      sent.push([code, body]);
+      sent.push([code, JSON.parse(chunk)]);
       return res;
     },
   };
   const next = vi.fn<() => void>(() => {
     state.events.push('next');
-    if (medusaAnswers) setTimeout(() => res.status(200).json({ payment: 'from medusa' }), 5);
+    setTimeout(() => medusaAnswers(res), 5);
   });
   const req = {
     params: { id: 'pay_1' },
@@ -116,6 +126,25 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(state.events).toEqual(['acquire', 'next', 'answer 200', 'release']);
     expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
     expect(state.workflowInputs).toEqual([]);
+  });
+
+  it.each([
+    ['res.send', (res: Res) => res.status(200).send(JSON.stringify({ payment: 'from medusa' }))],
+    ['res.end', (res: Res) => res.status(200).end(JSON.stringify({ payment: 'from medusa' }))],
+  ])("holds the lock until Medusa's route answered, also when it answers with %s", async (_name, answer) => {
+    const { result, sent } = call(answer);
+    await result;
+
+    expect(state.events).toEqual(['acquire', 'next', 'answer 200', 'release']);
+    expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
+  });
+
+  it("holds the lock until Medusa's route answered with its error, and leaves the error to Medusa", async () => {
+    const { result, sent } = call((res) => res.status(400).json({ type: 'invalid_data', message: 'refused' }));
+    await result;
+
+    expect(state.events).toEqual(['acquire', 'next', 'answer 400', 'release']);
+    expect(sent).toEqual([[400, { type: 'invalid_data', message: 'refused' }]]);
   });
 
   it('refunds the payment of a canceled order with the workflow and answers 200 with the payment', async () => {
