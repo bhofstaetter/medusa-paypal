@@ -4,27 +4,36 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { recordCartFundingSource, recordPayPalFundingSource } from '../index';
 
-type Session = { id: string; provider_id: string; status: string; data: Record<string, unknown> | null };
+type Session = {
+  id: string;
+  provider_id: string;
+  status: string;
+  amount: number;
+  currency_code: string;
+  data: Record<string, unknown> | null;
+};
 
 const session = (overrides: Partial<Session> = {}): Session => ({
   id: 'payses_1',
   provider_id: 'pp_paypal_paypal',
   status: 'pending',
+  amount: 110,
+  currency_code: 'eur',
   data: { paypal_order_id: 'ORDER1', paypal_checkout: { items: [] } },
   ...overrides,
 });
 
 function depsOf({ failing = false } = {}) {
-  const updatePaymentSessions = vi.fn<(update: object) => Promise<void>>(async () => {
+  const updatePaymentSession = vi.fn<(update: object) => Promise<void>>(async () => {
     if (failing) throw new MedusaError(MedusaError.Types.DB_ERROR, 'database down');
   });
   const warn = vi.fn<(message: string) => void>();
   return {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub has only the method the function uses
-    payment: { updatePaymentSessions } as unknown as IPaymentModuleService,
+    payment: { updatePaymentSession } as unknown as IPaymentModuleService,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub has only warn
     logger: { warn } as unknown as Logger,
-    updatePaymentSessions,
+    updatePaymentSession,
     warn,
   };
 }
@@ -39,8 +48,10 @@ describe('recordPayPalFundingSource', () => {
       { paypal_funding_source: 'card' },
     );
 
-    expect(deps.updatePaymentSessions).toHaveBeenCalledExactlyOnceWith({
+    expect(deps.updatePaymentSession).toHaveBeenCalledExactlyOnceWith({
       id: 'payses_1',
+      amount: 110,
+      currency_code: 'eur',
       data: { paypal_order_id: 'ORDER1', paypal_checkout: { items: [] }, funding_source: 'card' },
     });
   });
@@ -50,8 +61,10 @@ describe('recordPayPalFundingSource', () => {
 
     await recordPayPalFundingSource(deps, [session({ data: null })], { paypal_funding_source: 'paylater' });
 
-    expect(deps.updatePaymentSessions).toHaveBeenCalledExactlyOnceWith({
+    expect(deps.updatePaymentSession).toHaveBeenCalledExactlyOnceWith({
       id: 'payses_1',
+      amount: 110,
+      currency_code: 'eur',
       data: { funding_source: 'paylater' },
     });
   });
@@ -69,7 +82,7 @@ describe('recordPayPalFundingSource', () => {
 
     await recordPayPalFundingSource(deps, [session()], body);
 
-    expect(deps.updatePaymentSessions).not.toHaveBeenCalled();
+    expect(deps.updatePaymentSession).not.toHaveBeenCalled();
   });
 
   it('accepts the longest allowed identifier', async () => {
@@ -77,8 +90,10 @@ describe('recordPayPalFundingSource', () => {
 
     await recordPayPalFundingSource(deps, [session({ data: {} })], { paypal_funding_source: 'p24'.padEnd(20, 'x') });
 
-    expect(deps.updatePaymentSessions).toHaveBeenCalledExactlyOnceWith({
+    expect(deps.updatePaymentSession).toHaveBeenCalledExactlyOnceWith({
       id: 'payses_1',
+      amount: 110,
+      currency_code: 'eur',
       data: { funding_source: 'p24'.padEnd(20, 'x') },
     });
   });
@@ -90,7 +105,7 @@ describe('recordPayPalFundingSource', () => {
 
       await recordPayPalFundingSource(deps, [session({ status })], { paypal_funding_source: 'card' });
 
-      expect(deps.updatePaymentSessions).not.toHaveBeenCalled();
+      expect(deps.updatePaymentSession).not.toHaveBeenCalled();
     },
   );
 
@@ -99,7 +114,7 @@ describe('recordPayPalFundingSource', () => {
 
     await recordPayPalFundingSource(deps, undefined, { paypal_funding_source: 'card' });
 
-    expect(deps.updatePaymentSessions).not.toHaveBeenCalled();
+    expect(deps.updatePaymentSession).not.toHaveBeenCalled();
   });
 
   it('logs a failed write instead of stopping the payment', async () => {
@@ -141,12 +156,16 @@ describe('recordCartFundingSource', () => {
         'payment_collection.payment_sessions.id',
         'payment_collection.payment_sessions.provider_id',
         'payment_collection.payment_sessions.status',
+        'payment_collection.payment_sessions.amount',
+        'payment_collection.payment_sessions.currency_code',
         'payment_collection.payment_sessions.data',
       ],
       filters: { id: 'cart_1' },
     });
-    expect(deps.updatePaymentSessions).toHaveBeenCalledExactlyOnceWith({
+    expect(deps.updatePaymentSession).toHaveBeenCalledExactlyOnceWith({
       id: 'payses_1',
+      amount: 110,
+      currency_code: 'eur',
       data: { paypal_order_id: 'ORDER1', paypal_checkout: { items: [] }, funding_source: 'sepa' },
     });
   });
@@ -168,7 +187,7 @@ describe('recordCartFundingSource', () => {
 
     await recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'card' });
 
-    expect(deps.updatePaymentSessions).not.toHaveBeenCalled();
+    expect(deps.updatePaymentSession).not.toHaveBeenCalled();
   });
 
   it('logs a lock that is not granted instead of stopping the completion', async () => {
@@ -183,6 +202,6 @@ describe('recordCartFundingSource', () => {
     expect(deps.warn).toHaveBeenCalledExactlyOnceWith(
       '[paypal] could not record funding source "card" of cart cart_1: timeout',
     );
-    expect(deps.updatePaymentSessions).not.toHaveBeenCalled();
+    expect(deps.updatePaymentSession).not.toHaveBeenCalled();
   });
 });

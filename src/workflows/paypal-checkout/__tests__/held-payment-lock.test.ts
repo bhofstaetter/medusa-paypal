@@ -6,7 +6,14 @@ import type { PayPalOrder } from '../../../providers/paypal/client';
 import { authorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { assertPayPalHoldsNoPaymentOf } from '../index';
 
-type Session = { id?: string; provider_id: string; status: string; data: Record<string, unknown> };
+type Session = {
+  id?: string;
+  provider_id: string;
+  status: string;
+  amount?: number;
+  currency_code?: string;
+  data: Record<string, unknown>;
+};
 
 function queryOf(rows: Record<string, unknown[]>) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
@@ -23,9 +30,9 @@ function depsOf(query: Pick<RemoteQueryFunction, 'graph'>, paypal: ReturnType<ty
     acquire: async (key: string | string[]) => void lockKeys.push(String(key)),
     release: async () => true,
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only the generated updatePaymentSessions
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only updatePaymentSession
   const payment = {
-    updatePaymentSessions: async (data: unknown) => writes.push(data),
+    updatePaymentSession: async (data: unknown) => writes.push(data),
   } as unknown as IPaymentModuleService;
   return { deps: { query, paypal, locking, payment }, writes, lockKeys };
 }
@@ -53,6 +60,8 @@ const payPalWithAuthorization = (status: string) => payPalWith({ authorizations:
 const marked = (status = 'APPROVED') =>
   session({
     id: 'payses_1',
+    amount: 110,
+    currency_code: 'eur',
     data: { paypal_order_id: 'ORDER1', status, payment_requested_at: '2026-12-17T20:00:00.000Z' },
   });
 
@@ -181,7 +190,12 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
       expect(paypal.request).toHaveBeenCalledOnce();
       expect(writes).toEqual([
-        { id: 'payses_1', data: { paypal_order_id: 'ORDER1', status: 'CREATED', payment_requested_at: null } },
+        {
+          id: 'payses_1',
+          amount: 110,
+          currency_code: 'eur',
+          data: { paypal_order_id: 'ORDER1', status: 'CREATED', payment_requested_at: null },
+        },
       ]);
     });
 

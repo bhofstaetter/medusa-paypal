@@ -73,6 +73,8 @@ export function sessionDataOf(
     // The storefront reads it to hide PayPal buttons; it may reload the session after any of the provider's calls
     ...(Array.isArray(disableFunding) && { disable_funding: disableFunding }),
     ...(approveUrl && { approve_url: approveUrl }),
+    // held-payment-lock.ts removes the mark this way; Medusa merges session data, so leaving the key out would keep it
+    ...(data?.['payment_requested_at'] === null && { payment_requested_at: null }),
     ...changes,
   };
 }

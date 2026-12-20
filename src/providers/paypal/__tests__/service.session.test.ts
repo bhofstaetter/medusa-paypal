@@ -357,6 +357,17 @@ describe('updatePayment', () => {
     expect(result.data).toStrictEqual(data);
   });
 
+  // held-payment-lock.ts removes the mark through updatePaymentSession; Medusa merges the data, only null removes a key
+  it('hands a removed payment mark back as null without asking PayPal', async () => {
+    const calls = mockPayPal({});
+    const data = sessionData({ payment_requested_at: null });
+
+    const result = await createService().service.updatePayment({ amount: 10.5, currency_code: 'EUR', data });
+
+    expect(result.data).toStrictEqual(data);
+    expect(calls).toEqual([]);
+  });
+
   it('patches only the amount of an order without items', async () => {
     expect(await patchOf(undefined)).toEqual([amountOnly]);
   });

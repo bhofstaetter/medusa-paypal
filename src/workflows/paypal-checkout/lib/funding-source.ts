@@ -1,16 +1,24 @@
-import type { ILockingModule, IPaymentModuleService, Logger, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  BigNumberInput,
+  ILockingModule,
+  IPaymentModuleService,
+  Logger,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 
 import { errorMessageOf } from '../../../providers/paypal/client';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
-type Session = { id: string; provider_id: string; status: string; data?: Record<string, unknown> | null };
-type Deps = { payment: IPaymentModuleService; logger: Pick<Logger, 'warn'> };
-// MedusaService generates updatePaymentSessions, which writes without calling the provider (unlike
-// updatePaymentSession); @medusajs/types 2.23.2 does not declare it
-export type SessionWriter = {
-  updatePaymentSessions: (data: { id: string; data: Record<string, unknown> }) => Promise<unknown>;
+type Session = {
+  id: string;
+  provider_id: string;
+  status: string;
+  amount: BigNumberInput;
+  currency_code: string;
+  data?: Record<string, unknown> | null;
 };
+type Deps = { payment: IPaymentModuleService; logger: Pick<Logger, 'warn'> };
 
 // Funding source ids of the PayPal JS SDK (paypal, card, sepa, paylater, ...). Client input: shown to staff, never used for a decision
 const FUNDING_SOURCE = /^[a-z0-9]{1,20}$/;
@@ -27,9 +35,11 @@ async function record(deps: Deps, sessions: (Session | null)[] | null | undefine
     return;
   }
   try {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SessionWriter
-    await (deps.payment as unknown as SessionWriter).updatePaymentSessions({
+    // With the session's own amount the provider answers from the stored data and asks PayPal nothing
+    await deps.payment.updatePaymentSession({
       id: session.id,
+      amount: session.amount,
+      currency_code: session.currency_code,
       data: { ...session.data, funding_source: fundingSource },
     });
   } catch (error) {
@@ -75,6 +85,8 @@ export async function recordCartFundingSource(
             'payment_collection.payment_sessions.id',
             'payment_collection.payment_sessions.provider_id',
             'payment_collection.payment_sessions.status',
+            'payment_collection.payment_sessions.amount',
+            'payment_collection.payment_sessions.currency_code',
             'payment_collection.payment_sessions.data',
           ],
           filters: { id: cartId },

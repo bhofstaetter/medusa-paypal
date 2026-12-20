@@ -1,15 +1,25 @@
-import type { ILockingModule, IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  BigNumberInput,
+  ILockingModule,
+  IPaymentModuleService,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 
 import { heldPaymentOf, isUnknownToPayPal, mayHoldMoney, pathId } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { executeLocked } from './execute-locked';
-import type { SessionWriter } from './funding-source';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 type PayPal = { request: (operation: string, method: 'GET', path: string) => Promise<PayPalOrder> };
-type Session = { id: string; provider_id: string; data: Record<string, unknown> | null } | null;
+type Session = {
+  id: string;
+  provider_id: string;
+  amount: BigNumberInput;
+  currency_code: string;
+  data: Record<string, unknown> | null;
+} | null;
 type Deps = {
   query: Query;
   paypal: PayPal | undefined;
@@ -19,7 +29,7 @@ type Deps = {
 
 export type PaymentHolder = 'cart' | 'payment_collection';
 
-const SESSION_FIELDS = ['id', 'provider_id', 'data'];
+const SESSION_FIELDS = ['id', 'provider_id', 'amount', 'currency_code', 'data'];
 const LOCK_TIMEOUT_SECONDS = 30;
 const CART_REFUSAL =
   'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again';
@@ -89,10 +99,10 @@ async function assertNoneHeldAndUnmark(deps: Deps, holder: PaymentHolder, id: st
   const unmarked = sessions
     .flatMap((session) => (session && isMarked(session) ? [session] : []))
     .map(async (session) => {
-      // only null removes a key from the merged session data
+      // only null removes a key from the merged session data; the session's own amount spares the PayPal call
       const data = { ...session.data, payment_requested_at: null };
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SessionWriter
-      await (deps.payment as unknown as SessionWriter).updatePaymentSessions({ id: session.id, data });
+      const { amount, currency_code } = session;
+      await deps.payment.updatePaymentSession({ id: session.id, amount, currency_code, data });
     });
   await Promise.all(unmarked);
 }
