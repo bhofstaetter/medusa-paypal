@@ -136,6 +136,11 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
   });
 }
 
+// An admin refund takes no turn of the plugin's locks (it must not wait behind session jobs), but on Postgres it holds a
+// pool connection (maximum 10) while it waits for its lock and runs: more at once are refused, the pool keeps room
+const MAX_ADMIN_REFUNDS = 2;
+let adminRefunds = 0;
+
 // Medusa's route refunds and answers within the lock; it refuses canceled orders (credit line), there the plugin answers.
 // Payments of other providers (and unknown ids) stay Medusa's alone
 async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
@@ -150,6 +155,15 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
     next();
     return;
   }
+  if (adminRefunds >= MAX_ADMIN_REFUNDS) {
+    res.status(409).json({
+      code: REFUND_BUSY_CODE,
+      type: MedusaError.Types.CONFLICT,
+      message: `${MAX_ADMIN_REFUNDS} refunds of PayPal payments are already running in this server process, this refund was not started; retry in a few seconds`,
+    });
+    return;
+  }
+  adminRefunds++;
   const answered = answeredOf(res);
   try {
     await refundPaymentExclusively(
@@ -184,6 +198,8 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
       throw error;
     }
     res.status(409).json({ code: error.code, type: error.type, message: error.message });
+  } finally {
+    adminRefunds--;
   }
 }
 

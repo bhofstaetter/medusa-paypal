@@ -9,6 +9,7 @@ import {
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
+import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import PayPalProviderService from '../.medusa/server/src/providers/paypal/service';
 import {
   acquirePaymentLinkLockStep,
@@ -526,6 +527,75 @@ medusaIntegrationTestRunner({
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
       expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
     }, 90_000);
+
+    // Postgres locking (CI's second run): each refund holds a pool connection (maximum 10) while it waits and runs; 10 at
+    // once exhausted the pool before the limit (500 after 60 s, a store request waited 60 s, the reconciliation failed)
+    it('runs at most 2 admin refunds of PayPal payments at once and refuses the others at once', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const headers = await loginAsAdmin(api, container);
+      const cartIds: string[] = [];
+      let paypal = fakePayPal();
+      for (let i = 0; i < 10; i++) {
+        paypal = fakePayPal();
+        // oxlint-disable-next-line no-await-in-loop -- one checkout per fake PayPal order
+        cartIds.push(await paidPayPalCart(store, paypal));
+      }
+      const payments = await Promise.all(cartIds.map(async (cartId) => (await paymentOfCart(container, cartId)).id));
+      let running = 0;
+      let mostAtOnce = 0;
+      paypal.routes['POST /v2/payments/captures/CAP1/refund'] = async (call) => {
+        mostAtOnce = Math.max(mostAtOnce, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        running--;
+        return paypal.refundAnswer(call);
+      };
+
+      const run = reconcilePayPalPaymentsJob(container).then(() => 'done');
+      const refunds = Promise.all(
+        payments.map(async (id: string) => {
+          const { status, data } = await api.post(
+            `/admin/payments/${id}/refund`,
+            { amount: 1 },
+            { headers, validateStatus: () => true, timeout: 30_000 },
+          );
+          return { status, data };
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const probeStart = Date.now();
+      const probe = await api.get('/store/regions', { headers: store.headers, timeout: 30_000 });
+      const probeMs = Date.now() - probeStart;
+      const answers = await refunds;
+      const refunded = answers.filter(({ status }) => status === 200).length;
+      const rows = await Promise.all(cartIds.map(async (cartId) => (await paymentOfCart(container, cartId)).refunds));
+
+      expect({
+        refunded: refunded >= 2,
+        refused: answers.filter(({ status }) => status !== 200),
+        mostAtOnce,
+        paypalRefunds: paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund').length,
+        rows: rows.flat().length,
+        probe: [probe.status, probeMs < 10_000],
+        run: await run,
+      }).toEqual({
+        refunded: true,
+        refused: Array.from({ length: 10 - refunded }, () => ({
+          status: 409,
+          data: {
+            code: 'payment_refund_busy',
+            type: 'conflict',
+            message:
+              '2 refunds of PayPal payments are already running in this server process, this refund was not started; retry in a few seconds',
+          },
+        })),
+        mostAtOnce: 2,
+        paypalRefunds: refunded,
+        rows: refunded,
+        probe: [200, true],
+        run: 'done',
+      });
+    }, 300_000);
 
     it("leaves the refund of another provider's payment to Medusa: no refund lock, a canceled order is refused", async () => {
       const container = getContainer();

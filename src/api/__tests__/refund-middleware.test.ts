@@ -229,4 +229,45 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(state.canceledChecks).toEqual([]);
     expect(state.workflowInputs).toEqual([]);
   });
+
+  it('refuses a third refund while two run, without the lock, and takes refunds again when one ended', async () => {
+    const held: Res[] = [];
+    const hold = (res: Res) => held.push(res);
+    const first = call(hold);
+    const second = call(hold);
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+
+    const third = call();
+    await third.result;
+    expect(third.next).not.toHaveBeenCalled();
+    expect(third.sent).toEqual([
+      [
+        409,
+        {
+          code: 'payment_refund_busy',
+          type: 'conflict',
+          message:
+            '2 refunds of PayPal payments are already running in this server process, this refund was not started; retry in a few seconds',
+        },
+      ],
+    ]);
+    expect(state.events).toEqual(['acquire', 'acquire', 'next', 'next', 'answer 409']);
+
+    held.forEach(answerWithJson);
+    await Promise.all([first.result, second.result]);
+    const fourth = call();
+    await fourth.result;
+    expect(fourth.sent).toEqual([[200, { payment: 'from medusa' }]]);
+  });
+
+  it('frees the place of a refund that failed', async () => {
+    state.canceled = true;
+    state.workflowError = new Error('boom');
+    await Promise.allSettled([call().result, call().result]);
+    state.workflowError = undefined;
+
+    const { result, sent } = call();
+    await result;
+    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10, provider_id: 'pp_paypal_paypal' } }]]);
+  });
 });
