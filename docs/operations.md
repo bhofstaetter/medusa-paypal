@@ -50,16 +50,18 @@ data.
 ## Switching to another PayPal account
 
 The backend holds one PayPal configuration. After the switch, every PayPal call for an old payment uses the new account:
-capture, refund and void from the admin, the order read when Medusa deletes a session, and reconciliation. What PayPal
-answers another account for these orders was not measured (the tests have one sandbox account). The plugin then acts by
-the answer:
+capture, refund and void from the admin, the order read when Medusa deletes a session that may hold money (it asked
+PayPal for money or its order is past approval; `mayHoldMoney` in `src/providers/paypal/lib/session-data.ts`), and
+reconciliation. What PayPal answers another account for these orders was not measured (the tests have one sandbox
+account). The plugin then acts by the answer:
 
 - **404 with the issue `INVALID_RESOURCE_ID` or `RESOURCE_NOT_FOUND`:** the order counts as unknown and holding no
   money. Medusa deletes the session without a void and without an alert (`deletePayment` in
   `src/providers/paypal/service.ts`). A cart change with such a session is allowed (`held-payment-lock.ts`).
-  Reconciliation logs `[paypal] reconciliation failed for session …` on level `warn`, no alert.
-- **Any other error:** deleting the session fails and the session stays; the cart change fails. Reconciliation logs the
-  same line on level `error`.
+- **Any other error:** deleting the session fails and the session stays; the cart change fails.
+- Reconciliation logs `[paypal] reconciliation failed for session …` without an alert: on level `warn` for every 404,
+  whatever the issue, and on level `error` for any other error (`reconcileSession` in
+  `src/workflows/paypal-reconciliation/lib/reconcile.ts`).
 - Capture, refund and void of old payments fail with PayPal's error. Transaction Search reads the new account only, so
   nothing reports changes in the old account any more (disputes, refunds there, expiring authorizations).
 
