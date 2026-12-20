@@ -157,7 +157,7 @@ describe('refundPayment of the whole captured amount', () => {
     seller_payable_breakdown: Breakdown;
   }>('full-refund', 'refund in full');
 
-  it('sends the captured amount, returns the refund and the capture is REFUNDED at PayPal', async () => {
+  it('sends the captured amount and returns the refund', async () => {
     const calls = mockPayPal(refundRoute('refund in full', 'get order captured'));
     const { service } = createService();
     const capturedValue = capturedOf('get order captured')?.amount.value ?? '';
@@ -180,7 +180,14 @@ describe('refundPayment of the whole captured amount', () => {
       paypal_refund_ids: [refundOfRecording.id],
       seller_payable_breakdowns: { [refundOfRecording.id]: stored },
     });
+  });
+
+  it('keeps the session captured once PayPal reports the capture REFUNDED', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': fullRefundReply('get order refunded') });
+    const { service } = createService();
     expect(capturedOf('get order refunded')?.status).toBe('REFUNDED');
+
+    await expect(service.getPaymentStatus({ data: captured })).resolves.toMatchObject({ status: 'captured' });
   });
 
   it('refuses a second refund of the fully refunded capture as not allowed with the issue PayPal names', async () => {
