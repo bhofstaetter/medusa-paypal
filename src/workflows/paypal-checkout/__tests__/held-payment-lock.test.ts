@@ -1,4 +1,4 @@
-import type { IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
+import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayPalApiError } from '../../../providers/paypal/client';
@@ -24,17 +24,12 @@ function queryOf(rows: Record<string, unknown[]>) {
 }
 
 function depsOf(query: Pick<RemoteQueryFunction, 'graph'>, paypal: ReturnType<typeof payPalWith> | undefined) {
-  const writes: unknown[] = [];
   const lockKeys: string[] = [];
   const locking = {
     acquire: async (key: string | string[]) => void lockKeys.push(String(key)),
     release: async () => true,
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only updatePaymentSession
-  const payment = {
-    updatePaymentSession: async (data: unknown) => writes.push(data),
-  } as unknown as IPaymentModuleService;
-  return { deps: { query, paypal, locking, payment }, writes, lockKeys };
+  return { deps: { query, paypal, locking }, lockKeys };
 }
 
 const session = (overrides: Partial<Session> = {}): Session => ({
@@ -173,40 +168,40 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
   describe('for a session marked before the charge, whose answer from PayPal may be lost', () => {
     it('rejects the change under the completion lock when PayPal holds the money', async () => {
       const paypal = payPalWithCapture('COMPLETED');
-      const { deps, writes, lockKeys } = depsOf(cartWith(marked()), paypal);
+      const { deps, lockKeys } = depsOf(cartWith(marked()), paypal);
 
       await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toMatchObject({
         code: 'paypal_payment_held',
       });
       expect(lockKeys).toEqual(['cart_1']);
       expect(paypal.request).toHaveBeenCalledExactlyOnceWith('get order', 'GET', '/v2/checkout/orders/ORDER1');
-      expect(writes).toEqual([]);
     });
 
-    it('accepts the change and removes the mark when PayPal holds no money', async () => {
-      const paypal = payPalWithCapture();
-      const { deps, writes } = depsOf(cartWith(marked('CREATED')), paypal);
+    // A capture whose answer timed out can still land at PayPal after this check; the kept mark makes the next change
+    // and deletePayment ask PayPal again
+    it('accepts the change but keeps the mark, and refuses the next change once the late capture landed', async () => {
+      const query = cartWith(marked());
+      await expect(
+        assertPayPalHoldsNoPaymentOf(depsOf(query, payPalWithCapture()).deps, 'cart', 'cart_1'),
+      ).resolves.toBeUndefined();
 
-      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
-      expect(paypal.request).toHaveBeenCalledOnce();
-      expect(writes).toEqual([
-        {
-          id: 'payses_1',
-          amount: 110,
-          currency_code: 'eur',
-          data: { paypal_order_id: 'ORDER1', status: 'CREATED', payment_requested_at: null },
-        },
-      ]);
+      const after = depsOf(query, payPalWithCapture('COMPLETED'));
+      await expect(assertPayPalHoldsNoPaymentOf(after.deps, 'cart', 'cart_1')).rejects.toMatchObject({
+        code: 'paypal_payment_held',
+      });
+      expect(after.lockKeys).toEqual(['cart_1']);
     });
 
-    it('asks PayPal nothing once the mark is cleared', async () => {
+    // v0.3.0 cleared the mark with null after a check, and a capture whose answer was lost could land after it
+    it('checks a session whose mark an earlier version cleared under the lock', async () => {
       const paypal = payPalWithCapture('COMPLETED');
       const cleared = session({ data: { paypal_order_id: 'ORDER1', status: 'APPROVED', payment_requested_at: null } });
       const { deps, lockKeys } = depsOf(cartWith(cleared), paypal);
 
-      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
-      expect(paypal.request).not.toHaveBeenCalled();
-      expect(lockKeys).toEqual([]);
+      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toMatchObject({
+        code: 'paypal_payment_held',
+      });
+      expect(lockKeys).toEqual(['cart_1']);
     });
 
     it('decides on the sessions read under the lock, after a charge that held it has ended', async () => {
@@ -238,14 +233,10 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
     it('accepts a new payment session without lock and leaves the mark to the session it replaces', async () => {
       const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
       const paypal = payPalWithCapture();
-      const { deps, lockKeys, writes } = depsOf(query, paypal);
+      const { deps, lockKeys } = depsOf(query, paypal);
 
       await expect(assertPayPalHoldsNoPaymentOf(deps, 'payment_collection', 'pay_col_1')).resolves.toBeUndefined();
-      expect({ lockKeys, writes, reads: paypal.request.mock.calls.length }).toEqual({
-        lockKeys: [],
-        writes: [],
-        reads: 1,
-      });
+      expect({ lockKeys, reads: paypal.request.mock.calls.length }).toEqual({ lockKeys: [], reads: 1 });
     });
 
     // like deletePayment: PayPal answers 404 for an order it no longer knows, e.g. one it let expire unpaid
@@ -272,15 +263,14 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       ).rejects.toThrow('PayPal get order failed: 404 INVALID_JSON_RESPONSE');
     });
 
-    it('refuses the change and keeps the mark when PayPal cannot be asked', async () => {
+    it('refuses the change when PayPal cannot be asked', async () => {
       const paypal = payPalWithCapture();
       paypal.request.mockRejectedValue(new Error('PayPal get order failed: 0 NETWORK_ERROR'));
-      const { deps, writes } = depsOf(cartWith(marked()), paypal);
+      const { deps } = depsOf(cartWith(marked()), paypal);
 
       await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toThrow(
         'PayPal get order failed: 0 NETWORK_ERROR',
       );
-      expect(writes).toEqual([]);
     });
   });
 });

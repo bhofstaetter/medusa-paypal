@@ -18,12 +18,15 @@ type Field =
 
 const ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 
-// The provider marks a session (payment_requested_at) before it asks PayPal for money; an unmarked session whose
-// PayPal order is still before payment can hold none
+// The provider marks a session (payment_requested_at) before its first money request and never clears the mark;
+// v0.3.0 cleared it with null, so the key itself counts. An unmarked session whose PayPal order is still before
+// payment can hold no money
+export function hasAskedForMoney(data: Record<string, unknown> | null | undefined): boolean {
+  return Object.hasOwn(data ?? {}, 'payment_requested_at');
+}
+
 export function mayHoldMoney(data: Record<string, unknown> | null | undefined): boolean {
-  return (
-    typeof data?.['payment_requested_at'] === 'string' || !ORDER_STATUSES_BEFORE_PAYMENT.has(String(data?.['status']))
-  );
+  return hasAskedForMoney(data) || !ORDER_STATUSES_BEFORE_PAYMENT.has(String(data?.['status']));
 }
 
 export function optionalString(data: Record<string, unknown> | undefined, field: Field): string | undefined {
@@ -73,8 +76,6 @@ export function sessionDataOf(
     // The storefront reads it to hide PayPal buttons; it may reload the session after any of the provider's calls
     ...(Array.isArray(disableFunding) && { disable_funding: disableFunding }),
     ...(approveUrl && { approve_url: approveUrl }),
-    // held-payment-lock.ts removes the mark this way; Medusa merges session data, so leaving the key out would keep it
-    ...(data?.['payment_requested_at'] === null && { payment_requested_at: null }),
     ...changes,
   };
 }

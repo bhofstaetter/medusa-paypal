@@ -154,7 +154,7 @@ medusaIntegrationTestRunner({
       expect([paidSession.status, paidSession.data.capture_id]).toEqual(['authorized', 'CAP1']);
     });
 
-    it('frees the cart when the capture whose answer was lost took no money', async () => {
+    it('asks PayPal on every cart change after a capture whose answer was lost, and refuses once it landed', async () => {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
@@ -170,10 +170,12 @@ medusaIntegrationTestRunner({
       const readsBefore = orderReads().length;
       expect((await changeEmail('first@example.com')).status).toBe(200);
       expect(orderReads().length).toBe(readsBefore + 1);
-      const [freed] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
-      expect(freed.data.payment_requested_at).toBeNull();
-      expect((await changeEmail('second@example.com')).status).toBe(200);
-      expect(orderReads().length).toBe(readsBefore + 1);
+      const [kept] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
+      expect(kept.data.payment_requested_at).toEqual(expect.any(String));
+      // the capture PayPal never answered lands after the first check
+      paypal.captureWith('COMPLETED')();
+      const refused = await changeEmail('second@example.com');
+      expect({ status: refused.status, reads: orderReads().length - readsBefore }).toEqual({ status: 400, reads: 2 });
     });
 
     it('deletes no session while its capture runs at PayPal, when the buyer asks for a new session meanwhile', async () => {

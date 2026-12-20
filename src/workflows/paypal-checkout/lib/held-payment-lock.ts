@@ -1,35 +1,29 @@
-import type {
-  BigNumberInput,
-  ILockingModule,
-  IPaymentModuleService,
-  RemoteQueryFunction,
-} from '@medusajs/framework/types';
+import type { ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 
-import { heldPaymentOf, isUnknownToPayPal, mayHoldMoney, pathId } from '../../../providers/paypal/client';
+import {
+  hasAskedForMoney,
+  heldPaymentOf,
+  isUnknownToPayPal,
+  mayHoldMoney,
+  pathId,
+} from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 type PayPal = { request: (operation: string, method: 'GET', path: string) => Promise<PayPalOrder> };
-type Session = {
-  id: string;
-  provider_id: string;
-  amount: BigNumberInput;
-  currency_code: string;
-  data: Record<string, unknown> | null;
-} | null;
+type Session = { id: string; provider_id: string; data: Record<string, unknown> | null } | null;
 type Deps = {
   query: Query;
   paypal: PayPal | undefined;
   locking: Pick<ILockingModule, 'acquire' | 'release'>;
-  payment: IPaymentModuleService;
 };
 
 export type PaymentHolder = 'cart' | 'payment_collection';
 
-const SESSION_FIELDS = ['id', 'provider_id', 'amount', 'currency_code', 'data'];
+const SESSION_FIELDS = ['id', 'provider_id', 'data'];
 const LOCK_TIMEOUT_SECONDS = 30;
 const CART_REFUSAL =
   'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again';
@@ -51,10 +45,8 @@ async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: strin
   return data[0]?.cart?.completed_at ? [] : (data[0]?.payment_sessions ?? []);
 }
 
-// The provider marks a session before it asks PayPal for money. Medusa merges session data on every write, so the
-// mark stays after PayPal's answer; that costs nothing, as a settled session is checked by its status anyway
 function isMarked(session: Session): boolean {
-  return session?.provider_id === PAYPAL_PROVIDER_ID && typeof session.data?.['payment_requested_at'] === 'string';
+  return session?.provider_id === PAYPAL_PROVIDER_ID && hasAskedForMoney(session.data);
 }
 
 // Unpaid sessions without the mark stay unchecked on purpose, so cart changes before the charge cost no PayPal call
@@ -93,20 +85,6 @@ async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[], r
   }
 }
 
-async function assertNoneHeldAndUnmark(deps: Deps, holder: PaymentHolder, id: string): Promise<void> {
-  const sessions = await sessionsOfOpenCart(deps.query, holder, id);
-  await assertNoneHeld(deps.paypal, sessions, CART_REFUSAL);
-  const unmarked = sessions
-    .flatMap((session) => (session && isMarked(session) ? [session] : []))
-    .map(async (session) => {
-      // only null removes a key from the merged session data; the session's own amount spares the PayPal call
-      const data = { ...session.data, payment_requested_at: null };
-      const { amount, currency_code } = session;
-      await deps.payment.updatePaymentSession({ id: session.id, amount, currency_code, data });
-    });
-  await Promise.all(unmarked);
-}
-
 // Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
 export async function assertPayPalHoldsNoPaymentOf(
   deps: Deps,
@@ -121,8 +99,14 @@ export async function assertPayPalHoldsNoPaymentOf(
     await assertNoneHeld(deps.paypal, sessions, refusal);
     return;
   }
-  // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check
-  await executeLocked(deps.locking, id, async () => assertNoneHeldAndUnmark(deps, holder, id), {
-    timeout: LOCK_TIMEOUT_SECONDS,
-  });
+  // A charge runs under the completion lock; checked outside it, PayPal could take the money right after the check.
+  // The mark stays, as a capture whose answer was lost can still land at PayPal after this check
+  await executeLocked(
+    deps.locking,
+    id,
+    async () => assertNoneHeld(deps.paypal, await sessionsOfOpenCart(deps.query, holder, id), CART_REFUSAL),
+    {
+      timeout: LOCK_TIMEOUT_SECONDS,
+    },
+  );
 }

@@ -357,17 +357,6 @@ describe('updatePayment', () => {
     expect(result.data).toStrictEqual(data);
   });
 
-  // held-payment-lock.ts removes the mark through updatePaymentSession; Medusa merges the data, only null removes a key
-  it('hands a removed payment mark back as null without asking PayPal', async () => {
-    const calls = mockPayPal({});
-    const data = sessionData({ payment_requested_at: null });
-
-    const result = await createService().service.updatePayment({ amount: 10.5, currency_code: 'EUR', data });
-
-    expect(result.data).toStrictEqual(data);
-    expect(calls).toEqual([]);
-  });
-
   it('patches only the amount of an order without items', async () => {
     expect(await patchOf(undefined)).toEqual([amountOnly]);
   });
@@ -430,6 +419,17 @@ describe('updatePayment', () => {
     expect(calls).toEqual([]);
   });
 
+  // A PayPal session without data has no PayPal order; funding-source.ts logs this refusal and records nothing
+  it('refuses data without a PayPal order and asks PayPal nothing', async () => {
+    const calls = mockPayPal({});
+    const { service } = createService();
+
+    await expect(
+      service.updatePayment({ amount: 10.5, currency_code: 'EUR', data: { funding_source: 'paylater' } }),
+    ).rejects.toMatchObject({ type: 'invalid_data', message: expect.stringContaining('paypal_order_id') });
+    expect(calls).toEqual([]);
+  });
+
   it('refuses a currency change', async () => {
     mockPayPal({});
     const { service } = createService();
@@ -447,17 +447,29 @@ describe('deletePayment', () => {
   // A session the provider marked before it asked PayPal for money
   const marked = sessionData({ payment_requested_at: '2026-12-17T20:00:00.000Z' });
 
-  // An authorization or capture exists only after the mark; Medusa deletes under its cart lock, so none can start
+  // The provider marks a session before its first money request and never clears the mark, so a session without it
+  // has never asked PayPal for money
   it.each([
     ['CREATED', 'PayPal refuses the credentials', { status: 401, body: errorBody('AUTHENTICATION_FAILURE') }],
     ['APPROVED', 'PayPal is down', { status: 503, body: errorBody('SERVICE_UNAVAILABLE') }],
   ])('deletes an unmarked %s session without asking PayPal, also when %s', async (status, _name, reply) => {
     const calls = mockPayPal(getOrder(reply));
     const { service, logged } = createService();
-    const data = sessionData({ status, payment_requested_at: null });
+    const data = sessionData({ status });
 
     expect(await service.deletePayment({ data })).toEqual({ data });
     expect({ calls, logged }).toEqual({ calls: [], logged: [] });
+  });
+
+  // v0.3.0 cleared the mark with null after a check, and a capture whose answer was lost could land after it
+  it('asks PayPal for a session whose mark an earlier version cleared', async () => {
+    const calls = mockPayPal(getOrder({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
+    const { service } = createService();
+
+    await expect(
+      service.deletePayment({ data: sessionData({ status: 'APPROVED', payment_requested_at: null }) }),
+    ).rejects.toThrow('PayPal get order failed: 503');
+    expect(calls.length).toBeGreaterThan(0);
   });
 
   it('asks PayPal for an unmarked session whose PayPal order went past payment', async () => {

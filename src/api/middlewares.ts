@@ -102,7 +102,6 @@ function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: st
       query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
       paypal: payPalClientOf(req.scope, HELD_PAYMENT_CHECK_LIMITS),
       locking: req.scope.resolve(Modules.LOCKING),
-      payment: req.scope.resolve(Modules.PAYMENT),
     };
     await assertPayPalHoldsNoPaymentOf(deps, holder, req.params['id'] ?? '', refusal);
     next();

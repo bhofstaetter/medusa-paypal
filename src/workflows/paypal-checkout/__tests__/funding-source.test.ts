@@ -56,7 +56,8 @@ describe('recordPayPalFundingSource', () => {
     });
   });
 
-  it('stores it in a session without data', async () => {
+  // The provider refuses data without a PayPal order (service.session.test.ts); the write fails and is logged
+  it('passes a session without data on to Medusa', async () => {
     const deps = depsOf();
 
     await recordPayPalFundingSource(deps, [session({ data: null })], { paypal_funding_source: 'paylater' });
