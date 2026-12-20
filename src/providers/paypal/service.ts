@@ -27,7 +27,7 @@ import { AbstractPaymentProvider, MedusaError, Modules, PaymentActions } from '@
 import { PAYPAL_ALERT_EVENT } from './lib/alerts';
 import type { PayPalAlert } from './lib/alerts';
 import { formatAmount } from './lib/amount';
-import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from './lib/call-budgets';
+import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from './lib/call-budgets';
 import { checkoutDetailsOf, orderLinesOf, shippingOf } from './lib/checkout-details';
 import { DeletedSessions } from './lib/deleted-sessions';
 import { errorMessageOf } from './lib/error-message';
@@ -100,6 +100,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
   private readonly client: PayPalClient;
   private readonly moneyClient: PayPalClient;
   private readonly webhookClient: PayPalClient;
+  private readonly deleteClient: PayPalClient;
   private readonly deletedSessions = new DeletedSessions();
 
   static override validateOptions(options: Record<string, unknown>): void {
@@ -121,6 +122,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     this.client = new PayPalClient(client_id, client_secret, this.settings.environment, CALL_LIMITS);
     this.moneyClient = new PayPalClient(client_id, client_secret, this.settings.environment, MONEY_POST_LIMITS);
     this.webhookClient = new PayPalClient(client_id, client_secret, this.settings.environment, WEBHOOK_LIMITS);
+    this.deleteClient = new PayPalClient(client_id, client_secret, this.settings.environment, DELETE_LIMITS);
   }
 
   async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
@@ -421,7 +423,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     };
     // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order. PayPal answers
     // 404 for an order it no longer knows, e.g. one the buyer never approved and PayPal let expire
-    const order = await this.getOrder(orderId).catch((error: unknown) => {
+    const order = await this.getOrder(orderId, this.deleteClient).catch((error: unknown) => {
       if (error instanceof PayPalApiError && error.httpStatus === 404) {
         return undefined;
       }
@@ -450,7 +452,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const active = capturableAuthorizationOf(order);
     if (active) {
       try {
-        await voidAuthorization(this.client, requireString(data, 'session_id'), active.id);
+        await voidAuthorization(this.deleteClient, requireString(data, 'session_id'), active.id);
         this.logger.info(`[paypal] Voided authorization ${active.id} of deleted session ${session_id}`);
       } catch (error) {
         failed(error);
