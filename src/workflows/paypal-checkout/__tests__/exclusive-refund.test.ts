@@ -43,4 +43,21 @@ describe('refundPaymentExclusively', () => {
       ['[paypal] lock payment-refund:pay_1 not acquired: Error: connect ECONNREFUSED 127.0.0.1:6379'],
     ]);
   });
+
+  it('keeps the result of a finished refund when the lock cannot be released, and logs it', async () => {
+    const warn = vi.fn<(message: string) => void>();
+    const locking = {
+      execute: async <T>(_keys: string | string[], job: () => Promise<T>) => {
+        await job();
+        return Promise.reject(new Error('ECONNREFUSED'));
+      },
+    };
+
+    await expect(refundPaymentExclusively(locking, 'pay_1', async () => 'refunded', { warn })).resolves.toBe(
+      'refunded',
+    );
+    expect(warn.mock.calls).toEqual([
+      ['[paypal] lock payment-refund:pay_1 could not be released after the refund: Error: ECONNREFUSED'],
+    ]);
+  });
 });

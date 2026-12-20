@@ -6,11 +6,11 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
 import PayPalProviderService from '../.medusa/server/src/providers/paypal/service';
-import { executeLocked } from '../.medusa/server/src/workflows/paypal-checkout/lib/execute-locked';
 import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
 } from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
+import { executeLocked } from '../.medusa/server/src/workflows/paypal-checkout/lib/execute-locked';
 import {
   PAYPAL_ORDER_ID,
   completeCart,

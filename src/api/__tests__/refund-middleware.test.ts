@@ -10,7 +10,6 @@ const state = vi.hoisted(() => ({
   workflowError: undefined as unknown,
   graphCalls: [] as unknown[],
   events: [] as string[],
-  released: true,
   releaseError: undefined as unknown,
   acquireError: undefined as unknown,
   warnings: [] as string[],
@@ -37,14 +36,17 @@ const query = {
   },
 };
 const locking = {
-  acquire: async () => {
+  execute: async <T>(_key: string, job: () => Promise<T>) => {
     if (state.acquireError) throw state.acquireError;
     state.events.push('acquire');
-  },
-  release: async () => {
+    const outcome = await job().then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
     state.events.push('release');
     if (state.releaseError) throw state.releaseError;
-    return state.released;
+    if ('error' in outcome) throw outcome.error;
+    return outcome.result;
   },
 };
 
@@ -107,7 +109,6 @@ beforeEach(() => {
   state.workflowError = undefined;
   state.graphCalls = [];
   state.events = [];
-  state.released = true;
   state.releaseError = undefined;
   state.acquireError = undefined;
   state.warnings = [];
@@ -198,12 +199,9 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(state.events).toEqual(['acquire', 'release']);
   });
 
-  it.each([
-    ['was lost before its release', undefined, 'was lost before the job ended'],
-    ['cannot be released', new Error('ECONNREFUSED'), 'not released'],
-  ])('answers once and logs it when the lock %s after the refund', async (_name, releaseError, warning) => {
-    state.released = false;
-    state.releaseError = releaseError;
+  it('answers once and logs it when the lock cannot be released after the refund', async () => {
+    state.releaseError = new Error('ECONNREFUSED');
+    const warning = 'could not be released';
     const { result, sent } = call();
 
     // a rejection after Medusa's answer would reach Medusa's error handler, which answers a second time

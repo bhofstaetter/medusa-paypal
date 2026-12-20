@@ -45,7 +45,7 @@ export async function releaseLocked(locking: Locking, keys: string | string[], o
     return true;
   });
   // every locking provider answers false for a lock that expired or that another owner holds
-  if (released === false) {
+  if (!released) {
     logger?.warn(`[paypal] lock of ${String(keys)} was lost before the job ended, the job ran partly without it`);
   }
 }

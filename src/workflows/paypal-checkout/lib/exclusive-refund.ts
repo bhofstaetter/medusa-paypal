@@ -14,19 +14,27 @@ export async function refundPaymentExclusively<T>(
   logger?: { warn: (message: string) => void },
 ): Promise<T> {
   const key = `payment-refund:${paymentId}`;
-  const attempt = { started: false };
+  const attempt: { started: boolean; done?: { result: T } } = { started: false };
   try {
     return await locking.execute(
       key,
       () => {
         attempt.started = true;
-        return refund();
+        return refund().then((result) => {
+          attempt.done = { result };
+          return result;
+        });
       },
       { timeout: REFUND_LOCK_TIMEOUT_SECONDS },
     );
   } catch (error) {
     // The locking providers word "not acquired" differently, so no text is read: an execute that fails before the
     // refund started never held the lock; an error of the refund passes on unchanged
+    if (attempt.done) {
+      // the refund is done and answered: a lock that cannot be released must not turn it into an error
+      logger?.warn(`[paypal] lock ${key} could not be released after the refund: ${String(error)}`);
+      return attempt.done.result;
+    }
     if (attempt.started) {
       throw error;
     }

@@ -114,7 +114,9 @@ describe('the lock steps of a payment link', () => {
     container.register(Modules.LOCKING, asValue(locking));
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn }));
 
-    await expect(workflow(container).run({ input: { key: 'paycol_1', timeout: 0 } })).resolves.toBeDefined();
+    await expect(
+      workflow(container).run({ input: { payment_collection_id: 'paycol_1', timeout: 0 } }),
+    ).resolves.toBeDefined();
 
     expect(warn.mock.calls[0]?.[0]).toContain('not released');
   });
