@@ -473,6 +473,24 @@ medusaIntegrationTestRunner({
       ]);
     }, 30_000);
 
+    // the storefront routes wait 30 s for the lock of the link (the abandon route above 10 s), then answer
+    it.each(['paypal', 'complete'])(
+      'answers 409 payment_link_busy on POST /store/payment-links/:id/%s while another request holds the lock',
+      async (route) => {
+        const container = getContainer();
+        const store = await seedStore(container);
+        const release = await holdPaymentLinkLock(container, 'pay_col_busy_store');
+
+        const busy = await api
+          .post(`/store/payment-links/pay_col_busy_store/${route}`, { token: 'token' }, { headers: store.headers })
+          .catch((error: { response: { status: number; data: unknown } }) => error.response);
+        await release();
+
+        expect([busy.status, busy.data]).toMatchObject([409, { code: 'payment_link_busy', type: 'conflict' }]);
+      },
+      60_000,
+    );
+
     it('tells the caller of a refund that another refund of the payment is still running', async () => {
       const container = getContainer();
       const store = await seedStore(container);

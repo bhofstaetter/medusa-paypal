@@ -688,6 +688,69 @@ medusaIntegrationTestRunner({
       expect(await eventsSettled()).toEqual([{ id: payment.id }]);
     });
 
+    // a replay is a run whose refund was already booked: other refunds of the payment, with or without a key, are not
+    async function bookTwoRefunds(keys: (string | undefined)[], onTestFinished: (fn: () => void) => void) {
+      const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+
+      for (const idempotency_key of keys) {
+        const input = { payment_id: payment.id, amount: 30, ...(idempotency_key && { idempotency_key }) };
+        // oxlint-disable-next-line no-await-in-loop -- the second refund meets the booking of the first
+        await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input });
+      }
+
+      return {
+        refunds: refundCalls().length,
+        booked: await refundTransactions(),
+        announced: await eventsSettled(),
+        payment: payment.id,
+      };
+    }
+
+    // a replay is a run whose refund was already booked: other refunds of the payment, with or without a key, are not
+    it('books and announces every refund of a canceled order made with different keys', async ({ onTestFinished }) => {
+      const result = await bookTwoRefunds(['key-a', 'key-b'], onTestFinished);
+
+      expect(result).toEqual({
+        refunds: 2,
+        booked: [-30, -30],
+        announced: [{ id: result.payment }, { id: result.payment }],
+        payment: expect.any(String),
+      });
+    });
+
+    it('books and announces every refund of a canceled order made without keys', async ({ onTestFinished }) => {
+      const result = await bookTwoRefunds([undefined, undefined], onTestFinished);
+
+      expect(result).toEqual({
+        refunds: 2,
+        booked: [-30, -30],
+        announced: [{ id: result.payment }, { id: result.payment }],
+        payment: expect.any(String),
+      });
+    });
+
+    it('fires payment.refunded on the retry of a refund although another refund of the order is booked', async ({
+      onTestFinished,
+    }) => {
+      const { payment, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+      const orders = getContainer().resolve<IOrderModuleService>(Modules.ORDER);
+      const run = (idempotency_key: string) =>
+        refundPaymentOfCanceledOrderWorkflow(getContainer()).run({
+          input: { payment_id: payment.id, amount: 30, idempotency_key },
+          throwOnError: false,
+        });
+      await run('key-a');
+      const failOnce = vi.spyOn(orders, 'addOrderTransactions').mockRejectedValueOnce(new Error('database gone'));
+      onTestFinished(() => failOnce.mockRestore());
+
+      const first = await run('key-b');
+      const retried = await run('key-b');
+
+      expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);
+      expect(await refundTransactions()).toEqual([-30, -30]);
+      expect(await eventsSettled()).toEqual([{ id: payment.id }, { id: payment.id }]);
+    });
+
     it.each([
       ['in full', 0],
       ['for the rest after a partial refund', 30],
