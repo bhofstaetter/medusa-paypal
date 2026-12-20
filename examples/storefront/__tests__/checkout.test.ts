@@ -273,6 +273,42 @@ describe('completePayPalCheckout', () => {
 
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('paymentPending');
   });
+
+  describe('answers only the 400 with the stock text as soldOut', () => {
+    beforeEach(() => {
+      medusaFake.store.cart.retrieve.mockResolvedValue({
+        cart: {
+          id: 'cart_1',
+          completed_at: null,
+          payment_collection: {
+            payment_sessions: [
+              {
+                provider_id: 'pp_paypal_paypal',
+                status: 'pending',
+                data: { paypal_order_id: 'PP-1', status: 'APPROVED' },
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    it.each([
+      ['a 422 with the stock text', 422, `${NOT_ENOUGH_STOCK_TEXT} for item iitem_1`],
+      ['a 400 with another text', 400, 'Cart is not valid'],
+    ])('treats %s as a rejection while PayPal holds no money', async (_name, status, message) => {
+      medusaFake.client.fetch.mockRejectedValue(Object.assign(new Error(message), { status }));
+
+      await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('paymentFailed');
+    });
+
+    it('rethrows a 500 with the stock text', async () => {
+      const error = Object.assign(new Error(`${NOT_ENOUGH_STOCK_TEXT} for item iitem_1`), { status: 500 });
+      medusaFake.client.fetch.mockRejectedValue(error);
+
+      await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).rejects.toBe(error);
+    });
+  });
 });
 
 // Medusa gives this 400 no code, so the storefront matches its text; red when an upgrade changes it
