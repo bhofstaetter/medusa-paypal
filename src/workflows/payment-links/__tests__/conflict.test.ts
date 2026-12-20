@@ -44,6 +44,12 @@ describe('paymentLinkConflictBodyOf', () => {
   it.each([
     ['a lock conflict of Medusa', new MedusaError(MedusaError.Types.CONFLICT, 'Failed to acquire lock for key "x"')],
     ['a conflict with a foreign code', new MedusaError(MedusaError.Types.CONFLICT, 'x', 'other')],
+    ['the in-memory lock failing to acquire', new Error('Failed to acquire lock for key "x"')],
+    [
+      'the in-memory lock error as a workflow hands it on',
+      { name: 'Error', message: 'Failed to acquire lock for key "x"' },
+    ],
+    ['the in-memory lock timing out', new Error('Timed-out acquiring lock.')],
   ])('answers %s with the busy body, without its text', (_name, error) => {
     expect(paymentLinkConflictBodyOf(error)).toEqual(BUSY_BODY);
   });

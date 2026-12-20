@@ -1,4 +1,4 @@
-import type { IPaymentModuleService, IPaymentProvider } from '@medusajs/framework/types';
+import type { ILockingModule, IPaymentModuleService, IPaymentProvider } from '@medusajs/framework/types';
 import { Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
@@ -161,6 +161,27 @@ medusaIntegrationTestRunner({
       ]);
       expect(sessions.map(({ status }) => status)).toEqual(['pending_authorization']);
       expect(stored?.metadata ?? null).toBeNull();
+    });
+
+    it('answers 409 payment_link_busy while another request holds the lock of the payment link', async () => {
+      const container = getContainer();
+      const headers = await loginAsAdmin(api, container);
+      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      await locking.acquire('pay_col_busy', { ownerId: 'another-request', expire: 60 });
+
+      const busy = await api
+        .post('/admin/payment-links/pay_col_busy/abandon', {}, { headers })
+        .catch((error: { response: { status: number; data: unknown } }) => error.response);
+      await locking.release('pay_col_busy', { ownerId: 'another-request' });
+
+      expect([busy.status, busy.data]).toEqual([
+        409,
+        {
+          code: 'payment_link_busy',
+          type: 'conflict',
+          message: 'The payment is being processed by another request. Please try again shortly.',
+        },
+      ]);
     });
   },
 });
