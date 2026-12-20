@@ -536,15 +536,23 @@ describe('deletePayment', () => {
     expect(logged).toEqual([]);
   });
 
-  it('alerts with the debug id instead of throwing when PayPal fails', async () => {
+  it('refuses to delete the session when PayPal cannot say whether it holds money', async () => {
     mockPayPal(getOrder({ status: 500, body: errorBody('INTERNAL_SERVER_ERROR') }));
     const { service, logged } = createService();
 
-    await service.deletePayment({ data: sessionData() });
+    await expect(service.deletePayment({ data: sessionData() })).rejects.toThrow(
+      'PayPal get order failed: 500 INTERNAL_SERVER_ERROR (debug id debug1)',
+    );
+    expect(logged).toEqual([]);
+  });
 
-    expect(logged).toHaveLength(1);
-    expect(alertOf(logged)).toMatchObject({ session_id: 'payses_1', paypal_order_id: 'ORDER1' });
-    expect(alertOf(logged).error).toContain('debug id debug1');
+  // An order the buyer never approved answers like this once PayPal has let it expire
+  it('deletes the session of an order PayPal no longer knows', async () => {
+    const calls = mockPayPal(getOrder(recordedReply('order-created', 'get order unknown')));
+    const { service, logged } = createService();
+
+    expect(await service.deletePayment({ data: sessionData() })).toEqual({ data: sessionData() });
+    expect({ calls: calls.length, logged }).toEqual({ calls: 1, logged: [] });
   });
 
   it('alerts instead of throwing when the void fails', async () => {

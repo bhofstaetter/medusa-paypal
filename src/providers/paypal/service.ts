@@ -419,7 +419,14 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
         error: errorMessageOf(error),
       });
     };
-    const order = await this.getOrder(orderId).catch((error: unknown) => failed(error));
+    // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order. PayPal answers
+    // 404 for an order it no longer knows, e.g. one the buyer never approved and PayPal let expire
+    const order = await this.getOrder(orderId).catch((error: unknown) => {
+      if (error instanceof PayPalApiError && error.httpStatus === 404) {
+        return undefined;
+      }
+      throw error;
+    });
     if (!order) {
       return;
     }
