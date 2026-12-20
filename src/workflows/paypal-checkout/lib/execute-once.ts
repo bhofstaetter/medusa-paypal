@@ -9,8 +9,10 @@ type Logger = { warn: (message: string) => void };
 // a dead owner is refused to everybody, advisory-lock.js:49-78). The locking providers word "not acquired" differently, so
 // no text is read: an execute that fails before the job started never held the lock; an error of the job passes on.
 // Measured on Postgres 2.24.1 (scratchT/P2/postgres-stuck-lock.md, addendum): a refused execute answered 6.0 s (timeout 1)
-// and 7.0 s (timeout 2) while the holder held for 9 s and for 25 s, so not when the holder ended; its connection still
-// waited on pg_advisory_xact_lock until the holder ended (scratchT/N12, 2.24.1 and 2.25.0). Each running execute
+// and 7.0 s (timeout 2) while the holder held for 9 s and for 25 s, so not when the holder ended. The extra 5 s are knex's
+// rollback timeout (knex transaction.js:143): for every timeout (1 s, 30 s) the connection still waits on
+// pg_advisory_xact_lock until the holder ends, back in the pool, so the next query on it waits too (scratchT/N12/
+// rollback-why.txt, 2.24.1 and 2.25.0). This holds for the run key, the session keys and the refund key. Each running execute
 // pins a connection of the pool for the whole job (knex default max 10): 10 pinned made a query wait until they ended
 // With the Postgres provider every running execute pins a connection of the pool (and its job needs another one for its
 // queries), whether the hourly run, a webhook or a refund started it. So the plugin runs at most this many chains of jobs at
