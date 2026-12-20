@@ -173,6 +173,11 @@ workflow by its ID, past the checks and locks of the dedicated routes. The plugi
   `POST /admin/payment-collections/:id/mark-as-paid` instead.
 - The four workflows of the payment link: use the routes of the payment link.
 
+`POST /admin/payment-collections` is refused with 400 as well
+(`POST /admin/payment-collections is refused: new payment collections come from confirmed order changes or from abandoning a payment-link payment`;
+[all texts](reference.md#error-messages)): create the open amount by confirming an order edit, or use the
+[payment link](#payment-links).
+
 `cancel-order` stays runnable on purpose: the admin cancel route runs the same workflow with the same effect on the
 money ([Cancel](#cancel)). `create-cart` stays runnable too; a new cart has no payment session.
 

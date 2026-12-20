@@ -427,7 +427,8 @@ Known limits that no test of Medusa can remove:
   session row is gone fails before PayPal is asked.
 - **Admin configuration.** Removing PayPal from a cart's region, or deleting its shipping option or a variant in it,
   after a capture whose answer was lost leaves PayPal's money without an order until reconciliation reports
-  `capture-without-order`:
+  `capture-without-order`. Restoring a region's PayPal provider and resending `PAYMENT.CAPTURE.COMPLETED` places the
+  order; a deleted shipping option or variant cannot be restored, so refund in PayPal:
   [Changing regions, shipping options and variants](operations.md#changing-regions-shipping-options-and-variants).
 - **Crash during a payment link on a cart collection.** On the Postgres provider the cart lock stays until its row is
   deleted: [Stuck cart lock](setup.md#stuck-cart-lock).

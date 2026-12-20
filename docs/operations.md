@@ -131,14 +131,19 @@ PayPal from the cart's region (`POST /admin/regions/:id` without `pp_paypal_payp
 `update-regions` run route or `DELETE /admin/regions/:id`), deletes the cart's shipping option or deletes a variant in
 the cart gets 200 (measured on Medusa 2.24.1 and 2.25.0). The signed capture webhook then answers 200 but places no
 order: Medusa's `complete-cart` refuses the cart (for the region: `validateCartPaymentsStep`, core-flows
-`cart/steps/validate-cart-payments.js:49`, called at `cart/workflows/complete-cart.js:336`). PayPal keeps the money.
+`cart/steps/validate-cart-payments.js:54`, called at `cart/workflows/complete-cart.js:336`). PayPal keeps the money.
 
 Reconciliation reports it as `capture-without-order` (`classify.ts:90`) once the capture is older than 1 hour, at its
 next hourly run (`schedule: '0 * * * *'`), so after 1 to 2 hours ([alert](alerts.md#alert-kinds)).
 
-- Before you remove PayPal from a region or delete shipping options or variants, wait until no PayPal payment is open
-  there.
-- If it has happened, restore the setting so the order can be placed, or refund the payment in PayPal.
+- Neither the plugin nor the Medusa admin lists the carts that have a PayPal payment in progress, so no check shows that
+  none is open. Make these changes while no checkout is running (the lost-answer case needs a capture that is about to
+  complete its cart), and keep the [alert](alerts.md#alert-kinds) in view for the next 2 hours.
+- Nothing retries the completion afterwards: reconciliation only voids and records refunds. If PayPal's capture is
+  already in, restore the region's PayPal provider (`pp_paypal_paypal` in `payment_providers`), then
+  [resend the webhook](troubleshooting.md#resend-a-webhook) `PAYMENT.CAPTURE.COMPLETED` of that capture.
+- A deleted shipping option or variant cannot be restored: Medusa's admin API creates a new one with a new ID, which the
+  cart does not reference. Refund the payment in PayPal and inform the buyer.
 
 Listed with the other [limits](reference.md#limits).
 
