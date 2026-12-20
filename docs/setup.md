@@ -74,8 +74,6 @@ it, raises `money-for-deleted-session` or `approval-for-deleted-session` ([alert
 per shop: its webhooks must reach only that shop's backend. A second shop, or a second backend with its own database
 such as staging, needs its own app.
 
-Other `CUSTOMER.DISPUTE.*` events are optional too. Pick them from the list in the PayPal dashboard.
-
 The plugin drops every other event after the signature check. A wrong webhook ID shows only in the log:
 [Webhooks are rejected](troubleshooting.md#webhooks-are-rejected).
 
@@ -171,15 +169,14 @@ module.exports = defineConfig({
 ```
 
 Alerts and mails also need notification providers ([Email](#email)). The example
-[`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts) adds three things and has no
-`projectConfig`, so copy its parts, not the whole file:
+[`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts) adds three things (and a `LOCKING_POSTGRES`
+switch for the integration tests) and has no `projectConfig`, so copy its parts, not the whole file:
 
 - The payment module only if `PAYPAL_CLIENT_ID` is set, so that the backend starts without PayPal (see "Without PayPal"
   below).
 - Medusa's Redis modules if `REDIS_URL` is set ([Redis](#redis)).
 - `notification-local` for the channels `feed` and `email`, `email` only outside `NODE_ENV=production`
-  ([Email](#email)). Its comment on `notification-local` is German: in production, the channel `email` needs a real
-  provider.
+  ([Email](#email)).
 
 Rules for the entry:
 
@@ -325,8 +322,6 @@ Missing or invalid values:
 | `SHOP_NOTIFICATION_LOCALE`                 | plugin  | Language of alerts and mails ([Languages](#languages))   |
 | `REDIS_URL` (any name)                     | config  | Medusa's Redis modules, from two backend processes on    |
 
-Values take effect after a restart.
-
 Missing or invalid values:
 
 - `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`: see the options `client_id`, `client_secret`.
@@ -409,9 +404,6 @@ To handle alerts or new payment links in your own code, for example to open a ti
 Any email provider fits that sends `data.subject` as subject and `data.text` as text. How to write one:
 [Medusa: create a notification module provider](https://docs.medusajs.com/resources/references/notification-provider-module).
 
-With nodemailer and SMTP login, set `requireTLS: true`. Without it, nodemailer logs in without STARTTLS when the server
-does not offer it, and sends the credentials in plain text.
-
 Only one provider per channel is allowed. For development without SMTP, use `notification-local` with
 `channels: ['feed', 'email']`; mails then appear in the log. Do not do this in production: customer mails, including the
 payment link token, would only land in the log. The example `medusa-config.ts` therefore gives `email` to
@@ -424,7 +416,7 @@ Stored notifications contain the text, for the payment link mail including the t
 Alerts in feed and mail use `SHOP_NOTIFICATION_LOCALE`. The value is a BCP-47 tag such as `de-AT`; only the language
 part counts. The plugin ships `de` and `en`; anything else means English
 ([missing or invalid values](#environment-variables)). The payment link mail uses the language of the order, if the
-storefront sets it ([storefront](storefront.md#payment-link-page)); otherwise `SHOP_NOTIFICATION_LOCALE`.
+storefront sets it ([storefront](storefront.md#before-you-start)); otherwise `SHOP_NOTIFICATION_LOCALE`.
 
 The two admin widgets and the PayPal status page follow the admin user's language: German or English, otherwise English.
 To add a language, translate the namespaces `bhofstaetter-medusa-paypal.OrderPaymentLink`,

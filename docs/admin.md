@@ -253,9 +253,6 @@ Medusa does not record disputes and reversals. The plugin only reports them in t
 - Answer the case in PayPal's Resolution Center by its response date (`seller_response_due_date`). Otherwise PayPal
   closes the dispute in the buyer's favor
   ([PayPal Disputes API](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/customer_disputes_v1.json)).
-- Upload the proof of shipment.
-- Hold back anything not yet shipped.
-- Mark the order with a note.
 - **Do not refund in the admin and do not cancel the order.** Both start a refund through PayPal.
 
 ## PayPal status page
@@ -284,8 +281,8 @@ debug ID to PayPal support.
   check.
 - The page raises no alert. The hourly job does that.
 
-**Limits of "Last reconciliation".** The job stores its last run for 7 days in Medusa's cache module. With the default
-in-memory cache, the value lives only in the process that ran the job and is lost on restart. The page then shows
+**Limits of "Last reconciliation".** The job stores its last run for 7 days in Medusa's caching module. With the default
+in-memory provider, the value lives only in the process that ran the job and is lost on restart. The page then shows
 Unknown, also when the job runs in a separate worker process. Register `@medusajs/medusa/caching` with the provider
 `@medusajs/medusa/caching-redis` ([Redis](setup.md#redis)) to share it between processes and keep it across restarts.
 Unknown here does not mean the job failed; a failed run logs

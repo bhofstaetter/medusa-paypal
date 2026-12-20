@@ -30,8 +30,8 @@ points: an import of `@medusajs/*/dist` or `@medusajs/*/src` is an error, and so
 tests read Medusa's `dist` files on purpose.
 
 `pnpm run test` is `vitest run && vitest run --root storefront && vitest run --root examples/storefront`. Each run ends
-with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on 2026-12-19:
-1803, 25 and 37). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the other runs)
+with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on 2026-12-20:
+2048, 25 and 58). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the other runs)
 names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines than tests run.
 
 The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:

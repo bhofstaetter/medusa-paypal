@@ -82,7 +82,7 @@ So money the old account holds is no longer handled from the shop. Before the sw
   `[paypal] Webhook rejected`, `[paypal] ALERT delete`, `[paypal] Cancel refused`, repeated
   `[paypal] reconciliation failed` on level `error`, `[paypal] transaction-search failed` and
   `[paypal] reconciliation skipped`.
-- **For disputes:** answer in the PayPal account within PayPal's deadlines.
+- **For disputes:** see [Disputes and reversals](admin.md#disputes-and-reversals).
 - **Monthly, accounting:** fees per payment through the admin API. See below.
 - **Monitoring (for developers):** `GET /admin/paypal/status` returns the checks of the
   [PayPal status page](admin.md#paypal-status-page) as JSON, for an uptime check

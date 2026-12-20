@@ -6,12 +6,10 @@ payment session, PayPal order and order are explained in [Terms](admin.md#terms)
 
 ## Before you start
 
-- **Cart:** finish it before you create the payment session: items, email, shipping address and shipping method. Medusa
-  completes a cart without a shipping method only if no item needs shipping. After the buyer approves, total and
-  shipping address must not change ([What the backend checks](#what-the-backend-checks)).
+- **Cart:** finish it before you create the payment session: items, email, shipping address and shipping method. After
+  the buyer approves, total and shipping address must not change ([What the backend checks](#what-the-backend-checks)).
 - **Cart changes after the payment session:** when the cart total or its currency changes, Medusa deletes the cart's
   payment sessions, also the PayPal one. Create a new payment session before you show the buttons again.
-- **Cart ID:** the storefront keeps it. The examples read it from the cookie `cart_id`; that is the storefront's choice.
 - **Environment:** `MEDUSA_BACKEND_URL`, `MEDUSA_PUBLISHABLE_KEY` and `PAYPAL_CLIENT_ID`
   ([template](setup.md#env-templates)).
 - **Build:** `@bhofstaetter/medusa-paypal/storefront` is an ES module only (`"type": "module"`, export conditions
@@ -27,16 +25,12 @@ await medusa().store.cart.update(cartId, { locale: 'de-DE' });
 
 ## Basics
 
-- The storefront talks to Medusa's store API with the header `x-publishable-api-key`, as usual. The Medusa JS SDK sets
-  it.
 - The PayPal-related calls need no secret: the publishable key, the cart ID and, on the payment link page, the link's
   token. Neither the plugin's store routes nor the cart and payment-collection routes used here need a customer login.
-  So the calls can run in the browser; then the backend's `projectConfig.http.storeCors` (`STORE_CORS` in Medusa's
-  starter) must contain the storefront's origin. The examples run them on the storefront server with TanStack Start
-  server functions; any server endpoint works.
-- All store API amounts (`amount`, `total`) are decimals in the major currency unit, not cents. 12.50 € is `12.5`.
-- Errors come as JSON `{ "type": "<Medusa error type>", "message": "…" }`, some with an extra `code`. The Medusa JS SDK
-  passes on only status and `message`, so the examples evaluate status and text.
+  So the calls can run in the browser (with the storefront's origin in `storeCors`). The examples run them on the
+  storefront server with TanStack Start server functions; any server endpoint works.
+- Some errors of the plugin carry a `code` next to Medusa's `type` and `message`. The Medusa JS SDK passes on only
+  status and `message`, so the examples evaluate status and text.
 
 ## Component `PayPalPayment`
 
@@ -184,7 +178,7 @@ with the `data.status` from before the payment, such as `PAYER_ACTION_REQUIRED`)
 holds no money, the change goes through. Once a session carries the mark, every later cart change asks PayPal once under
 the cart lock, also after a declined card, and fails with 500 while PayPal does not answer: the plugin accepts this so
 that money that lands after a check is still found. Changes before the buyer has approved cost no PayPal call. If PayPal
-does not answer within 5 s, the route fails with 500 and nothing is changed.
+does not answer within 5 s per call (10 s with a new access token), the route fails with 500 and nothing is changed.
 
 Between this check and Medusa's deletion of the old session the provider asks PayPal again. If a capture lands in
 between, the route answers 400
@@ -218,6 +212,12 @@ TanStack Start, minimal and type-checked, shipped in `examples/storefront`. Its 
 texts in `PayPalCheckout.tsx`, `PayPalRedirect.tsx`, `PaymentLink.tsx` and the routes, the button label, and
 `PAYPAL_PAYMENT_MESSAGES_DE` for the component. `medusa.ts` throws `<name> fehlt` ("missing") for a missing variable.
 Replace them with your shop's texts.
+
+To copy the examples, also install `@medusajs/js-sdk`, `@medusajs/types` (the SDK's type declarations import it),
+`@tanstack/react-router`, `@tanstack/react-start`, `react`, `react-dom` and `zod`. The versions the examples are tested
+with are in [`examples/storefront/package.json`](../examples/storefront/package.json) of the repository (the npm package
+ships the examples without it); replace its `workspace:*` with the published version. `@medusajs/types` is not listed
+there: the repository installs it at its root, as `2.24.1`.
 
 - [`checkout.ts`](../examples/storefront/checkout.ts): server functions that create the session, complete the cart and
   evaluate responses
@@ -296,9 +296,6 @@ In `examples/storefront`, next to the buttons of the [Checkout example](#checkou
 The backend builds payment links in a fixed form: `<STOREFRONT_URL>/pay/<payment_collection_id>#token=<token>`. The
 storefront must have this page, or links lead nowhere.
 
-The payment link mail uses the language of the order ([Before you start](#before-you-start)). Without it, or for a
-language the plugin does not ship, the mail uses `SHOP_NOTIFICATION_LOCALE`.
-
 The token is 32 random bytes in base64url. The backend stores it as plain text in `metadata.payment_link_token` of the
 payment collection and compares it in constant time. How long it is valid: [Payment links](admin.md#payment-links).
 
@@ -341,9 +338,8 @@ What the page does with each response:
 | complete 400, such as `PayPal did not confirm the payment; it is not paid yet` | Outcome unclear   | See below                                      |
 | complete: network error, 500                                                   | Outcome unclear   | Throw from `onApprove`, see below              |
 
-- The 409 conflicts come with `code` and `type: 'conflict'`. The JS SDK passes on only status and text, so evaluate the
-  text. The other `payment_link_conflict` texts are `… is not open for payment …` and
-  `… has already completed the payment …`.
+- The 409 conflicts come with `code` and `type: 'conflict'`; evaluate the text ([Basics](#basics)). The other
+  `payment_link_conflict` texts are `… is not open for payment …` and `… has already completed the payment …`.
 - `payment_link_busy` comes with the text `… is being processed by another request …`, with Medusa's in-memory locking
   and with Redis alike.
 - complete 400 also comes with Medusa's `Session: … was not authorized with the provider.` while PayPal has not

@@ -55,8 +55,7 @@ these routes from its own tool with its own admin login. On Medusa's refund rout
 | `GET /admin/paypal/status`               | –              | see [below](#get-adminpaypalstatus)                                           |
 
 - `POST /admin/payment-links` answers 404 if there is no open collection, and 400 if `STOREFRONT_URL` is invalid. In the
-  400 case the collection is already marked as a payment link and no mail goes out. Fix the variable, restart and call
-  again; the link keeps its token.
+  400 case nothing is stored and no mail goes out. Fix the variable, restart and call again.
 - `POST /admin/payment-links/:id/abandon` answers 409 with a reason if nothing was changed.
 - `POST /admin/payments/:id/refund` of a PayPal payment also works on canceled orders and blocks concurrent refunds of
   the same payment: a second refund waits up to 30 s and then answers 409 `payment_refund_busy` (on the Postgres locking
@@ -89,7 +88,7 @@ PayPal provider entry in `medusa-config.ts` it answers 404 `The PayPal provider 
 
 | Field                 | Content                                                                                                                                                                     |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checked_at`          | When the checks ran. The answer is kept 60 seconds in Medusa's cache module; within that time the same answer comes back.                                                   |
+| `checked_at`          | When the checks ran. The answer is kept 60 seconds in Medusa's caching module; within that time the same answer comes back.                                                 |
 | `settings`            | The options `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url`.    |
 | `credentials`         | A check: PayPal issues a token for client ID and secret.                                                                                                                    |
 | `webhook`             | A check. On success also `url`, `subscribed` (required events the webhook sends) and `missing` (required events it does not send); with missing events `state` is `failed`. |
@@ -224,10 +223,11 @@ The plugin calls `https://api-m.paypal.com` (`environment: 'production'`) or `ht
 | Provider: new session, reading orders, amount change, refund, void, reauthorize | 8 s         | 8 s                   | 2       |
 | Provider: authorize or capture at completion, capture in the admin              | 30 s        | 36 s                  | 2       |
 | Provider: webhook (signature check, PayPal order of a deleted session)          | 30 s        | 60 s                  | 2       |
-| Status page                                                                     | 8 s         | 8 s                   | 2       |
-| Store cart routes: check whether PayPal holds money                             | 5 s         | 5 s                   | none    |
-| Admin: PayPal check of a stuck payment-link payment, also before abandoning it  | 5 s         | 5 s                   | none    |
-| Reconciliation, reuse of a payment link's PayPal order                          | 30 s        | no limit              | 2       |
+| Status page, reuse of a payment link's PayPal order                             | 8 s         | 8 s                   | 2       |
+| Provider: deleting a payment session; void of reconciliation                    | 2.5 s       | 2.5 s                 | 2       |
+| Store cart routes: check whether PayPal holds money                             | 5 s         | 10 s                  | none    |
+| Admin: PayPal check of a stuck payment-link payment, also before abandoning it  | 5 s         | 10 s                  | none    |
+| Reconciliation                                                                  | 30 s        | no limit              | 2       |
 
 - A timeout or network error counts as status `0` with `NETWORK_ERROR`. Each attempt ends at the latest when the time
   for all attempts is used up, so a PayPal that does not answer gives `0 NETWORK_ERROR`. `0 CALL_BUDGET_EXHAUSTED` comes
@@ -271,7 +271,7 @@ gets a new ID each time. Refunds also carry `custom_id` = `medusa-refund.<key>`
 ## Error messages
 
 Texts the plugin returns, as Medusa errors, to an API caller or the admin. `<…>` stands for a value, `…` for the rest of
-the text. Medusa sends them as `{ "type": …, "message": … }`.
+the text.
 
 ### PayPal errors
 
@@ -453,9 +453,8 @@ Known limits that no test of Medusa can remove:
 What the plugin does not do. Each point holds for this version; a search of the repository's `src/` and `storefront/`
 (the sources of the package's compiled files) finds no code for it.
 
-- **Only PayPal's buttons and checkout by redirect**. No card fields or hosted fields of PayPal's advanced card
-  processing, no Apple Pay, no Google Pay, no Fastlane. Card, SEPA or Pay Later appear only as buttons PayPal itself
-  offers in `PayPalPayment`.
+- **Only PayPal's buttons and checkout by redirect**, none of PayPal's other integrations. Card, SEPA or Pay Later
+  appear only as buttons PayPal itself offers in `PayPalPayment`.
 - **No Pay Later messages** next to prices.
 - **No saved payment methods** (vault) and **no subscriptions** or billing plans.
 - **Full capture only,** one capture per authorization ([Capture](admin.md#capture)). Refunds may be partial.

@@ -5,13 +5,8 @@ Sections marked "for developers" need curl or SQL.
 
 ## Tools (for developers)
 
-**Admin token** for the admin API (Medusa standard; replace the placeholders):
-
-```sh
-curl -s -X POST "https://<backend>/auth/user/emailpass" \
-  -H "Content-Type: application/json" --data '{"email":"<admin-email>","password":"<password>"}'
-# Response: {"token":"<admin-token>"}; in every further call: -H "Authorization: Bearer <admin-token>"
-```
+**Admin token:** the calls below send `-H "Authorization: Bearer <admin-token>"`, with a token from Medusa's
+`POST /auth/user/emailpass`.
 
 **From PayPal to Medusa.** The details of a PayPal transaction or PayPal order show the payment session ID `payses_…` as
 `custom_id`. Refunds made through Medusa carry `custom_id` = `medusa-refund.<idempotency key>` at PayPal, or
@@ -39,9 +34,6 @@ where s.id = '<payses_…>'   -- or: s.data->>'paypal_order_id' = '<PayPal order
 ```
 
 ## Money taken, but no order
-
-In PayPal, an authorization only reserves money. A capture with status `COMPLETED` has charged it. A `PENDING` capture
-is not complete yet; PayPal names the reason in its `status_details.reason`.
 
 1. In PayPal, find the buyer's transaction. Note status and `custom_id`.
 2. **Authorization without order:** nothing was charged. Reconciliation voids it after more than 1 hour and reports
@@ -274,12 +266,12 @@ This applies to an outage, restart or crash of the backend.
 
 ## After a database restore
 
-A restore is unlikely, but reconciliation then acts on the old state. In manual-capture mode it voids authorizations of
-orders created after the backup. **Before the first start after a restore, set
-`PAYPAL_RECONCILIATION_AUTO_VOID=false`.** Reconciliation then voids nothing at PayPal and only reports
-(`authorization-void-disabled`, `canceled-order-authorization-open`). The switch does not stop the provider: if a buyer
-from the gap changes the restored cart or starts a new payment there, Medusa deletes the old payment session, and the
-provider voids its authorization.
+After a restore, reconciliation acts on the old state. In manual-capture mode it voids authorizations of orders created
+after the backup. **Before the first start after a restore, set `PAYPAL_RECONCILIATION_AUTO_VOID=false`.**
+Reconciliation then voids nothing at PayPal and only reports (`authorization-void-disabled`,
+`canceled-order-authorization-open`). The switch does not stop the provider: if a buyer from the gap changes the
+restored cart or starts a new payment there, Medusa deletes the old payment session, and the provider voids its
+authorization.
 
 What reconciliation does with the old state:
 

@@ -38,6 +38,6 @@ The token of a payment link is a secret that lets its holder pay the open amount
   routes of the link take it in the header `x-payment-link-token` or in the body, never from the query: Medusa's request
   log records URLs with their query.
 - Store responses of `/store/carts*` and `/store/orders*` have it removed from the `metadata` of payment collections
-  (`hidePaymentLinkTokens` in `src/api/middlewares.ts`); the database holds it as plain text.
+  (`hidePaymentLinkTokens` in `src/api/middlewares.ts`).
 
 Details: [Payment link page](docs/storefront.md#payment-link-page).

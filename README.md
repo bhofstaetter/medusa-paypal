@@ -15,7 +15,8 @@ reconciliation with PayPal and alerts for what needs a person.
 
 **Checkout**
 
-- PayPal's buttons in the storefront through the React component `PayPalPayment`.
+- PayPal's buttons in the storefront through the React component `PayPalPayment`, including the buttons PayPal itself
+  offers the buyer, such as card, SEPA or Pay Later.
 - Checkout by redirect: the buyer pays on PayPal's page and comes back to your `return_url`, without PayPal's JavaScript
   buttons. The examples have the button and the return page.
 - Payment links: if an order edit raises the total, you create a link in the admin to pay the difference with PayPal.
@@ -83,8 +84,7 @@ reconciliation with PayPal and alerts for what needs a person.
 
 **Tests.** Everything here runs from the repository ([Contributing](docs/contributing.md)).
 
-- Unit tests of the backend, the storefront component and the storefront examples: `pnpm run test`. They are more than
-  1,500; the command runs three vitest runs and prints a line `Tests <n> passed (<n>)` for each.
+- Unit tests of the backend, the storefront component and the storefront examples: `pnpm run test`.
 - Integration tests run the example backend as a real Medusa app against Postgres, with PayPal's HTTP API stubbed. In CI
   the webhook-retry test also runs on Medusa's Redis event bus.
 - Tests read PayPal answers recorded from the PayPal sandbox and check each against PayPal's OpenAPI files. A test fails
@@ -106,23 +106,17 @@ Medusa's database rows. This suite is not in the repository.
 ## Limits
 
 - **Full capture only,** one capture per authorization. Refunds may be full or partial.
-- **Only PayPal's buttons and checkout by redirect**. No card fields, no Apple Pay, no Google Pay, no Fastlane. Card,
-  SEPA or Pay Later appear only as buttons PayPal itself offers.
+- **PayPal's buttons and checkout by redirect only,** not the card fields, Apple Pay or Google Pay that PayPal also
+  offers to integrate.
 - **No saved payment methods** (vault), **no subscriptions.**
 - **Payment links pay with the buttons only,** not by redirect.
 - **One PayPal configuration per backend.**
 - **No recording of disputes and reversals** in Medusa. The plugin reports them.
-- **Currencies:** only those in the [list](docs/setup.md#supported-currencies).
+- **Admin widgets and status page need Medusa's default admin setup:** served by the backend under `/app`, with session
+  login. They do not work in an admin hosted on another origin or with `ADMIN_AUTH_TYPE=jwt`
+  ([Admin API of the plugin](docs/reference.md#admin-api-of-the-plugin)).
 
-All limits: [Reference](docs/reference.md#limits). Requirements that may surprise:
-
-- The Medusa admin runs on the same origin as the backend (Medusa's default `/app`).
-- The admin logs in with a session (Medusa's default, `ADMIN_AUTH_TYPE` unset). With `jwt` the widgets and the status
-  page fail with 401 ([Admin API of the plugin](docs/reference.md#admin-api-of-the-plugin)).
-- The PayPal REST app needs the feature "Transaction Search" ([Transaction Search](docs/setup.md#transaction-search)).
-  Reconciliation needs it to find changes at PayPal without reading every order every hour.
-- Redis if you run more than one backend process ([Redis](docs/setup.md#redis)).
-- Some safeguards depend on Medusa internals. Read [Update](docs/operations.md#update) before a Medusa upgrade.
+All limits: [Reference](docs/reference.md#limits).
 
 ## Compatibility
 
@@ -132,21 +126,16 @@ All limits: [Reference](docs/reference.md#limits). Requirements that may surpris
 | 0.2.x, 0.3.x    | `^2.23.0`         | Medusa 2.23.2         | 22.22.2+, 24.15+, 26+ |
 | 0.1.x           | `^2.23.0`         | Medusa 2.23.2         | 26+                   |
 
-The CI runs the integration tests on the lowest supported Medusa (2.24.1) and on the newest published one (2.25.0 when
-this was written) ([Contributing](docs/contributing.md#test-layers)). Medusa 2.24.1 is the lowest because from there on
-`createPaymentSessionsWorkflow` locks the cart while it replaces the old payment sessions, and the plugin relies on this
-lock for a payment collection with a cart: with 2.23.2 the race test ends with a capture and no order. Versions of
-Medusa before 2.24.1 are not supported. 0.3.x and older do not work with 2.24.1 and later: Medusa then waits 5 seconds
-for the cart lock that 0.3.x still holds, and every payment session request fails with
-`Failed to acquire lock for key "cart_…"` (with the in-memory and Redis locking providers; on Postgres the requests go
-through, but 0.3's lock and Medusa's no longer exclude each other). A new project from `create-medusa-app` gets the
-newest Medusa. Before you use the plugin with a version other than the tested ones, run the sandbox tests from
-[Update](docs/operations.md#update) and read which Medusa internals the plugin depends on
-([Remaining Medusa internals](docs/reference.md#remaining-medusa-internals)).
+The CI runs the integration tests on the lowest supported Medusa (2.24.1) and on the newest published one. Medusa before
+2.24.1 is not supported: only from there on Medusa locks the cart while it replaces payment sessions, and the plugin
+relies on that lock. 0.3.x and older do not work with Medusa 2.24.1 and later ([Release notes](docs/release-notes.md)).
+Before a Medusa upgrade, read [Update](docs/operations.md#update).
 
 ## Requirements
 
-- A PayPal business account with a REST app that has "Transaction Search" enabled.
+- A PayPal business account with a REST app that has "Transaction Search" enabled
+  ([Transaction Search](docs/setup.md#transaction-search)). Reconciliation needs it to find changes at PayPal without
+  reading every order every hour.
 - A public HTTPS URL of the backend for webhooks. For local work, see [Local development](#local-development).
 
 The plugin needs these parts but does not bring them:
@@ -162,16 +151,9 @@ The plugin needs these parts but does not bring them:
 - Without a feed provider, only the feed entry fails. The alert mail still goes out.
 - Without an email provider, the mail fails with a [log line](docs/alerts.md#log-lines).
 
-**Storefront.** `PayPalPayment` needs no particular router. On a restart it first calls your `onRestart` so the
-storefront reloads its data, for example `router.invalidate()` with TanStack Router. The
-[examples](examples/storefront/) are TanStack Start code. To copy them, also install `@medusajs/js-sdk`,
-`@medusajs/types` (the SDK's type declarations import it), `@tanstack/react-router`, `@tanstack/react-start`, `react`,
-`react-dom` and `zod`. Their texts for buyers are German; replace them, see
-[Storefront](docs/storefront.md#checkout-example). The versions the examples are tested with are in
-[`examples/storefront/package.json`](examples/storefront/package.json) of the repository (the npm package ships the
-examples without it); replace its `workspace:*` with the published version. `@medusajs/types` is not listed there: the
-repository installs it at its root, as `2.24.1`. With another React framework, write the server calls yourself from
-[Storefront](docs/storefront.md).
+**Storefront.** `PayPalPayment` is a React component and needs no particular router. The
+[examples](examples/storefront/) are TanStack Start code; with another React framework, write the server calls yourself
+from [Storefront](docs/storefront.md).
 
 ## Installation
 
@@ -182,8 +164,7 @@ pnpm add @bhofstaetter/medusa-paypal
 pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js@^11.0.0 react react-dom
 ```
 
-The commands use pnpm; with npm or yarn, use their own add command. The plugin creates no tables of its own and ships no
-migrations, so it needs no database migration.
+The plugin creates no tables of its own and ships no migrations, so it needs no database migration.
 
 Peer dependencies and their ranges are in `package.json`. The backend uses all peers except `@paypal/react-paypal-js`,
 including `react-i18next` for the widgets. The storefront uses only `react` and `@paypal/react-paypal-js`, which needs
@@ -198,22 +179,6 @@ autoInstallPeers: false
 ```
 
 pnpm then warns about missing backend peers. This is expected.
-
-**pnpm and build scripts in the backend.** pnpm 12 stops `pnpm install` and `pnpm add` with `ERR_PNPM_IGNORED_BUILDS`
-while a dependency's build script is neither allowed nor denied. pnpm still installs the packages. In a Medusa backend
-the scripts come from Medusa's own dependencies; the plugin adds none. With Medusa 2.25.0 they were
-`@medusajs/telemetry`, `esbuild`, `msgpackr-extract` and `protobufjs`, in the `create-medusa-app` starter also
-`@swc/core` and `unrs-resolver`. pnpm 10.11.1 only warned. Decide each with `pnpm approve-builds`, or list them under
-`allowBuilds` in `pnpm-workspace.yaml`. The repository's own `pnpm-workspace.yaml` decides these four like this, and its
-integration tests run the example backend with it:
-
-```yaml
-allowBuilds:
-  '@medusajs/telemetry': false
-  esbuild: true
-  msgpackr-extract: true
-  protobufjs: false
-```
 
 ## Quick start
 
@@ -240,16 +205,13 @@ allowBuilds:
    - Alerts and mails are English by default; `SHOP_NOTIFICATION_LOCALE=de` switches to German
      ([Languages](docs/setup.md#languages)). A payment link mail takes the order's language first if it is German or
      English.
-   - Every value takes effect only after a restart. All variables:
-     [Environment variables](docs/setup.md#environment-variables).
+   - All variables: [Environment variables](docs/setup.md#environment-variables).
 
 5. **Start the backend** with `npx medusa develop`. If the start stops, the message names the missing or invalid option,
-   or the variable `PAYPAL_AUTO_CAPTURE` if `flagOf` refused it ([Provider options](docs/setup.md#provider-options)). If
-   you have no admin user yet, create one with `npx medusa user -e <email> -p <password>`.
+   or the variable `PAYPAL_AUTO_CAPTURE` if `flagOf` refused it ([Provider options](docs/setup.md#provider-options)).
 6. **In the Medusa admin,** open Settings → Regions, edit the region and enable the payment provider `pp_paypal_paypal`
    (the admin lists it as "Paypal (PAYPAL)"). The region's currency must be in the
-   [currency list](docs/setup.md#supported-currencies). Copy a key from Settings → Publishable API Keys for the
-   storefront.
+   [currency list](docs/setup.md#supported-currencies).
 7. **Build the storefront side:** fill its `.env` from the [template](docs/setup.md#env-templates), then add checkout
    and payment link page ([Storefront](docs/storefront.md)).
 8. **Get a sandbox buyer:** a personal account from the sandbox accounts in the PayPal developer dashboard. Log in with
@@ -270,8 +232,8 @@ allowBuilds:
 
 Webhooks need a public URL. You have two options:
 
-- **Tunnel** (ngrok or similar) to the backend's port: 9000 unless you start `medusa develop` with `-p` or set `PORT`.
-  Use `https://<tunnel URL>/hooks/payment/paypal_paypal` as the URL of the sandbox webhook and the real webhook ID.
+- **Tunnel** (ngrok or similar) to the backend's port (9000 by default). Use
+  `https://<tunnel URL>/hooks/payment/paypal_paypal` as the URL of the sandbox webhook and the real webhook ID.
   Everything works as in production. When the tunnel URL changes, change the webhook's URL at PayPal; if you create a
   new webhook instead, put its ID into `PAYPAL_WEBHOOK_ID` and restart.
 - **Placeholder ID:** skip step 3 and set `PAYPAL_WEBHOOK_ID` to a placeholder of letters and digits only, such as
