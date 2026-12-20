@@ -237,7 +237,7 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
     // like deletePayment: PayPal answers 404 for an order it no longer knows, e.g. one it let expire unpaid
     it('accepts the change when PayPal no longer knows the order', async () => {
       const paypal = payPalWithCapture();
-      paypal.request.mockRejectedValue(new PayPalApiError('get order', 404, ['RESOURCE_NOT_FOUND']));
+      paypal.request.mockRejectedValue(new PayPalApiError('get order', 404, ['INVALID_RESOURCE_ID']));
       const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
 
       await expect(
@@ -246,6 +246,16 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       await expect(
         assertPayPalHoldsNoPaymentOf(depsOf(cartWith(marked()), paypal).deps, 'cart', 'cart_1'),
       ).resolves.toBeUndefined();
+    });
+
+    it('refuses to delete a collection when a 404 does not come from PayPal', async () => {
+      const paypal = payPalWithCapture();
+      paypal.request.mockRejectedValue(new PayPalApiError('get order', 404, ['INVALID_JSON_RESPONSE']));
+      const query = queryOf({ payment_collection: [{ payment_sessions: [marked()] }] });
+
+      await expect(
+        assertPayPalHoldsNoPaymentOf(depsOf(query, paypal).deps, 'payment_collection', 'pay_col_1'),
+      ).rejects.toThrow('PayPal get order failed: 404 INVALID_JSON_RESPONSE');
     });
 
     it('refuses the change and keeps the mark when PayPal cannot be asked', async () => {

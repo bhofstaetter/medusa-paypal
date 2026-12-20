@@ -57,9 +57,14 @@ export class PayPalApiError extends MedusaError {
   }
 }
 
-// PayPal answers 404 for an order it no longer knows, e.g. one the buyer never approved and PayPal let expire
+// PayPal answers 404 INVALID_RESOURCE_ID for an order it no longer knows, e.g. one the buyer never approved and PayPal
+// let expire; a 404 without PayPal's issue (a proxy, an HTML page) says nothing about the order
 export function isUnknownToPayPal(error: unknown): boolean {
-  return error instanceof PayPalApiError && error.httpStatus === 404;
+  return (
+    error instanceof PayPalApiError &&
+    error.httpStatus === 404 &&
+    error.hasIssue('INVALID_RESOURCE_ID', 'RESOURCE_NOT_FOUND')
+  );
 }
 
 type RequestOptions = { body?: object | string; requestId?: string; representation?: boolean; retry?: boolean };

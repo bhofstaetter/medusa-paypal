@@ -3,7 +3,7 @@ import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
-import { PayPalClient } from '../client';
+import { PayPalClient, isUnknownToPayPal } from '../client';
 import PayPalProviderService from '../service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
@@ -206,6 +206,15 @@ describe('error reports', () => {
     const error = await failureOf(new Response('<html>', { status: 404, headers: { 'PayPal-Debug-Id': 'dbg2' } }));
 
     expect(error).toMatchObject({ message: 'PayPal get order failed: 404 INVALID_JSON_RESPONSE (debug id dbg2)' });
+  });
+
+  // Deleting a payment collection unlinks it on this answer alone, so only PayPal's own answer counts, not a proxy's 404
+  it('takes only PayPal answering that it does not know the order as an unknown order', async () => {
+    const unknown = await failureOf(json(notFound, 404));
+    const fromProxy = await failureOf(new Response('<html>', { status: 404 }));
+    const otherJson = await failureOf(json({ error: 'not found' }, 404));
+
+    expect([unknown, fromProxy, otherJson].map(isUnknownToPayPal)).toEqual([true, false, false]);
   });
 
   it('reports a lost connection as NETWORK_ERROR after retrying', async () => {
