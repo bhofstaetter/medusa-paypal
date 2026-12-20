@@ -8,11 +8,13 @@ import { recordedBody, recordedReply } from '../src/providers/paypal/__tests__/r
 import { refundOf } from '../src/providers/paypal/__tests__/unrecordable';
 import {
   PAYPAL_ORDER_ID,
+  PAYPAL_PROVIDER_ID,
   SIGNED_HEADERS,
   completeCart,
   createCart,
   eventually,
   fakePayPal,
+  loginAsAdmin,
   paymentOfCart,
   seedStore,
   sessionsOfCart,
@@ -180,6 +182,36 @@ medusaIntegrationTestRunner({
       expect(orderReads().length).toBeGreaterThan(readsBefore);
       expect(alerts).toEqual([]);
       expect((await paymentOfCart(getContainer(), cartId)).refunds).toEqual([]);
+    });
+
+    it('places the order from the resent capture event once the admin restores the PayPal provider of the region', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      const capture = paypal.captureWith('COMPLETED');
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
+        capture();
+        throw new TypeError('fetch failed');
+      };
+      const captureCalls = () => paypal.calls.filter((call) => call.path.endsWith('/capture')).length;
+      await completeCart(api, store, cartId);
+      // the lost answer is retried by the client; the webhooks must add no capture to those
+      const capturesOfTheLostAnswer = captureCalls();
+      const headers = await loginAsAdmin(api, getContainer());
+      const setProviders = (payment_providers: string[]) =>
+        api.post(`/admin/regions/${store.regionId}`, { payment_providers }, { headers });
+      const event = paypal.captureEvent('WH-REGION');
+
+      await setProviders([]);
+      expect((await api.post(HOOK, event, { headers: SIGNED_HEADERS })).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      expect((await sessionsOfCart(getContainer(), cartId)).order).toBeFalsy();
+
+      await setProviders([PAYPAL_PROVIDER_ID]);
+      expect((await api.post(HOOK, event, { headers: SIGNED_HEADERS })).status).toBe(200);
+      expect((await placedOrderOf(cartId)).order).toBeTruthy();
+      expect(captureCalls()).toBe(capturesOfTheLostAnswer);
     });
   },
 });
