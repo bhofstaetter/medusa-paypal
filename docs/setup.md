@@ -603,6 +603,17 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   `POST /admin/payment-links` deletes such sessions that hold no money yet (`pending`, `requires_more`) through Medusa,
   so their provider cancels them, and answers 409 without a link while one holds or may already hold money
   (`pending_authorization`, `authorized`, `captured`) ([Payment links](admin.md#payment-links)).
+- Medusa's store routes that change a cart (`POST /store/carts/:id`, `POST /store/carts/:id/line-items` and the like)
+  wait at most about 2 s for the cart lock (`acquireLockStep` with `timeout: 2`, `update-cart.js` and `add-to-cart.js`
+  in 2.24.1 and 2.25.0) and then answer 500 `An unknown error occurred.`; the log shows
+  `Failed to acquire lock for key "cart_…"`. Completing the cart holds that lock while it reads the PayPal order and
+  captures, so a change sent during a completion that takes longer fails this way. Measured with 2 s per PayPal call
+  (completion about 4.2 s) on Medusa 2.24.1 and 2.25.0: with in-memory locking 19 of 20 changes sent during the
+  completion answered 500, with Postgres locking 2 of 16; with the system provider the completion took under 0.6 s and
+  no change answered 500. Two changes of the same cart at once never failed, with or without a PayPal session (also with
+  a session that started a charge, whose check reads PayPal under the cart lock: the second change waits for it in the
+  plugin's check, up to 30 s). The storefront should not change a cart while it completes it, and retry a change that
+  answers 500 after it reloads the cart.
 - Before every locked order change, the plugin deletes PayPal payment sessions that are not authorized from open
   collections of the order.
 - Store responses with an order lose the payment-link token (`metadata.payment_link_token` of a payment collection),
