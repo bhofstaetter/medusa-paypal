@@ -156,9 +156,14 @@ workflow by its ID, past the checks and locks of the dedicated routes. The plugi
   (`confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
   `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`), `create-order-payment-collection`,
   `create-or-update-order-payment-collection`, `cancel-payment-collection`, `create-payment-sessions`,
-  `delete-payment-sessions`, `delete-order-payment-collectionworkflow`, and the cart workflows that delete a cart's
-  sessions (`update-cart`, `add-to-cart` and the others listed there). With money at PayPal, a cart change through the
-  run route would skip the held-payment check of the store routes.
+  `delete-payment-sessions` and `delete-order-payment-collectionworkflow`.
+- Workflows that change a cart: the ones that delete its payment sessions (`update-cart`, `add-to-cart` and others) and
+  the ones that change its total without refreshing the collection (credit lines, shipping methods, tax lines, promotion
+  adjustments). With money at PayPal, a cart change through the run route would skip the held-payment check of the store
+  routes.
+- Medusa's generic link workflows `create-link`, `update-link`, `dismiss-link` and `batch-links`, for any link: the
+  check sees only the ID. To write a link that has nothing to do with payments, run it from your own API route or from a
+  workflow under your own ID ([setup](setup.md#effects-on-the-rest-of-the-shop)).
 - Workflows that capture or refund PayPal money: `capture-payment-workflow`, `refund-payment-workflow`,
   `refund-payments-workflow`, `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`,
   `process-payment-workflow`, `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`. Use

@@ -116,7 +116,8 @@ const CART_AND_PAYMENT_WORKFLOWS = [
 // validate-*, get-*, list-*, find-*, retrieve-*, confirm-* and prepare-* (it only queries, order previews run it) read or refuse; reserve-inventory only writes inventory reservations; the refund reason and account holder
 // steps change no cart, collection, session or PayPal payment (a refund reason is a label, an account holder is customer
 // data at the provider and only create-payment-session, which is locked, runs them)
-const READ_ONLY_OR_UNRELATED_STEP_FILE = /^(validate|get|list|find|retrieve|confirm|prepare)-|^reserve-inventory|refund-reasons|account-holder|^index\.js$/;
+const READ_ONLY_OR_UNRELATED_STEP_FILE =
+  /^(validate|get|list|find|retrieve|confirm|prepare)-|^reserve-inventory|refund-reasons|account-holder|^index\.js$/;
 const CART_OR_PAYMENT_COLLECTION_STEPS = filesOf('steps')
   .filter(
     ({ domain, path }) =>
@@ -260,10 +261,18 @@ describe('locked workflows follow Medusa', () => {
     const running = workflowsRunning(withStep);
 
     expect(CART_OR_PAYMENT_COLLECTION_STEPS).toEqual(
-      expect.arrayContaining(['update-carts', 'create-line-items-step', 'create-payment-session', 'update-payment-collection', 'delete-payment-sessions']),
+      expect.arrayContaining([
+        'update-carts',
+        'create-line-items-step',
+        'create-payment-session',
+        'update-payment-collection',
+        'delete-payment-sessions',
+      ]),
     );
     expect(running).toEqual(expect.arrayContaining(['update-cart', 'complete-cart', 'create-payment-sessions']));
-    expect(running.filter((id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id))).toEqual([]);
+    expect(
+      running.filter((id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
+    ).toEqual([]);
   });
 
   it('lets the product workflows run link workflows only for variants and inventory items', () => {
@@ -321,9 +330,9 @@ describe('locked workflows follow Medusa', () => {
     deletePaymentSessionsWorkflowId,
     deleteOrderPaymentCollectionsId,
     'create-cart-credit-lines',
-  ])('says that %s can change a cart, a payment collection or a session while PayPal may hold money', (id) => {
+  ])('says that %s can change links or the data PayPal payments depend on', (id) => {
     expect(() => assertWorkflowIsNotLocked(id)).toThrow(
-      `The workflow ${id} can change a cart, a payment collection or a payment session while PayPal may hold money for it; the plugin refuses to run it here`,
+      `The workflow ${id} can change links or the carts, payment collections and payment sessions that PayPal payments depend on; the plugin refuses to run it here`,
     );
   });
 
@@ -331,6 +340,14 @@ describe('locked workflows follow Medusa', () => {
     'names the route to use for the money workflow %s',
     (id) => {
       expect(() => assertWorkflowIsNotLocked(id)).toThrow(/\/admin\/payments\/:id\/(capture|refund)/);
+    },
+  );
+
+  // the block is total: the middleware sees only the ID, so it also refuses links that have nothing to do with a payment
+  it.each(['create-link', 'update-link', 'dismiss-link', 'batch-links'])(
+    'refuses the link workflow %s for any link',
+    (id) => {
+      expect(() => assertWorkflowIsNotLocked(id)).toThrow(/can change links or the carts/);
     },
   );
 

@@ -2,7 +2,7 @@ import { defineMiddlewares } from '@medusajs/framework/http';
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
-import { createOrderPaymentCollectionWorkflowId, deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
+import { deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
 import { CHECK_LIMITS } from '../providers/paypal/lib/call-budgets';
 import { assertStoreSessionIsAllowed, withoutPaymentLinkTokens } from '../workflows/payment-links';
@@ -223,9 +223,11 @@ function rejectLockedWorkflow(req: MedusaRequest, _res: MedusaResponse, next: Me
   next();
 }
 
-function rejectNewOrderPaymentCollection(_req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) {
-  assertWorkflowIsNotLocked(createOrderPaymentCollectionWorkflowId);
-  next();
+function rejectNewOrderPaymentCollection() {
+  throw new MedusaError(
+    MedusaError.Types.INVALID_DATA,
+    'POST /admin/payment-collections is refused: new payment collections come from confirmed order changes or from abandoning a payment-link payment',
+  );
 }
 
 function hidePaymentLinkTokens(_req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {

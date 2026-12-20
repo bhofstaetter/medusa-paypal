@@ -552,12 +552,14 @@ The table and its columns are those of `@medusajs/locking-postgres` (`dist/servi
 
 Some middlewares apply to every payment provider, even without the PayPal provider:
 
-- `POST /admin/payment-collections` always answers 400. New collections come from confirmed order changes (order edits,
-  claims, exchanges, returns, draft order edits) or from abandoning a payment-link payment.
+- `POST /admin/payment-collections` always answers 400
+  (`POST /admin/payment-collections is refused: new payment collections come from confirmed order changes or from abandoning a payment-link payment`).
+  New collections come from confirmed order changes (order edits, claims, exchanges, returns, draft order edits) or from
+  abandoning a payment-link payment.
 - `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` and `…/steps/failure` answer 400 for workflows
-  that can change a cart, a payment collection or a payment session (not `cancel-order`: cancelling voids or refunds on
-  purpose, see [Cancel](admin.md#cancel)):
-  `The workflow <id> can change a cart, a payment collection or a payment session while PayPal may hold money for it; the plugin refuses to run it here`.
+  that can change a cart, a payment collection, a payment session or a link (not `cancel-order`: cancelling voids or
+  refunds on purpose, see [Cancel](admin.md#cancel)):
+  `The workflow <id> can change links or the carts, payment collections and payment sessions that PayPal payments depend on; the plugin refuses to run it here`.
   The workflow IDs are `create-or-update-order-payment-collection`, `create-order-payment-collection`,
   `confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
   `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`, `cancel-payment-collection`,
@@ -571,10 +573,14 @@ Some middlewares apply to every payment provider, even without the PayPal provid
   credit-line workflows run nowhere in Medusa, the other three only inside `refresh-cart-items` or
   `update-cart-promotions`, which the store cart routes run with the held check), and the generic link workflows
   `create-link`, `update-link`, `dismiss-link` and `batch-links`, which write any link their input names, such as the
-  one of a cart to its payment collection (Medusa's admin and its JS SDK do not run workflows by ID). Workflows that
-  capture or refund a PayPal payment (`capture-payment-workflow`, `refund-payment-workflow`, `refund-payments-workflow`,
-  `refund-captured-payments-workflow`, `refund-payment-and-recreate-payment-session`, `process-payment-workflow`,
-  `mark-payment-collection-as-paid` and `refund-payment-of-canceled-order`) also answer 400:
+  one of a cart to its payment collection (Medusa's admin and its JS SDK do not run workflows by ID). The block of the
+  four link workflows is total, because the check sees only the ID, not the input: it also refuses a link that has
+  nothing to do with payments, such as product to brand. To write such a link, run it from your own API route, or from a
+  workflow that your shop registers under its own ID and that runs `create-link` or `batch-links` itself (a nested run
+  is not checked). Workflows that capture or refund a PayPal payment (`capture-payment-workflow`,
+  `refund-payment-workflow`, `refund-payments-workflow`, `refund-captured-payments-workflow`,
+  `refund-payment-and-recreate-payment-session`, `process-payment-workflow`, `mark-payment-collection-as-paid` and
+  `refund-payment-of-canceled-order`) also answer 400:
   `The workflow <id> can capture or refund a PayPal payment without the plugin's checks; use POST /admin/payments/:id/capture or POST /admin/payments/:id/refund (or POST /admin/payment-collections/:id/mark-as-paid) instead`.
   The four workflows of the payment link (`create-payment-link`, `start-payment-link-pay-pal-session`,
   `complete-payment-link`, `abandon-payment-link-payment`) answer 400

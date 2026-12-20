@@ -829,7 +829,7 @@ medusaIntegrationTestRunner({
         expect([run.status, run.data.message]).toEqual([
           400,
           expect.stringContaining(
-            `The workflow ${workflowId} can change a cart, a payment collection or a payment session`,
+            `The workflow ${workflowId} can change links or the carts, payment collections and payment sessions`,
           ),
         ]);
         expect(await cartState()).toEqual(before);

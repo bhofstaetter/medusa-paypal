@@ -33,8 +33,12 @@ For everyone who updates the plugin: what changed in each version and what to do
   without cart under `paypal:payment-collection:<id>` (before: the collection id). `refundPaymentExclusively` takes an
   optional logger as fourth argument and locks with `execute`. New exports: `executeLocked`, `executeOnce`,
   `REFUND_BUSY_CODE`.
-- If your code calls `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` or `…/steps/failure` for
-  workflows that touch payment sessions, payment collections or PayPal money, they answer 400 now
+- If your code calls `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` or `…/steps/failure`, these
+  IDs answer 400 now: workflows that change a cart (add to cart, update cart, line items, shipping methods, promotions,
+  tax lines, credit lines), a payment collection or a payment session, those that capture or refund PayPal money, and
+  Medusa's generic link workflows `create-link`, `update-link`, `dismiss-link` and `batch-links` for any link, even one
+  between a product and a brand. Use the store and admin routes of Medusa for carts and the plugin's routes for money
+  instead; write an unrelated link from your own API route or a workflow under your own ID
   ([Workflow routes](admin.md#workflow-routes-and-payment-collections)).
 
 ### New

@@ -165,7 +165,7 @@ export function assertWorkflowIsNotLocked(workflowId: string): void {
   if (LOCKED_WORKFLOW_IDS.has(workflowId)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      `The workflow ${workflowId} can change a cart, a payment collection or a payment session while PayPal may hold money for it; the plugin refuses to run it here`,
+      `The workflow ${workflowId} can change links or the carts, payment collections and payment sessions that PayPal payments depend on; the plugin refuses to run it here`,
     );
   }
 }

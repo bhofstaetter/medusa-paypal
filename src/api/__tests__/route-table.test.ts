@@ -77,6 +77,16 @@ describe('route table', () => {
   });
 });
 
+describe('POST /admin/payment-collections', () => {
+  it('refuses with a text that names the route and where new collections come from, not a workflow', () => {
+    const refuse = routeOf('/admin/payment-collections', 'POST')?.middlewares?.[0];
+
+    expect(() => refuse?.(reqOf(), resOf(), vi.fn<() => void>())).toThrow(
+      'POST /admin/payment-collections is refused: new payment collections come from confirmed order changes or from abandoning a payment-link payment',
+    );
+  });
+});
+
 describe('POST /admin/payment-collections/:id/payment-sessions locking', () => {
   it('leaves a collection of a cart to Medusa, which locks the cart itself', async () => {
     state.cartId = 'cart_1';
