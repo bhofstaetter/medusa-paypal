@@ -87,9 +87,17 @@ medusaIntegrationTestRunner({
       // The order link and completed_at come from one parallel step group, and the transactions, the orderCreated hook and a
       // refund by compensation follow. complete-cart holds the cart's lock to its last step or its compensation
       await eventually(async () => ((await sessionsOfCart(getContainer(), cartId)).order ? true : undefined));
-      await getContainer()
-        .resolve(Modules.LOCKING)
-        .execute(cartId, async () => undefined, { timeout: 20 });
+      // acquire excludes on every locking provider (execute does not see the acquire of complete-cart on the Postgres one);
+      // the Postgres provider throws instead of waiting while the lock is held, so try until it is free
+      const locking = getContainer().resolve(Modules.LOCKING);
+      const waiter = { ownerId: 'wait-for-complete-cart', expire: 20 };
+      await eventually(() =>
+        locking.acquire(cartId, waiter).then(
+          () => true,
+          () => undefined,
+        ),
+      );
+      await locking.release(cartId, waiter);
       const placed = await sessionsOfCart(getContainer(), cartId);
       const [paidSession] = placed.payment_collection.payment_sessions;
       expect(placed.completed_at).not.toBeNull();
