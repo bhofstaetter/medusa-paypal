@@ -584,7 +584,9 @@ describe('call limits of the provider clients', () => {
         vi.restoreAllMocks();
       });
       // PayPal answers the order read just before its timeout, and then neither the void nor the check after it
+      const requested: string[] = [];
       vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        requested.push(url);
         if (url.endsWith('/v1/oauth2/token')) {
           await new Promise((resolve) => setTimeout(resolve, slowToken * (timeoutMs - 1)));
           return json(recordedToken);
@@ -605,6 +607,7 @@ describe('call limits of the provider clients', () => {
       await deleted;
 
       expect(Date.now() - started).toBeLessThanOrEqual(3 * DELETE_LIMITS.budgetMs);
+      expect(requested.some((url) => url.endsWith('/v2/payments/authorizations/AUTH1/void'))).toBe(true);
     },
   );
 });

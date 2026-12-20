@@ -140,7 +140,11 @@ medusaIntegrationTestRunner({
       expect(hook.status).toBe(200);
       // Medusa writes the refund row before it asks the provider; wait for the end of the booking, not the row
       await eventually(async () =>
-        logged.mock.calls.some(([message]) => message.includes('recorded PayPal refund REF1')) ? true : undefined,
+        logged.mock.calls.some(
+          ([message]) => typeof message === 'string' && message.includes('recorded PayPal refund REF1'),
+        )
+          ? true
+          : undefined,
       );
       const payment = await paymentOfCart(getContainer(), cartId);
       expect(payment.refunds.map((booked: { amount: unknown }) => Number(booked.amount))).toEqual([30]);
