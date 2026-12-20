@@ -229,9 +229,9 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Medusa's client-data route writes mid-capture; the provider returns data without the mark (and without client),
-    // Medusa's merge of session data keeps the mark
-    it('keeps the payment mark when the storefront writes client data while the capture runs at PayPal', async () => {
+    // Medusa's client-data route writes the row mid-capture; the pin is that the mark is the same afterwards (what the
+    // route puts into data is not read here)
+    it('updates the session row on a client-data write while the capture runs at PayPal, and the mark is unchanged afterwards', async () => {
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       const session = await startPayPalSession(api, store, cartId);
@@ -269,18 +269,56 @@ medusaIntegrationTestRunner({
       expect({
         markedBefore: before.data['payment_requested_at'],
         written: written.status,
-        rowWritten: new Date(afterWrite.updated_at) > new Date(before.updated_at),
+        rowUpdated: new Date(afterWrite.updated_at) > new Date(before.updated_at),
         completed: completed.status,
         mark: after.data['payment_requested_at'],
         client: after.data['client'],
       }).toEqual({
         markedBefore: expect.any(String),
         written: 200,
-        rowWritten: true,
+        rowUpdated: true,
         completed: 500,
         mark: before.data['payment_requested_at'],
         client: undefined,
       });
+    });
+
+    // Medusa runs deletePayment inside its create-payment-sessions workflow; the example storefront matches this text
+    it('answers 400 with the provider text when a capture lands between the guard and the deletion of the old session', async () => {
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      paypal.state.status = 'APPROVED';
+      // a lost answer marks the session; only a marked session makes the guard ask PayPal
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
+        throw new TypeError('fetch failed');
+      };
+      expect((await completeCart(api, store, cartId)).status).toBe(500);
+      const orderPath = `/v2/checkout/orders/${PAYPAL_ORDER_ID}`;
+      const orderReads = () => paypal.calls.filter((call) => call.method === 'GET' && call.path === orderPath).length;
+      const readsBefore = orderReads();
+      // the guard reads the order first and finds no money; deletePayment reads it next and finds the capture
+      paypal.routes[`GET ${orderPath}`] = () => {
+        if (orderReads() > readsBefore + 1) {
+          paypal.captureWith('COMPLETED')();
+        }
+        return { body: paypal.orderBody() };
+      };
+
+      const replaced = await api.post(
+        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        { provider_id: PAYPAL_PROVIDER_ID },
+        { headers: store.headers, validateStatus: () => true },
+      );
+
+      expect([replaced.status, replaced.data.message]).toEqual([
+        400,
+        expect.stringMatching(
+          /^PayPal order ORDER1 holds capture \S+ \(COMPLETED\); this payment cannot be replaced while PayPal holds the money, the order will be placed when PayPal confirms it$/,
+        ),
+      ]);
+      expect(orderReads() - readsBefore).toBe(2);
     });
 
     // The plugin holds the cart id until answered; Medusa's createPaymentSessionsWorkflow skips its cart lock as a sub workflow
