@@ -84,13 +84,16 @@ medusaIntegrationTestRunner({
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
       expect(hook.status).toBe(200);
 
-      // the order is linked before the workflow has set completed_at and written the captured payment
-      const placed = await eventually(async () => {
-        const cart = await sessionsOfCart(getContainer(), cartId);
-        const [paying] = cart.payment_collection.payment_sessions;
-        return cart.order && cart.completed_at && paying.payment?.captured_at ? cart : undefined;
-      });
+      // The order link and completed_at come from one parallel step group, and the transactions, the orderCreated hook and a
+      // refund by compensation follow. complete-cart holds the cart's lock to its last step or its compensation
+      await eventually(async () => ((await sessionsOfCart(getContainer(), cartId)).order ? true : undefined));
+      await getContainer()
+        .resolve(Modules.LOCKING)
+        .execute(cartId, async () => undefined, { timeout: 20 });
+      const placed = await sessionsOfCart(getContainer(), cartId);
       const [paidSession] = placed.payment_collection.payment_sessions;
+      expect(placed.completed_at).not.toBeNull();
+      expect(paidSession.payment.captured_at).not.toBeNull();
       expect(paidSession.payment.refunds).toEqual([]);
       expect(paypal.calls.filter((call) => call.path.includes('/refund'))).toEqual([]);
     });
