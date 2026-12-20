@@ -18,6 +18,10 @@ or Docker is needed.
 | Recorded answers, PayPal spec | part of `pnpm run test`     | yes        | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
 | Mutation tests                | `pnpm run test:mutation`    | no         | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
 
+`src/__tests__/medusa-internals.test.ts` and `integration-tests/medusa-internals.test.ts` guard the details of the
+installed Medusa that the plugin relies on without a public API (export names, hook and step ids, lock keys, the text of
+a lock conflict, routes); when one fails after a Medusa update, fix the plugin code that names the detail.
+
 `pnpm run test` is `vitest run && vitest run --root storefront && vitest run --root examples/storefront`. Each run ends
 with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on 2026-12-19:
 1803, 25 and 37). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the other runs)
