@@ -19,6 +19,8 @@ let freeTurns = MAX_CHAINS;
 const waiting: (() => void)[] = [];
 // A job that takes another lock inside itself (the refund in a session) is part of its chain: it must not wait for a turn,
 // as all turns could be held by chains that wait for exactly that
+// Limit: work that a job schedules and that runs after the job ended still counts as inside the chain (no such path exists).
+// The turns are counted per copy of this module, so a second copy in the process would double the bound
 const inChain = new AsyncLocalStorage<true>();
 
 async function inTurn<T>(work: () => Promise<T>): Promise<T> {

@@ -16,6 +16,9 @@ export async function refundPaymentExclusively<T>(
   const outcome = await executeOnce(locking, `payment-refund:${paymentId}`, refund, {
     timeout: REFUND_LOCK_TIMEOUT_SECONDS,
     logger,
+    // No turn: an admin request must not queue behind session jobs for minutes (a retry would refund twice); it is bounded
+    // by this lock's timeout. Admin refunds are rare, so the pool bound is the 5 of the run plus the concurrent admin refunds
+    unlimited: true,
   });
   if ('result' in outcome) {
     return outcome.result;

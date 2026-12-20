@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { refundPaymentExclusively } from '../index';
+import { executeOnce, refundPaymentExclusively } from '../index';
 
 const lockFree = { execute: async <T>(_keys: string | string[], job: () => Promise<T>) => job() };
 // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:123 (execute); acquire says other things
@@ -93,5 +93,31 @@ describe('refundPaymentExclusively', () => {
     expect(warn.mock.calls).toEqual([
       ['[paypal] lock payment-refund:pay_1 was lost or could not be released after the job: Error: ECONNREFUSED'],
     ]);
+  });
+
+  it('reaches its lock at once while two chains of other locked jobs hold every turn, as the 30 s refund budget demands', async () => {
+    const executed: string[] = [];
+    const locking = {
+      execute: async <T>(key: string, job: () => Promise<T>) => {
+        executed.push(key);
+        return job();
+      },
+    };
+    let finishSessions: (() => void) | undefined;
+    const sessionsRunning = new Promise<void>((resolve) => (finishSessions = resolve));
+    const sessions = ['session_1', 'session_2'].map((key) =>
+      executeOnce(locking, key, () => sessionsRunning, { timeout: 1 }),
+    );
+    await Promise.resolve();
+    const refund = vi.fn<() => Promise<string>>(async () => 'refunded');
+
+    const refunded = await refundPaymentExclusively(locking, 'pay_1', refund);
+    finishSessions?.();
+    await Promise.all(sessions);
+
+    expect({ refunded, executed }).toEqual({
+      refunded: 'refunded',
+      executed: ['session_1', 'session_2', 'payment-refund:pay_1'],
+    });
   });
 });

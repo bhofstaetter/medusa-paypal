@@ -58,6 +58,11 @@ function referencesOf(session: SessionState, order: PayPalOrderState) {
 
 async function voidOrphanedAuthorization(container: MedusaContainer, session: SessionState, order: PayPalOrderState) {
   const { payment } = session;
+  // before cancelPayment: a missing client must not leave a canceled Medusa payment with an open PayPal authorization
+  const voider = payPalClientOf(container, DELETE_LIMITS);
+  if (!voider) {
+    throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'PayPal is not set up in medusa-config.ts');
+  }
   if (payment && payment.canceled_at === null) {
     await container.resolve<IPaymentModuleService>(Modules.PAYMENT).cancelPayment(payment.id);
     return;
@@ -65,10 +70,6 @@ async function voidOrphanedAuthorization(container: MedusaContainer, session: Se
   const authorizationId = paypalFactsOf(order).activeAuthorization?.id;
   if (authorizationId) {
     // under the completion lock: a call with a budget
-    const voider = payPalClientOf(container, DELETE_LIMITS);
-    if (!voider) {
-      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'PayPal is not set up in medusa-config.ts');
-    }
     await voidAuthorization(voider, session.id, authorizationId);
   }
 }

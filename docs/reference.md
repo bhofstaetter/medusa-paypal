@@ -55,8 +55,8 @@ storage) their requests fail (`src/admin/lib/request-json.ts`). On Medusa's refu
 - `POST /admin/payment-links/:id/abandon` answers 409 with a reason if nothing was changed.
 - `POST /admin/payments/:id/refund` also works on canceled orders and blocks concurrent refunds of the same payment: a
   second refund waits up to 30 s and then answers 409 `payment_refund_busy` (on the Postgres locking provider after
-  about 35 s, [Locking providers](setup.md#locking-providers)). Before that it waits for a turn while two other locked
-  jobs of the plugin run in the same process ([Reconciliation load](operations.md#reconciliation-load)).
+  about 35 s, [Locking providers](setup.md#locking-providers)). It takes no turn behind the locked jobs of
+  reconciliation ([Reconciliation load](operations.md#reconciliation-load)).
 
 The store routes for the payment link page: [Payment link page](storefront.md#payment-link-page). The store routes the
 plugin guards: [PayPal holds money](storefront.md#paypal-holds-money) and
