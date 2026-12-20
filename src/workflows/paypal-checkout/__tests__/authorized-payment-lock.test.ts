@@ -148,8 +148,10 @@ describe('queries of the authorized payment lock', () => {
 });
 
 describe('assertWorkflowIsNotLocked', () => {
-  it('rejects a workflow that can cancel an authorization', () => {
-    expect(() => assertWorkflowIsNotLocked('confirm-order-edit-request')).toThrow(/dedicated admin route/);
+  it('rejects a workflow that can change a payment collection', () => {
+    expect(() => assertWorkflowIsNotLocked('confirm-order-edit-request')).toThrow(
+      /can change a cart, a payment collection or a payment session/,
+    );
   });
 
   it.each([

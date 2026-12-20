@@ -237,14 +237,17 @@ describe('locked workflows follow Medusa', () => {
     expect(isLocked(id)).toBe(false);
   });
 
-  it.each([createPaymentSessionsWorkflowId, deletePaymentSessionsWorkflowId, deleteOrderPaymentCollectionsId])(
-    'says that %s can delete a payment session or remove a collection',
-    (id) => {
-      expect(() => assertWorkflowIsNotLocked(id)).toThrow(
-        `The workflow ${id} can cancel a PayPal authorization, delete a payment session or open or remove a payment collection outside the payment link; use the dedicated admin route instead`,
-      );
-    },
-  );
+  // no admin route runs create-cart-credit-lines, so the text names no route
+  it.each([
+    createPaymentSessionsWorkflowId,
+    deletePaymentSessionsWorkflowId,
+    deleteOrderPaymentCollectionsId,
+    'create-cart-credit-lines',
+  ])('says that %s can change a cart, a payment collection or a session while PayPal may hold money', (id) => {
+    expect(() => assertWorkflowIsNotLocked(id)).toThrow(
+      `The workflow ${id} can change a cart, a payment collection or a payment session while PayPal may hold money for it; the plugin refuses to run it here`,
+    );
+  });
 
   it.each([capturePaymentWorkflowId, refundPaymentsWorkflowId, markPaymentCollectionAsPaidId])(
     'names the route to use for the money workflow %s',

@@ -555,9 +555,9 @@ Some middlewares apply to every payment provider, even without the PayPal provid
 - `POST /admin/payment-collections` always answers 400. New collections come from confirmed order changes (order edits,
   claims, exchanges, returns, draft order edits) or from abandoning a payment-link payment.
 - `POST /admin/workflows-executions/:workflow_id/run`, `…/steps/success` and `…/steps/failure` answer 400 for workflows
-  that can void an authorization, delete a payment session or create or delete a collection (not `cancel-order`:
-  cancelling voids or refunds on purpose, see [Cancel](admin.md#cancel)):
-  `The workflow <id> can cancel a PayPal authorization, delete a payment session or open or remove a payment collection outside the payment link; use the dedicated admin route instead`.
+  that can change a cart, a payment collection or a payment session (not `cancel-order`: cancelling voids or refunds on
+  purpose, see [Cancel](admin.md#cancel)):
+  `The workflow <id> can change a cart, a payment collection or a payment session while PayPal may hold money for it; the plugin refuses to run it here`.
   The workflow IDs are `create-or-update-order-payment-collection`, `create-order-payment-collection`,
   `confirm-order-edit-request`, `confirm-claim-request`, `confirm-exchange-request`, `confirm-return-request`,
   `confirm-return-receive`, `confirm-draft-order-edit`, `request-draft-order-edit`, `cancel-payment-collection`,

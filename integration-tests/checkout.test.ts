@@ -738,7 +738,7 @@ medusaIntegrationTestRunner({
         expect([run.status, run.data.message]).toEqual([
           400,
           expect.stringContaining(
-            `The workflow ${workflowId} can cancel a PayPal authorization, delete a payment session`,
+            `The workflow ${workflowId} can change a cart, a payment collection or a payment session`,
           ),
         ]);
         expect(await cartState()).toEqual(before);
