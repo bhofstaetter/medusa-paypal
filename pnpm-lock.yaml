@@ -212,8 +212,8 @@ importers:
         specifier: 4.3.2
         version: 4.3.2(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
       '@paypal/react-paypal-js':
-        specifier: ^10.6.1
-        version: 10.6.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^11.0.0
+        version: 11.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@semantic-release/commit-analyzer':
         specifier: 14.0.0
         version: 14.0.0(@semantic-release/core@1.0.0(supports-color@8.1.1))(supports-color@8.1.1)
@@ -2515,11 +2515,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@paypal/paypal-js@11.3.1':
-    resolution: {integrity: sha512-rIOu9x2L5Fqxj1bbnxoNLcnfN4e4P9fB+sc0Cltt0c7Jzgfse3pT7ShU81HAgy2N4KimOMkSon8IvXO7rQBqMA==}
+  '@paypal/paypal-js@12.0.0':
+    resolution: {integrity: sha512-H3KhjayvAVF0rjPZ6eTO6ioYhdMUl1M31HC56JVXLWLPc00dBtV4GRRru8cFngXhxSzmhsoSs4u1K9P0EMkltg==}
 
-  '@paypal/react-paypal-js@10.6.2':
-    resolution: {integrity: sha512-xScRFICdDrK2ZPudlKaLailfnKGUUCeo+SsQzAuwEzQWlPQjDqASJUX1n4SoOVfdX3qkJc/fy20kQz0Cn41lXg==}
+  '@paypal/react-paypal-js@11.0.0':
+    resolution: {integrity: sha512-8tNOvVQXO7IURvaevie6nSnvJekJV2TV5Xfi6aY6v/tkIzg18NLS5CoZhtJ6NexsL0zASNTAFZz3jaXKm21Qfg==}
     peerDependencies:
       react: ^16.8.0 || ^17 || ^18 || ^19
       react-dom: ^16.8.0 || ^17 || ^18 || ^19
@@ -10679,13 +10679,13 @@ snapshots:
   '@oxlint/binding-win32-x64-msvc@1.98.0':
     optional: true
 
-  '@paypal/paypal-js@11.3.1':
+  '@paypal/paypal-js@12.0.0':
     dependencies:
       promise-polyfill: 8.3.0
 
-  '@paypal/react-paypal-js@10.6.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@paypal/react-paypal-js@11.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@paypal/paypal-js': 11.3.1
+      '@paypal/paypal-js': 12.0.0
       '@paypal/sdk-constants': 1.0.159
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

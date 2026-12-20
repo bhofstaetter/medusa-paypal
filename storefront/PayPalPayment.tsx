@@ -1,4 +1,4 @@
-import { PayPalButtons, PayPalScriptProvider, usePayPalScriptReducer } from '@paypal/react-paypal-js';
+import { PayPalButtons, PayPalScriptProvider, usePayPalScriptReducer } from '@paypal/react-paypal-js/sdk-v5';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 // disableFunding: the payment data's disable_funding, the funding sources the provider option hides

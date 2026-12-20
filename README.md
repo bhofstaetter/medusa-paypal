@@ -172,7 +172,7 @@ repository installs it at its root, as `2.23.2`. With another React framework, w
 # Backend
 pnpm add @bhofstaetter/medusa-paypal
 # Storefront (only for the PayPalPayment component)
-pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js@^10.6.1 react react-dom
+pnpm add @bhofstaetter/medusa-paypal @paypal/react-paypal-js@^11.0.0 react react-dom
 ```
 
 The commands use pnpm; with npm or yarn, use their own add command. The plugin creates no tables of its own and ships no
