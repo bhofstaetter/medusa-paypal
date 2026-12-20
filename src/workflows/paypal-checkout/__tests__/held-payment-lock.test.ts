@@ -226,6 +226,14 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       expect(lockKeys).toEqual(['cart_1']);
     });
 
+    it('takes no lock for a session of another provider, whatever its data says', async () => {
+      const other = { ...marked(), provider_id: 'pp_system_default' };
+      const { deps, lockKeys } = depsOf(cartWith(other), payPalWithCapture('COMPLETED'));
+
+      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).resolves.toBeUndefined();
+      expect(lockKeys).toEqual([]);
+    });
+
     it('skips an empty session entry instead of failing on it', async () => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the query may answer null for a session
       const query = cartWith(null as unknown as Session, marked());
@@ -344,6 +352,15 @@ const PAYPAL_SESSIONS = 'payment_collection.payment_sessions.provider_id';
 const AMOUNTS = 'total,raw_total,payment_collection.id,payment_collection.raw_amount';
 const raw = (value: string) => ({ value, precision: 20 });
 
+// reads in order; the last answer repeats
+const scripted = (...answers: Record<string, unknown>[][]) => {
+  const rows = [...answers];
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph
+  return {
+    graph: async () => ({ data: rows.length > 1 ? rows.shift() : (rows[0] ?? []) }),
+  } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+};
+
 describe('restoreCollectionAmountOfCart', () => {
   const raisedCart = queryOf({
     cart: [
@@ -392,6 +409,51 @@ describe('restoreCollectionAmountOfCart', () => {
     expect([events, payment.updatePaymentCollections.mock.calls]).toEqual([[`read ${PAYPAL_SESSIONS}`], []]);
   });
 
+  const withPayPalSession = { payment_collection: { payment_sessions: [session()] } };
+  const raised = {
+    raw_total: raw('110'),
+    payment_collection: { id: 'pay_col_1', raw_amount: raw('210'), payment_sessions: [session()] },
+  };
+
+  it.each<[string, ...Record<string, unknown>[][]]>([
+    ['a cart that is gone at the second read', [withPayPalSession], []],
+    ['a collection that is gone at the second read', [withPayPalSession], [{ raw_total: raw('110') }]],
+    ['a cart that is gone under the lock', [withPayPalSession], [raised], []],
+    ['a collection that is gone under the lock', [withPayPalSession], [raised], [{ raw_total: raw('110') }]],
+  ])('changes nothing and logs nothing for %s', async (_name, ...answers) => {
+    const { deps, payment, logger } = restoreDeps(scripted(...answers));
+
+    await restoreCollectionAmountOfCart(deps, 'cart_1');
+
+    expect([payment.updatePaymentCollections.mock.calls, logger.error.mock.calls]).toEqual([[], []]);
+  });
+
+  it('asks every read for the cart of the request only', async () => {
+    const { deps } = restoreDeps(raisedCart);
+    const graph = vi.spyOn(deps.query, 'graph');
+
+    await restoreCollectionAmountOfCart(deps, 'cart_1');
+
+    expect(graph.mock.calls.map(([args]) => args.filters)).toEqual([
+      { id: 'cart_1' },
+      { id: 'cart_1' },
+      { id: 'cart_1' },
+    ]);
+  });
+
+  it.each([
+    ['PayPal session next to another one', [session({ provider_id: 'pp_system_default' }), session()], 1],
+    ['collection without sessions', [], 0],
+    ['empty session entry next to a PayPal one', [null, session()], 1],
+  ])('takes the lock for a %s only when a PayPal session is there', async (_name, sessions, locks) => {
+    const cart = { ...raised, payment_collection: { ...raised.payment_collection, payment_sessions: sessions } };
+    const { deps, locking } = restoreDeps(queryOf({ cart: [cart] }));
+
+    await restoreCollectionAmountOfCart(deps, 'cart_1');
+
+    expect(locking.acquire.mock.calls).toHaveLength(locks);
+  });
+
   it.each([
     ['an unknown cart', {}],
     [
@@ -407,14 +469,15 @@ describe('restoreCollectionAmountOfCart', () => {
     ],
     ['a cart without a collection', { cart: [{ raw_total: raw('110'), payment_collection: null }] }],
   ])('takes no lock and changes nothing for %s', async (_name, rows) => {
-    const { deps, events, payment } = restoreDeps(queryOf(rows));
+    const { deps, events, payment, logger } = restoreDeps(queryOf(rows));
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
-    expect([events.filter((event) => !event.startsWith('read')), payment.updatePaymentCollections.mock.calls]).toEqual([
-      [],
-      [],
-    ]);
+    expect([
+      events.filter((event) => !event.startsWith('read')),
+      payment.updatePaymentCollections.mock.calls,
+      logger.error.mock.calls,
+    ]).toEqual([[], [], []]);
   });
 
   it("gives up within Medusa's 2 s when the cart lock stays busy, writes nothing and logs it", async () => {
