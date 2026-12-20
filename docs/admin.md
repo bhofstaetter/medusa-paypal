@@ -86,8 +86,8 @@ Only in manual-capture mode. In the admin, click "Capture payment" ("Capture" on
 - Medusa refuses more than captured minus refunded. If PayPal refuses, for example during a dispute, the backend answers
   400 `PayPal refund failed: 422 <reason> …; PayPal refunded nothing of <amount> <currency>`. No money moved.
 - The plugin also refunds on canceled orders through this route, although Medusa itself would refuse there. It records
-  the refund in the order's transactions. Unlike Medusa's own refund, it books no credit line for the part of the refund
-  that exceeds what the order owes the customer.
+  the refund in the order's transactions and fires `payment.refunded`. Unlike Medusa's own refund, it books no credit
+  line for the part of the refund that exceeds what the order owes the customer.
 - **Do not cancel an order while a refund of the same order is running.** The cancel route and
   `POST /admin/workflows-executions/cancel-order/run` refund without the lock against concurrent refunds. If they
   overlap with another refund of the same payment, Medusa can lose a refund ID. The lock against unrecorded PayPal
@@ -103,7 +103,7 @@ refunded and Medusa has not recorded. The age of the payment does not matter.
   PayPal refund. This lock ends only when the PayPal refund appears in Medusa, automatically or
   [by hand](troubleshooting.md#record-a-refund-by-hand-for-developers).
 - The refund gets the note `PayPal refund <id> recorded from PayPal` and no refund reason. Recording fires Medusa's
-  event `payment.refunded`, except on canceled orders. The plugin sends no mail for it. If you send a customer mail on
+  event `payment.refunded`, on canceled orders too. The plugin sends no mail for it. If you send a customer mail on
   `payment.refunded`, it goes out here too.
 - If recording fails, the alert `refund-not-recorded` follows, in the feed only.
 - **Limit:** without the webhook, reconciliation finds the refund through Transaction Search hourly for 7 days after the

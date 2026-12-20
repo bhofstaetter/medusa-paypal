@@ -1,8 +1,9 @@
 import type { RefundDTO, RemoteQueryFunction } from '@medusajs/framework/types';
-import { MathBN, OrderStatus } from '@medusajs/framework/utils';
+import { MathBN, OrderStatus, PaymentEvents } from '@medusajs/framework/utils';
 import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
 import {
   addOrderTransactionStep,
+  emitEventStep,
   refundPaymentStep,
   useQueryGraphStep,
   useRemoteQueryStep,
@@ -61,6 +62,14 @@ export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
         }));
     });
     addOrderTransactionStep(transactions);
+    // as refundPaymentWorkflow, not for a replay that refunded nothing new
+    const refundedNow = transform({ before, payment }, (data) => {
+      const earlierRefundIds = new Set(data.before.refunds.map((refund: Pick<RefundDTO, 'id'> | null) => refund?.id));
+      return (data.payment.refunds ?? []).some((refund) => !earlierRefundIds.has(refund.id));
+    });
+    when('refunded-now', { refundedNow }, (data) => data.refundedNow).then(() =>
+      emitEventStep({ eventName: PaymentEvents.REFUNDED, data: { id: payment.id } }),
+    );
     return new WorkflowResponse(payment);
   },
 );

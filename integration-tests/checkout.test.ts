@@ -1,4 +1,5 @@
 import { addCompleteCartValidation } from '@bhofstaetter/medusa-paypal/paypal-checkout';
+import type { IEventBusModuleService } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { addToCartWorkflowId, refreshPaymentCollectionForCartWorkflowId } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
@@ -307,6 +308,12 @@ medusaIntegrationTestRunner({
       // canceled without the refund of the cancel route, as when that refund failed
       await getContainer().resolve(Modules.ORDER).cancel(placed.data.order.id);
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
+      const refundedEvents: unknown[] = [];
+      getContainer()
+        .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
+        .subscribe('payment.refunded', async (event) => void refundedEvents.push(event.data), {
+          subscriberId: 'test-payment-refunded-canceled-order',
+        });
 
       const refunded = await api.post(
         `/admin/payments/${payment.id}/refund?fields=id,refunds.amount`,
@@ -335,6 +342,9 @@ medusaIntegrationTestRunner({
           ?.filter((trx: { reference: string } | null) => trx?.reference === 'refund')
           .map((trx: { amount: unknown } | null) => Number(trx?.amount)),
       ).toEqual([-30]);
+      // as refundPaymentWorkflow does for an order that is not canceled
+      await eventually(async () => (refundedEvents.length > 0 ? true : undefined));
+      expect(refundedEvents).toEqual([{ id: payment.id }]);
     });
 
     it.each([

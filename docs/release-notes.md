@@ -19,6 +19,8 @@ For everyone who updates the plugin: what changed in each version and what to do
   ([Refund](admin.md#refund)).
 - To use checkout by redirect, set `return_url` and `cancel_url` and add the redirect button and return page
   ([Checkout by redirect](storefront.md#checkout-by-redirect)).
+- A refund on a canceled order, through the admin or recorded by reconciliation, now fires `payment.refunded` like every
+  other refund. A subscriber that mails the customer on it mails here too ([Refund](admin.md#refund)).
 
 ### New
 
