@@ -73,14 +73,14 @@ PayPal provider entry in `medusa-config.ts` it answers 404 `The PayPal provider 
 }
 ```
 
-| Field                 | Content                                                                                                                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checked_at`          | When the checks ran. The answer is kept 60 seconds in Medusa's cache module; within that time the same answer comes back.                                                                            |
-| `settings`            | The options `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url` (the last two not in 0.3.0). |
-| `credentials`         | A check: PayPal issues a token for client ID and secret.                                                                                                                                             |
-| `webhook`             | A check. On success also `url`, `subscribed` (required events the webhook sends) and `missing` (required events it does not send); with missing events `state` is `failed`.                          |
-| `transaction_search`  | A check: one search over the last 24 hours.                                                                                                                                                          |
-| `last_reconciliation` | `{ state: 'ok' \| 'failed', at }` of the last hourly run, or `{ state: 'unknown', reason }` if no run is recorded.                                                                                   |
+| Field                 | Content                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checked_at`          | When the checks ran. The answer is kept 60 seconds in Medusa's cache module; within that time the same answer comes back.                                                   |
+| `settings`            | The options `client_id`, `webhook_id`, `environment`, `auto_capture`, `retrieve_fields`, `brand_name`, `soft_descriptor`, `disable_funding`, `return_url`, `cancel_url`.    |
+| `credentials`         | A check: PayPal issues a token for client ID and secret.                                                                                                                    |
+| `webhook`             | A check. On success also `url`, `subscribed` (required events the webhook sends) and `missing` (required events it does not send); with missing events `state` is `failed`. |
+| `transaction_search`  | A check: one search over the last 24 hours.                                                                                                                                 |
+| `last_reconciliation` | `{ state: 'ok' \| 'failed', at }` of the last hourly run, or `{ state: 'unknown', reason }` if no run is recorded.                                                          |
 
 - `settings` never contains `client_secret`. An option that is not set is `null`, except `environment` (`sandbox`) and
   `auto_capture` (`true`).
@@ -149,7 +149,7 @@ creates at authorization; capture and refund then update the payment's `data`. T
 | `payment_requested_at`        | Payment session only: time the provider asked PayPal for the money; `null` once a check found that PayPal holds nothing                                 |
 | `funding_source`              | The button the buyer clicked as the storefront reported it ([Checkout](storefront.md#checkout))                                                         |
 | `disable_funding`             | The option `disable_funding`, only if set                                                                                                               |
-| `approve_url`                 | PayPal's https link for the buyer, only with `return_url` and `cancel_url`; not in 0.3.0 ([Checkout by redirect](storefront.md#checkout-by-redirect))   |
+| `approve_url`                 | PayPal's https link for the buyer, only with `return_url` and `cancel_url` ([Checkout by redirect](storefront.md#checkout-by-redirect))                 |
 | `seller_receivable_breakdown` | Gross, fee and net of the capture, as PayPal returned it ([Fees for accounting](operations.md#fees-for-accounting-for-developers))                      |
 | `seller_payable_breakdowns`   | Per PayPal refund ID, the breakdown PayPal returned for that refund                                                                                     |
 | `paypal_refund_ids`           | IDs of the PayPal refunds booked in Medusa for this payment                                                                                             |
@@ -349,9 +349,9 @@ The reasons for recording by hand are: `it does not belong to capture <id>`,
 What the plugin does not do. Each point holds for this version; a search of the repository's `src/` and `storefront/`
 (the sources of the package's compiled files) finds no code for it.
 
-- **Only PayPal's buttons and checkout by redirect** (checkout by redirect: not in 0.3.0). No card fields or hosted
-  fields of PayPal's advanced card processing, no Apple Pay, no Google Pay, no Fastlane. Card, SEPA or Pay Later appear
-  only as buttons PayPal itself offers in `PayPalPayment`.
+- **Only PayPal's buttons and checkout by redirect**. No card fields or hosted fields of PayPal's advanced card
+  processing, no Apple Pay, no Google Pay, no Fastlane. Card, SEPA or Pay Later appear only as buttons PayPal itself
+  offers in `PayPalPayment`.
 - **No Pay Later messages** next to prices.
 - **No saved payment methods** (vault) and **no subscriptions** or billing plans.
 - **Full capture only,** one capture per authorization ([Capture](admin.md#capture)). Refunds may be partial.
@@ -367,7 +367,7 @@ What the plugin does not do. Each point holds for this version; a search of the 
 - **Payment links pay with the buttons only,** not by redirect.
 - **One PayPal configuration per backend process**
   ([Effects on the rest of the shop](setup.md#effects-on-the-rest-of-the-shop)), and one return and cancel URL per
-  backend (not in 0.3.0).
+  backend.
 - **No polling route** for an order that a webhook creates later ([Checkout](storefront.md#checkout)).
 - **No reminder or deadline** for payment links
   ([Customer does not pay the payment link](troubleshooting.md#customer-does-not-pay-the-payment-link)).

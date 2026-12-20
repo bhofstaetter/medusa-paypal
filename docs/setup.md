@@ -228,19 +228,19 @@ Without the conditional entry, the backend does not start with an empty client I
 
 ### Provider options
 
-| Option            | Required | Default   | Meaning                                                                            |
-| ----------------- | -------- | --------- | ---------------------------------------------------------------------------------- |
-| `client_id`       | yes      | –         | Client ID of the REST app                                                          |
-| `client_secret`   | yes      | –         | Secret of the REST app                                                             |
-| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check                                      |
-| `environment`     | no       | `sandbox` | `sandbox` or `production`                                                          |
-| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                                              |
-| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds                              |
-| `brand_name`      | no       | none      | Shop name PayPal shows the buyer instead of the account's business name            |
-| `soft_descriptor` | no       | none      | Text after your account's descriptor on the buyer's card statement                 |
-| `disable_funding` | no       | none      | Funding sources whose buttons the storefront hides                                 |
-| `return_url`      | no       | none      | Page PayPal sends the buyer to after approval (checkout by redirect); not in 0.3.0 |
-| `cancel_url`      | no       | none      | Page PayPal sends the buyer to on cancel (checkout by redirect); not in 0.3.0      |
+| Option            | Required | Default   | Meaning                                                                 |
+| ----------------- | -------- | --------- | ----------------------------------------------------------------------- |
+| `client_id`       | yes      | –         | Client ID of the REST app                                               |
+| `client_secret`   | yes      | –         | Secret of the REST app                                                  |
+| `webhook_id`      | yes      | –         | ID of the PayPal webhook, for signature check                           |
+| `environment`     | no       | `sandbox` | `sandbox` or `production`                                               |
+| `auto_capture`    | no       | `true`    | [Capture mode](admin.md#capture-mode)                                   |
+| `retrieve_fields` | no       | none      | Parts of the PayPal order that `retrievePayment` adds                   |
+| `brand_name`      | no       | none      | Shop name PayPal shows the buyer instead of the account's business name |
+| `soft_descriptor` | no       | none      | Text after your account's descriptor on the buyer's card statement      |
+| `disable_funding` | no       | none      | Funding sources whose buttons the storefront hides                      |
+| `return_url`      | no       | none      | Page PayPal sends the buyer to after approval (checkout by redirect)    |
+| `cancel_url`      | no       | none      | Page PayPal sends the buyer to on cancel (checkout by redirect)         |
 
 `retrievePayment` returns the plugin's payment data (session and PayPal order ID, intent, amount, currency, live order
 status, authorization and capture ID) and by default no buyer data. Medusa itself does not call it. To add parts of the
@@ -269,22 +269,22 @@ order has no entry for Pay Later, PayPal Credit or SEPA, so the backend cannot t
 storefront can load the SDK without the list. The PayPal button itself cannot be disabled. Inside PayPal's own window
 the buyer still saw Pay Later with `paylater` disabled, next to bank account and card (measured in the sandbox).
 
-`return_url` and `cancel_url` are not in 0.3.0; see [Release notes](release-notes.md#unreleased). They only work
-together: absolute http or https URLs, written exactly as the URL parser writes them (`new URL(url).href`: lowercase
-scheme and host, an ASCII host, a path such as `https://shop.example/`), without user info or `#`, and only with the
-characters of RFC 3986 (letters, digits, `-._~!$&'()*+,;=:@/?` and `%` with two hex digits). The plugin refuses any
-other value at startup. The sandbox refused backslashes, white space, control characters, `|`, `^`, `{`, `[` in the path
-and a broken `%` only when an order was created, and it took `https://shop.example@evil.example/` and sent the buyer to
-`evil.example`. It took URLs of 8000 characters; the plugin sets no length limit. Then every new PayPal order gets the
-URLs with `user_action: PAY_NOW`, also an order the buyer pays with the buttons; the buttons' popup looks the same as
-without the options (measured in the sandbox). The payment session's data has `approve_url`, PayPal's https link for the
-buyer. PayPal appends `token` (and `PayerID` on return) to the URLs. Orders of payment links carry them too, but the
-payment-link route hands out no `approve_url`, and the buttons never use the URLs: after approval PayPal's popup, or the
-overlay the JS SDK opens when the popup is blocked, closes and `onApprove` runs; after cancel the popup closes and the
-page stays (measured in the sandbox, with and without the options). Keep `token` and `PayerID` out of the URLs' own
-query, as PayPal appends them. Use https in production: http is accepted for a local shop, but it exposes the PayPal
-order id of the return. Leave both options out instead of setting them empty: an empty value stops the start. Without
-the options nothing changes and there is no `approve_url` ([Checkout by redirect](storefront.md#checkout-by-redirect)).
+`return_url` and `cancel_url` only work together: absolute http or https URLs, written exactly as the URL parser writes
+them (`new URL(url).href`: lowercase scheme and host, an ASCII host, a path such as `https://shop.example/`), without
+user info or `#`, and only with the characters of RFC 3986 (letters, digits, `-._~!$&'()*+,;=:@/?` and `%` with two hex
+digits). The plugin refuses any other value at startup. The sandbox refused backslashes, white space, control
+characters, `|`, `^`, `{`, `[` in the path and a broken `%` only when an order was created, and it took
+`https://shop.example@evil.example/` and sent the buyer to `evil.example`. It took URLs of 8000 characters; the plugin
+sets no length limit. Then every new PayPal order gets the URLs with `user_action: PAY_NOW`, also an order the buyer
+pays with the buttons; the buttons' popup looks the same as without the options (measured in the sandbox). The payment
+session's data has `approve_url`, PayPal's https link for the buyer. PayPal appends `token` (and `PayerID` on return) to
+the URLs. Orders of payment links carry them too, but the payment-link route hands out no `approve_url`, and the buttons
+never use the URLs: after approval PayPal's popup, or the overlay the JS SDK opens when the popup is blocked, closes and
+`onApprove` runs; after cancel the popup closes and the page stays (measured in the sandbox, with and without the
+options). Keep `token` and `PayerID` out of the URLs' own query, as PayPal appends them. Use https in production: http
+is accepted for a local shop, but it exposes the PayPal order id of the return. Leave both options out instead of
+setting them empty: an empty value stops the start. Without the options nothing changes and there is no `approve_url`
+([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
 Missing or invalid values:
 

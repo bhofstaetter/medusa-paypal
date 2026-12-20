@@ -16,9 +16,8 @@ reconciliation with PayPal and alerts for what needs a person.
 **Checkout**
 
 - PayPal's buttons in the storefront through the React component `PayPalPayment`.
-- Checkout by redirect (not in 0.3.0; see [Release notes](docs/release-notes.md#unreleased)): the buyer pays on PayPal's
-  page and comes back to your `return_url`, without PayPal's JavaScript buttons. The examples have the button and the
-  return page.
+- Checkout by redirect: the buyer pays on PayPal's page and comes back to your `return_url`, without PayPal's JavaScript
+  buttons. The examples have the button and the return page.
 - Payment links: if an order edit raises the total, you create a link in the admin to pay the difference with PayPal.
   The plugin mails it to the order's email address if an email provider is set up.
 - Capture at checkout (default), or authorize at checkout and capture later in the admin, for example after shipping
@@ -107,8 +106,8 @@ Medusa's database rows. This suite is not in the repository.
 ## Limits
 
 - **Full capture only,** one capture per authorization. Refunds may be full or partial.
-- **Only PayPal's buttons and checkout by redirect** (checkout by redirect: not in 0.3.0). No card fields, no Apple Pay,
-  no Google Pay, no Fastlane. Card, SEPA or Pay Later appear only as buttons PayPal itself offers.
+- **Only PayPal's buttons and checkout by redirect**. No card fields, no Apple Pay, no Google Pay, no Fastlane. Card,
+  SEPA or Pay Later appear only as buttons PayPal itself offers.
 - **No saved payment methods** (vault), **no subscriptions.**
 - **Payment links pay with the buttons only,** not by redirect.
 - **One PayPal configuration per backend.**
@@ -147,13 +146,13 @@ on the tested version, set every `@medusajs/*` package of the project except `@m
 
 The plugin needs these parts but does not bring them:
 
-| You provide                                              | Used for                                      | Example or details                                              |
-| -------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| Notification providers for feed, email                   | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                                    |
-| Order confirmation                                       | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)          |
-| Storefront checkout page                                 | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                         |
-| Storefront page of `return_url` (optional, not in 0.3.0) | Return from PayPal in checkout by redirect    | [Checkout by redirect](docs/storefront.md#checkout-by-redirect) |
-| Storefront page `/pay/<id>`                              | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page)       |
+| You provide                                | Used for                                      | Example or details                                              |
+| ------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------- |
+| Notification providers for feed, email     | Alerts, alert mails, payment link mails       | [Email](docs/setup.md#email)                                    |
+| Order confirmation                         | Mail to the customer after buying             | [Order confirmation](docs/setup.md#order-confirmation)          |
+| Storefront checkout page                   | Payment session, buttons, completing the cart | [Checkout](docs/storefront.md#checkout)                         |
+| Storefront page of `return_url` (optional) | Return from PayPal in checkout by redirect    | [Checkout by redirect](docs/storefront.md#checkout-by-redirect) |
+| Storefront page `/pay/<id>`                | Paying a payment link                         | [Payment link page](docs/storefront.md#payment-link-page)       |
 
 - Without a feed provider, only the feed entry fails. The alert mail still goes out.
 - Without an email provider, the mail fails with a [log line](docs/alerts.md#log-lines).

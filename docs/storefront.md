@@ -98,8 +98,8 @@ the PayPal order: `start` returns the order ID that the backend created with the
    The JS SDK's `store.payment.initiatePaymentSession(cart, …)` does both, as the example does. The backend drops any
    `data` you send. In the response, find the session with `provider_id === 'pp_paypal_paypal'`; there is at most one
    per provider. Return `data.paypal_order_id`, `data.intent` and, if present, `data.disable_funding` from `start`;
-   `data.approve_url` is returned too if present; not in 0.3.0 ([Checkout by redirect](#checkout-by-redirect)). If the
-   answer is 400 `PayPal already holds a payment for this cart …`, return `null` and show that
+   `data.approve_url` is returned too if present ([Checkout by redirect](#checkout-by-redirect)). If the answer is 400
+   `PayPal already holds a payment for this cart …`, return `null` and show that
    [PayPal holds money](#paypal-holds-money).
 2. **After approval:** `POST /store/carts/:id/complete`, with body `{ paypal_funding_source: fundingSource }`. The JS
    SDK's `store.cart.complete` sends no body; use `client.fetch` as the example does. The plugin stores the value as
@@ -195,8 +195,6 @@ Replace them with your shop's texts.
 - [`medusa.ts`](../examples/storefront/medusa.ts): the Medusa JS SDK
 
 ## Checkout by redirect
-
-Not in 0.3.0; see [Release notes](release-notes.md#unreleased).
 
 Use it if you do not want the PayPal buttons on your page: the buyer leaves for PayPal and comes back to your shop.
 

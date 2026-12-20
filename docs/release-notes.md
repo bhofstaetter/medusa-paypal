@@ -2,21 +2,46 @@
 
 For everyone who updates the plugin: what changed in each version and what to do when updating. Newest version first.
 
-## Unreleased
+## 0.4.0
 
 ### When updating from 0.3
 
-- Nothing is required. To use checkout by redirect, set `return_url` and `cancel_url` and add the redirect button and
-  return page ([Checkout by redirect](storefront.md#checkout-by-redirect)).
+- Keep Medusa at 2.23.x or 2.24.0. From 2.24.1 on, every payment session request fails with
+  `Failed to acquire lock for key "cart_…"`, with 0.3 as well; the peer range is now `>=2.23.0 <2.24.1`
+  ([Compatibility](../README.md#compatibility)).
+- Install `@paypal/react-paypal-js` 11 in the storefront: `pnpm add @paypal/react-paypal-js@^11.0.0`. Version 10 no
+  longer works with `PayPalPayment`, which now imports PayPal's JS SDK v5 components from
+  `@paypal/react-paypal-js/sdk-v5`. If your own storefront code imports `PayPalScriptProvider` or `PayPalButtons` from
+  the package root, import them from `@paypal/react-paypal-js/sdk-v5` too: in version 11 the root is ESM-only and
+  exports PayPal's SDK v6 API.
+- If your code reads the answer to a refund that is refused because another refund of the payment is still running: it
+  is now 409 with code `payment_refund_busy` and the plugin's text, no longer Medusa's general conflict text
+  ([Refund](admin.md#refund)).
+- To use checkout by redirect, set `return_url` and `cancel_url` and add the redirect button and return page
+  ([Checkout by redirect](storefront.md#checkout-by-redirect)).
 
 ### New
 
 - Checkout by redirect: provider options `return_url` and `cancel_url` send the buyer to PayPal's page and back, as an
   alternative to the buttons. The payment session's data then has `approve_url` (https only). Both URLs must be set
   together, as absolute http or https URLs written as the URL parser writes them, without user info or `#` and only with
-  characters PayPal takes ([Setup](setup.md#provider-options)). The PayPal status page lists both. Limits: payment links
-  keep the buttons, and there is one return and cancel URL per backend
+  characters PayPal takes; the start error names every rule ([Setup](setup.md#provider-options)). The PayPal status page
+  lists both. Limits: payment links keep the buttons, and there is one return and cancel URL per backend
   ([Checkout by redirect](storefront.md#checkout-by-redirect)).
+
+### Fixed
+
+- The payment link routes answer 409 `payment_link_busy` while another request holds the payment link, with Medusa's
+  in-memory locking as well; before, only Redis locking gave 409 and the in-memory one a 500
+  ([Payment link page](storefront.md#payment-link-page)).
+- A refund that waits too long for another refund of the same payment answers with the plugin's own text, which says
+  what to do, instead of Medusa's general conflict text ([Refund](admin.md#refund)).
+- Creating a payment link with an invalid `STOREFRONT_URL` fails before the link is stored and `payment_link.created` is
+  emitted.
+- The example backend no longer passes an unused `name` to `notification-local`, and its order confirmation is in
+  English.
+- Tests now refund a capture in full, check that every webhook event the plugin handles is required or explained, and
+  pin the Medusa details the plugin relies on without a public API ([Test layers](contributing.md#test-layers)).
 
 ## 0.3.0
 
