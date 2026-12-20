@@ -127,7 +127,7 @@ const STEP_FILES = filesOf('steps').filter(
 );
 const stepIdsOf = (source: string) =>
   Array.from(
-    source.matchAll(/Id = "([^"]+)"|createStep\)\("([^"]+)"/g),
+    source.matchAll(/^exports\.\w+Id = "([^"]+)"|^exports\.\w+ = \(0, \w+\.createStep\)\("([^"]+)"/gm),
     ([, exported, inline]) => exported ?? inline ?? '',
   );
 const CART_OR_PAYMENT_COLLECTION_STEPS = STEP_FILES.flatMap(({ source }) => stepIdsOf(source));
