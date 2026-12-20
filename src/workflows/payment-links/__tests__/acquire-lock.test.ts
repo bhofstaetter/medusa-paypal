@@ -186,3 +186,24 @@ describe('the lock steps of a payment link, a refused acquire', () => {
     }).toEqual({ errors: ['conflict'], state: 'reverted', calls: ['acquire', 'release'] });
   });
 });
+
+describe('the lock steps of a payment link, an empty transaction id', () => {
+  // workflow-export.js 2.24.1:106 fills in a transaction id only for a missing one (??=): run({ context: { transactionId: '' } })
+  // hands '' to every step, and '' must not become the owner of the key
+  it('refuses before it takes the lock', async () => {
+    const locking = ownedLocking();
+    const container = createMedusaContainer();
+    container.register(Modules.LOCKING, asValue(locking));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{}] }) }));
+    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+
+    await expect(
+      workflow(container).run({
+        input: { payment_collection_id: 'paycol_1', timeout: 0 },
+        context: { transactionId: '' },
+      }),
+    ).rejects.toMatchObject({ type: 'unexpected_state', message: 'A step of a workflow has a transaction id' });
+
+    expect(locking.calls).toEqual([]);
+  });
+});
