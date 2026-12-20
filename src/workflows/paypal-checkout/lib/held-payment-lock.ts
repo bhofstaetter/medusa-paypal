@@ -1,5 +1,5 @@
-import type { ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
-import { MedusaError } from '@medusajs/framework/utils';
+import type { BigNumberInput, ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
+import { MathBN, MedusaError } from '@medusajs/framework/utils';
 
 import {
   hasAskedForMoney,
@@ -85,7 +85,6 @@ async function assertNoneHeld(paypal: PayPal | undefined, sessions: Session[], r
   }
 }
 
-// Medusa hebt den Collection-Betrag vor dem Löschen der Sessions an und setzt ihn nicht zurück, wenn deletePayment wirft
 export async function assertPayPalHoldsNoPaymentOf(
   deps: Deps,
   holder: PaymentHolder,
@@ -109,4 +108,47 @@ export async function assertPayPalHoldsNoPaymentOf(
       timeout: LOCK_TIMEOUT_SECONDS,
     },
   );
+}
+
+// refresh-payment-collection raises the amount next to deleting the old sessions and keeps it when the delete fails: its
+// compensation reads no amount (update-payment-collection.js:25-31, 2.24.1 and 2.25.0). A new session or the webhook's
+// authorization would meet the raised amount. Runs after Medusa's answer is ready, a failure is only logged
+export async function restoreCollectionAmountOfCart(
+  deps: {
+    query: Query;
+    locking: Pick<ILockingModule, 'acquire' | 'release'>;
+    payment: { updatePaymentCollections: (id: string, data: { amount: BigNumberInput }) => Promise<unknown> };
+    logger: { error: (message: string) => void };
+  },
+  cartId: string,
+): Promise<void> {
+  await executeLocked(
+    deps.locking,
+    cartId,
+    async () => {
+      const { data } = await deps.query.graph({
+        entity: 'cart',
+        fields: [
+          'total',
+          'payment_collection.id',
+          'payment_collection.amount',
+          'payment_collection.payment_sessions.provider_id',
+        ],
+        filters: { id: cartId },
+      });
+      const cart = data[0];
+      const collection = cart?.payment_collection;
+      const paidWithPayPal = collection?.payment_sessions?.some(
+        (session: { provider_id: string } | null) => session?.provider_id === PAYPAL_PROVIDER_ID,
+      );
+      if (cart && collection && paidWithPayPal && !MathBN.eq(collection.amount, cart.total)) {
+        await deps.payment.updatePaymentCollections(collection.id, { amount: cart.total });
+      }
+    },
+    { timeout: LOCK_TIMEOUT_SECONDS },
+  ).catch((error: unknown) => {
+    deps.logger.error(
+      `[paypal] payment collection amount of cart ${cartId} not set back to the cart total: ${String(error)}`,
+    );
+  });
 }

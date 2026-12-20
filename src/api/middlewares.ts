@@ -21,6 +21,7 @@ import {
   recordCartFundingSource,
   refundPaymentExclusively,
   refundPaymentOfCanceledOrderWorkflow,
+  restoreCollectionAmountOfCart,
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
@@ -107,6 +108,32 @@ function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: st
     await assertPayPalHoldsNoPaymentOf(deps, holder, req.params['id'] ?? '', refusal);
     next();
   };
+}
+
+// A cart change whose deletion of the PayPal session fails keeps the payment collection amount Medusa raised for it; the
+// answer waits for the restore, so the buyer's next request (a new payment session) meets the cart total
+function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  const deps = {
+    query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
+    locking: req.scope.resolve(Modules.LOCKING),
+    payment: req.scope.resolve(Modules.PAYMENT),
+    logger: req.scope.resolve(ContainerRegistrationKeys.LOGGER),
+  };
+  // the error handler that answers a refusal sees other req.params
+  const cartId = req.params['id'] ?? '';
+  const end = res.end.bind(res);
+  // res.end has three overloads; the arguments pass through unchanged
+  Object.assign(res, {
+    end: (...args: unknown[]): unknown => {
+      if (res.statusCode < 400) {
+        return Reflect.apply(end, res, args);
+      }
+      // never rejects: a failed restore is logged
+      void restoreCollectionAmountOfCart(deps, cartId).then(() => Reflect.apply(end, res, args));
+      return res;
+    },
+  });
+  next();
 }
 
 // Every answer ends in res.end: json and send call it, and so does an error handler. "close" would fire before the end of
@@ -274,7 +301,7 @@ export default defineMiddlewares({
     ...cartChangeRoutes.map(({ matcher, methods }) => ({
       matcher,
       methods: [...methods],
-      middlewares: [rejectChangeWhilePayPalHoldsPayment('cart')],
+      middlewares: [rejectChangeWhilePayPalHoldsPayment('cart'), restoreCollectionAmountOfRefusedCartChange],
     })),
     {
       matcher: '/admin/payment-collections/:id/payment-sessions',

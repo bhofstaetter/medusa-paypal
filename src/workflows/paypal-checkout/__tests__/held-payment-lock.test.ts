@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayPalApiError } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
 import { authorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
-import { assertPayPalHoldsNoPaymentOf } from '../index';
+import { assertPayPalHoldsNoPaymentOf, restoreCollectionAmountOfCart } from '../index';
 
 type Session = {
   id?: string;
@@ -309,5 +309,73 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
         'PayPal get order failed: 0 NETWORK_ERROR',
       );
     });
+  });
+});
+
+const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
+  const { deps, lockKeys } = depsOf(query, undefined);
+  const payment = {
+    updatePaymentCollections: vi.fn<(id: string, data: object) => Promise<unknown>>(async () => ({})),
+  };
+  const logger = { error: vi.fn<(message: string) => void>() };
+  return { deps: { ...deps, payment, logger }, lockKeys, payment, logger };
+};
+
+describe('restoreCollectionAmountOfCart', () => {
+  const raisedCart = queryOf({
+    cart: [{ total: 110, payment_collection: { id: 'pay_col_1', amount: 210, payment_sessions: [session()] } }],
+  });
+  it('sets the raised amount back to the cart total under the cart lock', async () => {
+    const { deps, lockKeys, payment, logger } = restoreDeps(raisedCart);
+
+    await restoreCollectionAmountOfCart(deps, 'cart_1');
+
+    expect({ lockKeys, updates: payment.updatePaymentCollections.mock.calls, logged: logger.error.mock.calls }).toEqual(
+      {
+        lockKeys: ['cart_1'],
+        updates: [['pay_col_1', { amount: 110 }]],
+        logged: [],
+      },
+    );
+  });
+
+  it.each([
+    ['an unknown cart', {}],
+    [
+      'a collection that asks the cart total',
+      { cart: [{ total: 110, payment_collection: { id: 'pay_col_1', amount: 110, payment_sessions: [session()] } }] },
+    ],
+    [
+      'a collection without a PayPal session',
+      {
+        cart: [
+          {
+            total: 110,
+            payment_collection: {
+              id: 'pay_col_1',
+              amount: 210,
+              payment_sessions: [session({ provider_id: 'pp_system_default' })],
+            },
+          },
+        ],
+      },
+    ],
+    ['a cart without a collection', { cart: [{ total: 110, payment_collection: null }] }],
+  ])('changes nothing for %s', async (_name, rows) => {
+    const { deps, payment } = restoreDeps(queryOf(rows));
+
+    await restoreCollectionAmountOfCart(deps, 'cart_1');
+
+    expect(payment.updatePaymentCollections).not.toHaveBeenCalled();
+  });
+
+  it('logs instead of throwing when the update fails, as the answer is already sent', async () => {
+    const { deps, payment, logger } = restoreDeps(raisedCart);
+    payment.updatePaymentCollections.mockRejectedValue(new Error('database gone'));
+
+    await expect(restoreCollectionAmountOfCart(deps, 'cart_1')).resolves.toBeUndefined();
+    expect(logger.error.mock.calls).toEqual([
+      ['[paypal] payment collection amount of cart cart_1 not set back to the cart total: Error: database gone'],
+    ]);
   });
 });

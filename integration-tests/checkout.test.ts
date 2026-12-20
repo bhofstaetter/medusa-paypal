@@ -36,12 +36,6 @@ import type { Store } from './helpers';
 
 const REFUSED_EMAIL = 'refused@example.com';
 
-// refresh-payment-collection keeps the amount it raised for a cart change that fails (measured: 110 -> 210)
-const amountRaised = (cart: { payment_collection: object }) => ({
-  ...cart,
-  payment_collection: { ...cart.payment_collection, amount: 210 },
-});
-
 // Registered the way a shop does it, next to the plugin's own validate hook
 addCompleteCartValidation(({ cart }) => {
   if (cart.email === REFUSED_EMAIL) {
@@ -332,17 +326,18 @@ medusaIntegrationTestRunner({
         const body = onCart ? { variant_id: store.variantId, quantity: 1 } : { provider_id: PAYPAL_PROVIDER_ID };
         return api.post(path, body, { headers, validateStatus: () => true });
       };
-      return { paypal, orderReads, readsBefore, cartState, answerReadsAfter, post };
+      return { paypal, cartId, orderReads, readsBefore, cartState, answerReadsAfter, post };
     }
 
     // Medusa deletes the old session inside create-payment-sessions or refresh-payment-collection; the code
     // PAYMENT_SESSION_ALREADY_PAID ends its delete step with the provider's error (delete-payment-sessions.js 2.24.1:11-15).
-    // refresh-payment-collection raises the collection amount in parallel and keeps it (refresh-payment-collection.js
-    // 2.24.1:114-116): the line item is not added, the collection asks 210 for a cart of 110
+    // refresh-payment-collection raises the collection amount in parallel (refresh-payment-collection.js 2.24.1:114-116)
+    // and keeps it, as its compensation reads no amount; the plugin sets it back before the answer, and the webhook places
+    // the order fully paid
     it.each(['POST /store/payment-collections/:id/payment-sessions', 'POST /store/carts/:id/line-items'])(
       'answers %s with 400 payment_session_already_paid and changes nothing when a capture lands between the held check and the deletion',
       async (route) => {
-        const { paypal, orderReads, readsBefore, cartState, answerReadsAfter, post } = await markedCart();
+        const { paypal, cartId, orderReads, readsBefore, cartState, answerReadsAfter, post } = await markedCart();
         const before = await cartState();
         answerReadsAfter(1, () => {
           paypal.captureWith('COMPLETED')();
@@ -364,8 +359,23 @@ medusaIntegrationTestRunner({
             ),
           ],
           reads: 2,
-          cart: route.includes('/carts/') ? amountRaised(before) : before,
+          cart: before,
         });
+
+        const hook = await api.post('/hooks/payment/pp_paypal_paypal', paypal.captureEvent('WH-RACE'), {
+          headers: SIGNED_HEADERS,
+        });
+        const placed = await eventually(async () => {
+          const cart = await sessionsOfCart(getContainer(), cartId);
+          return cart.order ? cart : undefined;
+        });
+        const headers = await loginAsAdmin(api, getContainer());
+        const order = await api.get(`/admin/orders/${placed.order.id}?fields=payment_status`, { headers });
+        expect([hook.status, placed.payment_collection.status, order.data.order.payment_status]).toEqual([
+          200,
+          'completed',
+          'captured',
+        ]);
       },
     );
 
@@ -393,7 +403,7 @@ medusaIntegrationTestRunner({
           orderCreations: orderCreations.length,
         }).toEqual({
           answer: [500, undefined, 'Could not delete all payment sessions'],
-          cart: route.includes('/carts/') ? amountRaised(before) : before,
+          cart: before,
           orderCreations: 1,
         });
       },

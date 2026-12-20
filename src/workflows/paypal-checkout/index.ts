@@ -9,7 +9,7 @@ export {
   findOrderIdOf,
 } from './lib/authorized-payment-lock';
 export type { OrderEditTarget } from './lib/authorized-payment-lock';
-export { assertPayPalHoldsNoPaymentOf } from './lib/held-payment-lock';
+export { assertPayPalHoldsNoPaymentOf, restoreCollectionAmountOfCart } from './lib/held-payment-lock';
 export type { PaymentHolder } from './lib/held-payment-lock';
 export { withCompletionOfCollectionLocked } from './lib/completion-lock';
 export { executeLocked } from './lib/execute-locked';
