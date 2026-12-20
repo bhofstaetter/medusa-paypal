@@ -18,7 +18,8 @@ export async function isOrderOfPaymentCanceled(query: Pick<RemoteQueryFunction, 
   return data[0]?.payment_collection.order?.status === OrderStatus.CANCELED;
 }
 
-// refundPaymentWorkflow additionally books a credit line, which Medusa refuses on canceled orders (create-order-refund-credit-lines.js)
+// refundPaymentWorkflow additionally books a credit line, which Medusa refuses on canceled orders (create-order-refund-credit-lines.js).
+// Its order lock guards that credit line against order changes, which Medusa refuses on canceled orders too: no lock here
 export const REFUND_OF_CANCELED_ORDER_WORKFLOW_ID = 'refund-payment-of-canceled-order';
 export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
   REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
