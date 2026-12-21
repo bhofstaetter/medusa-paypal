@@ -1,15 +1,25 @@
-import type { BigNumberInput } from '@medusajs/framework/types';
+import type { OrderLineItemDTO } from '@medusajs/framework/types';
 import { BigNumber } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
-type OrderItem = {
-  id: string;
-  title?: string | null;
-  quantity?: number | null;
-  total?: BigNumberInput | null;
-} | null;
+import { QueriedMoney } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow } from '../../../shared/queried-money';
+
+export const OrderItemRow = z
+  .object({
+    id: z.string(),
+    title: z.string().nullish(),
+    quantity: z.number().nullish(),
+    total: QueriedMoney.nullish(),
+  })
+  .nullable() satisfies z.ZodType<
+  | (QueriedRow<Pick<OrderLineItemDTO, 'id'>> &
+      Nullish<QueriedRow<Pick<OrderLineItemDTO, 'title' | 'quantity' | 'total'>>>)
+  | null
+>;
 
 export function paymentLinkItemsOf(
-  items: OrderItem[],
+  items: z.infer<typeof OrderItemRow>[],
 ): { id: string; title: string; quantity: number; total: number }[] {
   return items.flatMap((item) =>
     item

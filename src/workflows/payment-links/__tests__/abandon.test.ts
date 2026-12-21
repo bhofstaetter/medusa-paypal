@@ -1,4 +1,5 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import { BigNumber } from '@medusajs/framework/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PayPalOrder } from '../../../providers/paypal/client';
@@ -262,5 +263,13 @@ describe('abandonTargetOf of a stuck payment whose authorization is gone', () =>
 
   it('asks for none when nothing is open', async () => {
     await expect(target(0, [])).resolves.toEqual({ ...base, replacement_amount: 0, needs_replacement: false });
+  });
+
+  it('asks for none when the open amount is a BigNumber within MEDUSA_EPSILON', async () => {
+    await expect(targetOfSummary({ pending_difference: new BigNumber(0.00005) })).resolves.toEqual({
+      ...base,
+      replacement_amount: 0,
+      needs_replacement: false,
+    });
   });
 });

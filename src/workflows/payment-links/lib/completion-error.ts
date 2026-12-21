@@ -1,5 +1,5 @@
-import type { MedusaContainer, RemoteQueryFunction } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils';
+import type { MedusaContainer, PaymentSessionDTO, RemoteQueryFunction } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, MedusaError, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { PAYPAL_PROVIDER_ID, emitPayPalAlert } from '../../paypal-checkout';
@@ -9,9 +9,11 @@ type Link = Awaited<ReturnType<typeof findCollectionByToken>>;
 
 type LinkAccess = { payment_collection_id: string; token: unknown };
 
-const PaymentSessionRows = z.array(
-  z.object({ id: z.string(), status: z.string().nullish(), data: z.record(z.string(), z.unknown()) }),
-);
+const DeclinedSession = z.object({ status: z.literal(PaymentSessionStatus.ERROR) });
+
+const DeclinedSessionRow = z.object({ id: z.string(), data: z.record(z.string(), z.unknown()) }) satisfies z.ZodType<
+  Pick<PaymentSessionDTO, 'id' | 'data'>
+>;
 
 async function declinedSessionOf(query: Pick<RemoteQueryFunction, 'graph'>, collectionId: string) {
   const { data } = await query.graph({
@@ -19,7 +21,11 @@ async function declinedSessionOf(query: Pick<RemoteQueryFunction, 'graph'>, coll
     fields: ['id', 'status', 'data'],
     filters: { payment_collection_id: collectionId, provider_id: PAYPAL_PROVIDER_ID },
   });
-  return PaymentSessionRows.parse(data).find((session) => session.status === 'error');
+  const declined = z
+    .array(z.unknown())
+    .parse(data)
+    .find((session) => DeclinedSession.safeParse(session).success);
+  return declined === undefined ? undefined : DeclinedSessionRow.parse(declined);
 }
 
 async function declinedAnswerOf(container: MedusaContainer, link: Link) {

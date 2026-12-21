@@ -52,6 +52,12 @@ describe('findOpenCollectionOfOrder', () => {
     await expect(findOpen([null, paid, empty, open, collectionOf({ id: 'paycol_later' })])).resolves.toBe(open);
   });
 
+  it('passes over a collection without status or amount', async () => {
+    const open = collectionOf({ id: 'paycol_open' });
+
+    await expect(findOpen([{ id: 'paycol_foreign' }, open])).resolves.toBe(open);
+  });
+
   it('accepts a collection that is awaiting payment', async () => {
     await expect(findOpen([collectionOf({ status: 'awaiting' })])).resolves.toMatchObject({ id: 'paycol_1' });
   });

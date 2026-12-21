@@ -189,7 +189,6 @@ describe('the lock steps of a payment link, a refused acquire', () => {
     expect({
       errors: errors.map(({ error }: { error: unknown }) => (MedusaError.isMedusaError(error) ? error.type : error)),
       state: transaction.getFlow().state,
-      // the release is the give-back of acquireLocked: the compensation has nothing to release
       calls: locking.calls.map(({ call }) => call),
     }).toEqual({ errors: ['conflict'], state: 'reverted', calls: ['acquire', 'release'] });
   });

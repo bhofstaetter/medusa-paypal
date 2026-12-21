@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { paymentLinkCompletionErrorOf } from '../index';
 
 type Graph = { entity: string; fields: string[]; filters: Record<string, unknown> };
-type Session = { id: string; provider_id: string; status: string; data: Record<string, unknown> };
+type Session = { id: string; provider_id: string; status: string; data: Record<string, unknown> | null };
 
 const access = { payment_collection_id: 'paycol_1', token: 'token-1' };
 
@@ -100,6 +100,7 @@ describe('paymentLinkCompletionErrorOf', () => {
 
   it.each([
     ['a PayPal session that is still pending', [sessionOf({ status: 'pending' })]],
+    ['a pending PayPal session without data', [sessionOf({ status: 'pending', data: null })]],
     ['no session', []],
   ])('keeps the error for %s', async (_name, sessions) => {
     const { container, emitted } = containerWith(sessions);

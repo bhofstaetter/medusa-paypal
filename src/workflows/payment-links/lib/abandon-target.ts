@@ -1,4 +1,4 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type { OrderDTO, OrderSummaryDTO, PaymentCollectionDTO, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
@@ -6,6 +6,7 @@ import { CHECK_LIMITS } from '../../../providers/paypal/call-budgets';
 import { PayPalApiError, pathId } from '../../../providers/paypal/client';
 import type { PayPalClient, PayPalOrder } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow } from '../../../shared/queried-money';
 import { AbandonableCollectionRow, lostAuthorizationRefusalOf, stuckPaymentOf } from './abandon';
 import { findOpenCollectionOfOrderIfAny } from './collections';
 import { paymentLinkRefusal } from './conflict';
@@ -35,17 +36,29 @@ export const PAYPAL_CHECK_LIMITS = CHECK_LIMITS;
 type PayPal = Pick<PayPalClient, 'request'>;
 
 const OrderSummary = z
-  .object({ summary: z.object({ pending_difference: QueriedMoney.nullish() }).nullish() })
+  .object({
+    summary: z.object({ pending_difference: QueriedMoney.nullish() }).nullish() satisfies z.ZodType<
+      Nullish<QueriedRow<Pick<OrderSummaryDTO, 'pending_difference'>>> | null | undefined
+    >,
+  })
   .optional();
 
 const CollectionWithOrder = AbandonableCollectionRow.extend({
-  order: z.object({ id: z.string(), canceled_at: z.unknown().optional() }).nullish(),
+  order: z
+    .object({ id: z.string(), canceled_at: z.union([z.string(), z.date()]).nullish() })
+    .nullish() satisfies z.ZodType<(Pick<OrderDTO, 'id'> & Nullish<Pick<OrderDTO, 'canceled_at'>>) | null | undefined>,
 }).optional();
 
 const OrderWithCollections = z
   .object({
     payment_collections: z
-      .array(z.object({ id: z.string().nullish(), status: z.string().nullish(), metadata: Metadata }).nullable())
+      .array(
+        z
+          .object({ id: z.string().nullish(), status: z.string().nullish(), metadata: Metadata })
+          .nullable() satisfies z.ZodType<Nullish<
+          QueriedRow<Pick<PaymentCollectionDTO, 'id' | 'status' | 'metadata'>>
+        > | null>,
+      )
       .nullish(),
   })
   .optional();
@@ -77,7 +90,7 @@ async function pendingAmountOf(query: Query, orderId: string): Promise<number> {
   if (pending === undefined || pending === null) {
     throw paymentLinkRefusal(`The open amount of the order cannot be read. ${NOTHING_CHANGED}`);
   }
-  return Number(MathBN.convert(pending).toString());
+  return Number(pending);
 }
 
 export async function abandonTargetOf(query: Query, paypal: PayPal | undefined, paymentCollectionId: string) {

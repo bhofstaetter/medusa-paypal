@@ -1,11 +1,12 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type { OrderDTO, PaymentCollectionDTO, PaymentSessionDTO, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { QueriedMoney } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import { paymentLinkConflict, paymentLinkRefusal } from './conflict';
-import { paymentLinkItemsOf } from './items';
+import { OrderItemRow, paymentLinkItemsOf } from './items';
 import { Metadata } from './query-schemas';
 import { paymentLinkStatusOf } from './status';
 import type { PaymentLinkStatus } from './status';
@@ -20,7 +21,10 @@ const PaymentLinkSessionRow = z.object({
   amount: QueriedMoney,
   currency_code: z.string(),
   data: Metadata,
-});
+}) satisfies z.ZodType<
+  QueriedRow<Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status' | 'amount' | 'currency_code'>> &
+    Nullish<Pick<PaymentSessionDTO, 'data'>>
+>;
 
 type PaymentLinkSession = z.infer<typeof PaymentLinkSessionRow>;
 
@@ -31,49 +35,53 @@ const PaymentLinkCollectionRow = z.object({
   currency_code: z.string(),
   metadata: Metadata,
   payment_sessions: z.array(PaymentLinkSessionRow.nullable()).nullish(),
-});
+}) satisfies z.ZodType<
+  QueriedRow<Pick<PaymentCollectionDTO, 'id' | 'status' | 'amount' | 'currency_code'>> &
+    Nullish<Pick<PaymentCollectionDTO, 'metadata'>>
+>;
 
 export type PaymentLinkCollection = z.infer<typeof PaymentLinkCollectionRow>;
 
-// the found collection goes on as Medusa returned it, with every key and the same object
 const PaymentLinkCollectionRef = z.custom<PaymentLinkCollection>(
   (value) => PaymentLinkCollectionRow.safeParse(value).success,
 );
 
+const OpenCandidate = PaymentLinkCollectionRow.pick({ status: true, amount: true });
+
 const OrderWithCollections = z
   .object({
-    is_draft_order: z.boolean().nullish(),
-    payment_collections: z.array(PaymentLinkCollectionRef.nullable()).nullish(),
+    is_draft_order: z.boolean().nullish() satisfies z.ZodType<OrderDTO['is_draft_order'] | null>,
+    payment_collections: z.array(z.unknown()).nullish(),
   })
   .optional();
 
 const CollectionWithOrderRow = PaymentLinkCollectionRow.extend({
-  order: z.object({ id: z.string(), is_draft_order: z.boolean().nullish() }).nullish(),
+  order: z.object({ id: z.string(), is_draft_order: z.boolean().nullish() }).nullish() satisfies z.ZodType<
+    (Pick<OrderDTO, 'id'> & Nullish<Pick<OrderDTO, 'is_draft_order'>>) | null | undefined
+  >,
 });
 
 const CollectionWithOrder = z
   .custom<z.infer<typeof CollectionWithOrderRow>>((value) => CollectionWithOrderRow.safeParse(value).success)
   .optional();
 
-const CollectionLink = z.object({ metadata: Metadata, amount: QueriedMoney.nullish() }).optional();
+const CollectionLink = z.object({ metadata: Metadata, amount: QueriedMoney.nullish() }).optional() satisfies z.ZodType<
+  Nullish<QueriedRow<Pick<PaymentCollectionDTO, 'metadata' | 'amount'>>> | undefined
+>;
 
 const OrderView = z
   .object({
-    display_id: z.number().nullish(),
-    items: z
-      .array(
-        z
-          .object({
-            id: z.string(),
-            title: z.string().nullish(),
-            quantity: z.number().nullish(),
-            total: QueriedMoney.nullish(),
-          })
-          .nullable(),
-      )
-      .nullish(),
+    display_id: z.number().nullish() satisfies z.ZodType<OrderDTO['display_id'] | null | undefined>,
+    items: z.array(OrderItemRow).nullish(),
   })
   .optional();
+
+const isOpen = (collection: unknown) => {
+  const candidate = OpenCandidate.safeParse(collection);
+  return (
+    candidate.success && paymentLinkStatusOf(candidate.data.status) === 'open' && MathBN.gt(candidate.data.amount, 0)
+  );
+};
 
 const COLLECTION_FIELDS = [
   'id',
@@ -107,13 +115,8 @@ export async function findOpenCollectionOfOrderIfAny(
   if (order?.is_draft_order) {
     return undefined;
   }
-  const collections = order?.payment_collections ?? [];
-  return (
-    collections.find(
-      (collection) =>
-        collection && paymentLinkStatusOf(collection.status) === 'open' && MathBN.gt(collection.amount, 0),
-    ) ?? undefined
-  );
+  const open = (order?.payment_collections ?? []).find(isOpen);
+  return open === undefined ? undefined : PaymentLinkCollectionRef.parse(open);
 }
 
 export async function findOpenCollectionOfOrder(query: Query, orderId: string): Promise<PaymentLinkCollection> {
