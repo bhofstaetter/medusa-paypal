@@ -10,6 +10,7 @@ import {
 import type { FindingKind, PayPalOrderState, PayPalRefund, SessionState } from './types';
 
 export const HEAL_AFTER_MS = 60 * 60 * 1000;
+const REFUND_ANSWER_WAIT_MS = 15 * 60 * 1000;
 const UNCAPTURED_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
 const AUTHORIZATION_HONOR_MS = 29 * 24 * 60 * 60 * 1000;
 const EXPIRING_WITHIN_MS = 24 * 60 * 60 * 1000;
@@ -45,7 +46,6 @@ export function paypalFactsOf(order: PayPalOrderState) {
     activeAuthorization,
     deadAuthorization,
     holdingCapture: withStatusIn(HOLDING_CAPTURES, captures),
-    // a disputed capture is money that was captured and that PayPal holds until the dispute ends
     settledCapture: captures.find((capture) => SETTLED_CAPTURES.has(capture?.status) || isDisputedCapture(capture)),
     paidCapture: withStatusIn(PAID_CAPTURES, captures),
     pendingPayment: withStatusIn(PENDING, captures) ?? withStatusIn(PENDING, authorizations),
@@ -206,8 +206,13 @@ const captureWithoutOrderTransactionFinding: FindingRule = ({
 const refundNotRecordedFinding: FindingRule = ({ payment, refundedAmount }) =>
   payment && refundedAmount > payment.refunded_amount + REFUND_TOLERANCE ? 'refund-not-recorded' : undefined;
 
-const refundMissingAtPayPalFinding: FindingRule = ({ payment, refundedAmount }) =>
-  payment && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE ? 'refund-missing-at-paypal' : undefined;
+const refundMissingAtPayPalFinding: FindingRule = ({ payment, refundedAmount, ageOf }) => {
+  const pendingSince = payment?.refund_pending_since;
+  const awaitsAnswer = pendingSince && ageOf(pendingSince) <= REFUND_ANSWER_WAIT_MS;
+  return payment && !awaitsAnswer && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE
+    ? 'refund-missing-at-paypal'
+    : undefined;
+};
 
 const canceledOrderNotRefundedFinding: FindingRule = ({ session, unrefundedCapture }) =>
   session.order_canceled && unrefundedCapture ? 'canceled-order-not-refunded' : undefined;

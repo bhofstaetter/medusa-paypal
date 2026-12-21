@@ -5,7 +5,6 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
 import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/reconcile';
-import { findPayPalSessionsToReconcile } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/sessions';
 import {
   outcomesOf,
   payPalRefund,
@@ -222,25 +221,45 @@ medusaIntegrationTestRunner({
     it.each(['captured_at', 'canceled_at'])(
       'counts the refunds of a payment selected by its %s',
       async (changedField) => {
-        const { sessionId } = await storeSessionWithManualCapture(getContainer(), {
+        const { paypal, sessionId } = await storeSessionWithManualCapture(getContainer(), {
           createdAt: capturedAt,
           payment: { capturedAt, refunds: [oldRefund] },
+          ...withOrder,
         });
         await getContainer()
           .resolve(ContainerRegistrationKeys.PG_CONNECTION)('payment')
           .where({ payment_session_id: sessionId })
           .update({ [changedField]: hoursAgo(2) });
 
-        const selected = await findPayPalSessionsToReconcile(
-          getContainer().resolve(ContainerRegistrationKeys.QUERY),
-          NOW,
-        );
+        paypal.state.payments = { captures: [paypal.capture('REFUNDED')] };
+        payPalDuringRun(paypal);
 
-        expect(selected.map(({ id, payment }) => ({ id, refunded: payment?.refunded_amount }))).toEqual([
-          { id: sessionId, refunded: 3 },
-        ]);
+        expect(outcomesOf(await reconcile())).toEqual(['refund-missing-at-paypal']);
       },
     );
+
+    it('alerts a refund missing at PayPal only once PayPal has answered the refund', async () => {
+      const { paypal, sessionId } = await storeSessionWithManualCapture(getContainer(), {
+        createdAt: capturedAt,
+        payment: { capturedAt },
+        ...withOrder,
+      });
+      const payments = getContainer().resolve(Modules.PAYMENT);
+      const [payment] = await payments.listPayments({ payment_session_id: sessionId });
+      paypal.state.payments = { captures: [paypal.capture()] };
+      const logsDuringRefund: string[] = [];
+      payPalDuringRun(paypal, {
+        'POST /v2/payments/captures/CAP1/refund': async (call) => {
+          logsDuringRefund.push(...(await reconcile()));
+          return paypal.refundAnswerWithOwnId(call);
+        },
+      });
+
+      await payments.refundPayment({ payment_id: payment?.id ?? '', amount: 2, idempotency_key: 'ref_new' });
+
+      expect(logsDuringRefund).toEqual([]);
+      expect(outcomesOf(await reconcile())).toEqual(['refund-missing-at-paypal']);
+    });
 
     async function reconcileListed(
       stored: Pick<StoredSession, 'payment'>,

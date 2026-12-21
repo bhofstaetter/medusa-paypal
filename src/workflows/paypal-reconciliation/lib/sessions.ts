@@ -9,6 +9,7 @@ import type {
   RefundDTO,
   RemoteQueryFunction,
 } from '@medusajs/framework/types';
+import { RefundStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { formatAmount, refundIdsOf } from '../../../providers/paypal/client';
@@ -41,8 +42,11 @@ const CaptureRow = z.object({ id: z.string(), created_at: z.unknown().optional()
 const RefundRow = z.object({
   amount: QueriedMoney.nullish(),
   idempotency_key: z.unknown().optional(),
+  status: z.unknown().optional(),
+  updated_at: z.unknown().optional(),
 }) satisfies z.ZodType<
-  Nullish<QueriedRow<Pick<RefundDTO, 'amount'>>> & Related<Pick<RefundDTO, 'idempotency_key'>, unknown>
+  Nullish<QueriedRow<Pick<RefundDTO, 'amount'>>> &
+    Related<Pick<RefundDTO, 'idempotency_key'>, unknown> & { status?: unknown; updated_at?: unknown }
 >;
 const PaymentRow = z.object({
   id: z.string(),
@@ -101,6 +105,13 @@ type Order = z.infer<typeof OrderRow>;
 
 function refundedAmountOf(refunds: Payment['refunds'], currencyCode: string): number {
   return (refunds ?? []).reduce((total, refund) => total + Number(formatAmount(refund.amount ?? 0, currencyCode)), 0);
+}
+
+function pendingSinceOf(refunds: Payment['refunds']): Date | null {
+  const pending = (refunds ?? []).flatMap(({ status, updated_at }) =>
+    status === RefundStatus.PENDING ? [asDate(updated_at)] : [],
+  );
+  return pending.reduce((latest, since) => (since && (!latest || since > latest) ? since : latest), null);
 }
 
 function captureRowsOf(captures: Payment['captures']) {
@@ -181,6 +192,7 @@ function sessionStateOf(row: Row): SessionState {
           canceled_at: asDate(row.payment.canceled_at),
           capture_rows: captureRowsOf(row.payment.captures),
           refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
+          refund_pending_since: pendingSinceOf(row.payment.refunds),
           refund_keys: refundKeysOf(row.payment.refunds),
           refund_ids: refundIdsOf(paymentData),
         }
@@ -205,6 +217,8 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
       'payment.captures.created_at',
       'payment.refunds.amount',
       'payment.refunds.idempotency_key',
+      'payment.refunds.status',
+      'payment.refunds.updated_at',
       'payment_collection.id',
       'payment_collection.metadata',
       'payment_collection.order.id',
@@ -305,7 +319,6 @@ async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'gr
   return findPayPalSessionsByIds(query, ids);
 }
 
-// A capture, void or refund in Medusa can show a finding only after the 1-hour wait, or none at PayPal at all
 async function findSessionsChangedInMedusa(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const changedWithoutRefunds = await findPayPalSessions(query, {
     $or: [
@@ -320,7 +333,6 @@ async function findSessionsChangedInMedusa(query: Pick<RemoteQueryFunction, 'gra
   );
 }
 
-// Everything else reaches reconciliation as a change at PayPal: by webhook or through Transaction Search
 export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const recent = await findPayPalSessions(query, { created_at: since(now, RECENT_MS) });
   // After authorizing, every session with a payment is authorized (payment-module.js authorizePaymentSession_)

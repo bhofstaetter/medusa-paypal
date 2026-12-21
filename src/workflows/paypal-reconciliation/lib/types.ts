@@ -42,6 +42,7 @@ type MedusaPaymentState = {
   canceled_at: Date | null;
   capture_rows: { id: string; created_at: Date | null }[];
   refunded_amount: number;
+  refund_pending_since: Date | null;
   refund_keys: string[];
   refund_ids: string[];
 };

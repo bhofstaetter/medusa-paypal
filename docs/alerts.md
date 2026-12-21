@@ -15,7 +15,8 @@ The language follows `SHOP_NOTIFICATION_LOCALE` ([Languages](setup.md#languages)
 
 - **Each case reports once:** one feed entry and one mail per kind and reference, even if the case stays open for weeks.
   `refund-missing-at-paypal`, `canceled-order-not-refunded`, `refund-not-recorded` and `capture-after-cancel` show the
-  open amount; a new open amount brings a new alert.
+  open amount; a new open amount brings a new alert. `refund-missing-at-paypal` waits up to 15 minutes while Medusa
+  still waits for PayPal's answer to a refund.
 - **Check the feed daily.** It does not remind you. `refund-not-recorded` needs action but comes only in the feed.
 - **Track open cases yourself,** for example as tickets. The plugin keeps no "done" state. The open reconciliation cases
   are the lines `[paypal] ALERT reconciliation`, `[paypal] ALERT transaction-search` and

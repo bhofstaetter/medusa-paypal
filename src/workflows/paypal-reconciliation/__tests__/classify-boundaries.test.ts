@@ -6,7 +6,8 @@ import { HEAL_AFTER_MS, classify, refundsToRecordOf } from '../lib/classify';
 import type { PayPalOrderState } from '../lib/types';
 
 const agoMs = (ms: number) => new Date(NOW.getTime() - ms);
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 
 const money = (value: string) => ({ currency_code: 'EUR', value });
 const orderOf = (payments: object = {}, purchaseUnits?: PayPalOrderState['purchase_units']): PayPalOrderState => ({
@@ -222,6 +223,15 @@ describe('classify refunds booked in Medusa', () => {
     const order = orderOf({ captures: [capture], refunds: [refunded('9.995')] });
 
     expect(classify(booked, order, NOW)).not.toContain('refund-missing-at-paypal');
+  });
+
+  it.each([
+    ['stays quiet about', 'for 15 minutes', 15 * MINUTE, []],
+    ['reports', 'for more than 15 minutes', 15 * MINUTE + 1, ['refund-missing-at-paypal']],
+  ])('%s a refund Medusa has been waiting for %s', (_verb, _name, ageMs, findings) => {
+    const payment = paymentStateOf({ refunded_amount: 10, refund_pending_since: agoMs(ageMs) });
+
+    expect(classify(sessionStateOf({ payment }), orderOf({ captures: [capture] }), NOW)).toEqual(findings);
   });
 });
 
