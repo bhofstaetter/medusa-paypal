@@ -5,19 +5,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authorizationAged,
   authorizedPayments,
-  bodyOf,
   capturedOrderRoute,
   capturedPayments,
   createService,
   mockPayPal,
   order,
-  sentField,
   sessionData,
   stringContaining,
   stringMatching,
 } from '../_testing';
 import { PayPalProviderService } from '../lib/service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
+import { bodyOf, sentField } from './sent';
 import { authorizationOf, captureOf, errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());

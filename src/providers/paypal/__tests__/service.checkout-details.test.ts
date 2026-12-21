@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, mockPayPal, sentOrderBodyOf } from '../_testing';
+import { createService, mockPayPal } from '../_testing';
 import { recordedReply } from './recorded';
+import { sentOrderBodyOf } from './sent';
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -461,7 +461,6 @@ describe('cancelPayment', () => {
 
   it('raises the void-failed alarm without an amount when the PayPal order lists no purchase units', async () => {
     mockPayPal({
-      // Deliberately partial: the recorded order without its purchase units
       ...getOrder((({ purchase_units: _units, ...rest }) => rest)(order('COMPLETED'))),
       ...voidRoute(recordedReply('void-authorization', 'void again')),
       'GET /v2/payments/authorizations/AUTH1': { body: recordedBody('authorize-capture-refund', 'get authorization') },

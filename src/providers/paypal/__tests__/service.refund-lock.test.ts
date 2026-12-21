@@ -9,13 +9,12 @@ import {
   objectContaining,
   order,
   payPalRefund,
-  sentField,
   sessionData,
   stringContaining,
   stringMatching,
-  notStringMatching,
 } from '../_testing';
 import { recordedBody } from './recorded';
+import { notStringMatching, sentField } from './sent';
 
 afterEach(() => vi.unstubAllGlobals());
 

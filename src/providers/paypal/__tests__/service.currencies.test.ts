@@ -1,7 +1,8 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { capturedOrderRoute, createService, mockPayPal, sentField, sessionData } from '../_testing';
+import { capturedOrderRoute, createService, mockPayPal, sessionData } from '../_testing';
+import { sentField } from './sent';
 
 afterEach(() => vi.unstubAllGlobals());
 

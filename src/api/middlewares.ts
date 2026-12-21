@@ -13,7 +13,6 @@ import {
   assertPayPalHoldsNoPaymentOf,
   assertWorkflowIsNotLocked,
   deleteUnauthorizedPayPalSessionsOf,
-  PAYPAL_PROVIDER_ID,
   findOrderIdOf,
   isOrderOfPaymentCanceled,
   payPalClientOf,
@@ -25,10 +24,9 @@ import {
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
+import { cartIdOfPaymentCollection, isPayPalPayment } from '../workflows/paypal-checkout/payment-owners';
 
 const CaptureBody = z.object({ amount: z.number().optional() });
-const PaymentRows = z.array(z.object({ provider_id: z.unknown().optional() }));
-const CollectionRows = z.array(z.object({ cart: z.object({ id: z.unknown().optional() }).nullish() }));
 const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(), z.unknown()).optional() });
 // what the refund of a canceled order takes from the request, after Medusa's authentication and body validator
 export const RefundRequest = z.object({
@@ -112,8 +110,7 @@ function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: st
   };
 }
 
-// A cart change whose deletion of the PayPal session fails keeps the payment collection amount Medusa raised for it; the
-// answer waits for the restore, so the buyer's next request (a new payment session) meets the cart total
+// Medusa keeps the collection amount it raised when the session deletion fails; the next request needs the cart total
 function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
   const deps = {
     query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
@@ -124,8 +121,7 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
   // the error handler that answers a refusal sees other req.params
   const cartId = req.params['id'] ?? '';
   const end = res.end.bind(res);
-  // while the end is held back a later answer (next(err) after the answer) may set status and headers and end again; the
-  // held answer goes out with its own status and headers, the later end is ignored
+  // Medusa may answer again (next(err) after the answer) while the end is held back; the held answer wins
   let held = false;
   // res.end has three overloads; the arguments pass through unchanged
   Object.assign(res, {
@@ -200,17 +196,11 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
 const MAX_ADMIN_REFUNDS = 2;
 let adminRefunds = 0;
 
-// Medusa's route refunds and answers within the lock; it refuses canceled orders (credit line), there the plugin answers.
-// Payments of other providers (and unknown ids) stay Medusa's alone
+// Medusa's route refuses refunds of canceled orders (credit line), there the plugin answers within the lock
 async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
   const paymentId = req.params['id'] ?? '';
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY);
-  const { data: payments } = await query.graph({
-    entity: 'payment',
-    fields: ['provider_id'],
-    filters: { id: paymentId },
-  });
-  if (PaymentRows.parse(payments)[0]?.provider_id !== PAYPAL_PROVIDER_ID) {
+  if (!(await isPayPalPayment(query, paymentId))) {
     next();
     return;
   }
@@ -263,15 +253,9 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
   }
 }
 
-// From @medusajs/core-flows 2.24.1 createPaymentSessionsWorkflow locks the cart id itself while it deletes the old
-// sessions (timeout 5 s); holding it here would make it fail. Medusa locks nothing for a collection without cart
+// core-flows 2.24.1 createPaymentSessionsWorkflow locks the cart id itself (5 s), but nothing for a collection without cart
 async function lockCartlessCollectionUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
-  const { data } = await req.scope.resolve(ContainerRegistrationKeys.QUERY).graph({
-    entity: 'payment_collection',
-    fields: ['cart.id'],
-    filters: { id: req.params['id'] ?? '' },
-  });
-  if (CollectionRows.parse(data)[0]?.cart?.id) {
+  if (await cartIdOfPaymentCollection(req.scope.resolve(ContainerRegistrationKeys.QUERY), req.params['id'] ?? '')) {
     next();
     return;
   }

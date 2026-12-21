@@ -114,6 +114,9 @@ function eventResourceViolations(request: WebhookRequest): string[] {
     : [];
 }
 
+const webhookRequestViolations = (sent: unknown): string[] =>
+  typeof sent === 'object' && !Array.isArray(sent) ? eventResourceViolations(webhookRequestSchema.parse(sent)) : [];
+
 function requestViolations(operation: Operation, ref: string, template: string, body: string | undefined): string[] {
   if (body === undefined) {
     return operation.requestBody?.required ? ['request body is required'] : [];
@@ -124,9 +127,7 @@ function requestViolations(operation: Operation, ref: string, template: string, 
   const sent: unknown = JSON.parse(body);
   return [
     ...validate(ref, sent),
-    ...(template.endsWith('verify-webhook-signature')
-      ? eventResourceViolations(webhookRequestSchema.safeParse(sent).data ?? {})
-      : []),
+    ...(template.endsWith('verify-webhook-signature') ? webhookRequestViolations(sent) : []),
   ];
 }
 

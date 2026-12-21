@@ -92,7 +92,6 @@ async function lastRunOf(
   return run.success ? { state: run.data.succeeded ? 'ok' : 'failed', at: run.data.at } : NO_RUN;
 }
 
-// Read-only: emits no alert and changes nothing, so the page and the daily check share the checks but not the effects
 export async function payPalStatusOf(container: MedusaContainer, now = new Date()) {
   const cache = cacheOf(container);
   const cached = CachedStatus.safeParse(await cache?.get({ key: STATUS_KEY }).catch(() => null));
