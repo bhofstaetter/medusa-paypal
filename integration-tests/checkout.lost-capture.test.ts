@@ -2,7 +2,6 @@ import { Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { expect, it } from 'vitest';
 
-import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import { anyString, objectContaining } from '../src/providers/paypal/_testing';
 import { checkoutSuite } from './checkout-suite';
 import {
@@ -14,6 +13,7 @@ import {
   eventually,
   fakePayPal,
   first,
+  runReconciliationJob,
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
@@ -48,7 +48,6 @@ checkoutSuite(({ api, getContainer, store }) => {
       paypal_checkout: session.data['paypal_checkout'],
     });
 
-    // payPalClientOf in the request scope (middleware) and in the job container, credentials from provider options
     const orderReads = () => paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}`);
     const readsBefore = orderReads().length;
     const change = await api.post(
@@ -60,7 +59,7 @@ checkoutSuite(({ api, getContainer, store }) => {
       400,
       'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again',
     ]);
-    await reconcilePayPalPaymentsJob(getContainer());
+    await runReconciliationJob(getContainer());
     expect(orderReads().length).toBe(readsBefore + 2);
 
     paypal.state.payments = { captures: [paypal.capture()] };
@@ -68,11 +67,9 @@ checkoutSuite(({ api, getContainer, store }) => {
     const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
     expect(hook.status).toBe(200);
 
-    // The order link and completed_at come from one parallel step group, and the transactions, the orderCreated hook and a
-    // refund by compensation follow. complete-cart holds the cart's lock to its last step or its compensation
+    // complete-cart links the order before its last steps and holds the cart's lock until they or its compensation end
     await eventually(async () => ((await sessionsOfCart(getContainer(), cartId)).order ? true : undefined));
-    // acquire excludes on every locking provider (execute does not see the acquire of complete-cart on the Postgres one);
-    // the Postgres provider throws instead of waiting while the lock is held, so try until it is free
+    // the Postgres locking provider throws instead of waiting while the lock is held, and its execute ignores acquire
     const locking = getContainer().resolve(Modules.LOCKING);
     const waiter = { ownerId: 'wait-for-complete-cart', expire: 20 };
     await eventually(() =>
@@ -174,8 +171,7 @@ checkoutSuite(({ api, getContainer, store }) => {
     paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = async () => {
       const before = orderCreations();
       captureStarted?.();
-      // Without a lock the new session replaces this one at once and creates its PayPal order; under Medusa's cart lock
-      // it waits, and the capture ends after 1.5 s, well within the 5 s Medusa's create-payment-sessions waits
+      // Medusa's create-payment-sessions waits 5 s for the cart lock, so the capture ends after 1.5 s
       await eventually(() => Promise.resolve(orderCreations() > before ? true : undefined), 1500).catch(() => false);
       return capture();
     };
@@ -206,8 +202,6 @@ checkoutSuite(({ api, getContainer, store }) => {
     });
   });
 
-  // Medusa's client-data route writes the row mid-capture; the pin is that the mark is the same afterwards (what the
-  // route puts into data is not read here)
   it('updates the session row on a client-data write while the capture runs at PayPal, and the mark is unchanged afterwards', async () => {
     const paypal = fakePayPal();
     const cartId = await createCart(api, store);

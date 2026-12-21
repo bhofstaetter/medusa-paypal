@@ -3,7 +3,6 @@ import { Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it } from 'vitest';
 
-import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import { anyString, recordedBody, recordedReply, refundOf } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
@@ -16,6 +15,7 @@ import {
   loggedFromNow,
   loginAsAdmin,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
@@ -173,7 +173,7 @@ medusaIntegrationTestRunner({
       const orderReads = () => paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}`);
       const readsBefore = orderReads().length;
 
-      await reconcilePayPalPaymentsJob(getContainer());
+      await runReconciliationJob(getContainer());
 
       expect(orderReads().length).toBeGreaterThan(readsBefore);
       expect(alerts).toEqual([]);

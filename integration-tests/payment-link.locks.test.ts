@@ -7,7 +7,6 @@ import { updateRegionsWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
@@ -24,12 +23,14 @@ import {
   holdRefundLock,
   loginAsAdmin,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   startPayPalSession,
 } from './helpers';
 import type { Store } from './helpers';
 import { apiOf, medusaErrorBody, orderBody, paymentCollectionBody } from './http';
 
+const HANG_UP_REACHES_SERVER_MS = 500;
 const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });
 const answerOf = (error: unknown) => rejected.parse(error).response;
 const refusedAsBusy = z.object({
@@ -40,8 +41,7 @@ const refusedAsBusy = z.object({
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
-    // A cart paid with PayPal (captured as CAP1); the next refund of CAP1 is answered by paypal
-    async function paidPayPalCart(store: Store, paypal: ReturnType<typeof fakePayPal>) {
+    async function paidPayPalCartWithRefundAnswer(store: Store, paypal: ReturnType<typeof fakePayPal>) {
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
@@ -69,7 +69,6 @@ medusaIntegrationTestRunner({
       ]);
     }, 30_000);
 
-    // the storefront routes wait 30 s for the lock of the link (the abandon route above 10 s), then answer
     it.each(['paypal', 'complete'])(
       'answers 409 payment_link_busy on POST /store/payment-links/:id/%s while another request holds the lock',
       async (route) => {
@@ -91,7 +90,7 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const store = await seedStore(container);
       const paypal = fakePayPal();
-      const payment = await paymentOfCart(container, await paidPayPalCart(store, paypal));
+      const payment = await paymentOfCart(container, await paidPayPalCartWithRefundAnswer(store, paypal));
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
       let finishOtherRefund: (() => void) | undefined;
@@ -119,7 +118,7 @@ medusaIntegrationTestRunner({
       const container = getContainer();
       const store = await seedStore(container);
       const paypal = fakePayPal();
-      const cartId = await paidPayPalCart(store, paypal);
+      const cartId = await paidPayPalCartWithRefundAnswer(store, paypal);
       const payment = await paymentOfCart(container, cartId);
       const headers = await loginAsAdmin(api, container);
       const finishOtherRefund = await holdRefundLock(container, payment.id);
@@ -133,7 +132,6 @@ medusaIntegrationTestRunner({
           )
           .catch((error: unknown) => error);
       const callers = [refund(), refund()];
-      // the requests wait for the lock: the plugin refuses another refund at once while 2 wait (middlewares.ts)
       await eventually(async () => {
         const probe = refund();
         callers.push(probe);
@@ -142,10 +140,8 @@ medusaIntegrationTestRunner({
       }, 30_000);
       hangUp.abort();
       await Promise.all(callers);
-      // the server sees the hang-up; were it later, the refund would start and the test fail, it cannot pass by it
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, HANG_UP_REACHES_SERVER_MS));
       await finishOtherRefund();
-      // the waiting refunds take the lock before this later request for it and end
       await container
         .resolve<ILockingModule>(Modules.LOCKING)
         .execute(`payment-refund:${payment.id}`, () => Promise.resolve(), { timeout: 30 });
@@ -154,8 +150,7 @@ medusaIntegrationTestRunner({
       expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
     }, 90_000);
 
-    // Postgres locking (CI's second run): each refund holds a pool connection (maximum 10) while it waits and runs; 10 at
-    // once exhausted the pool before the limit (500 after 60 s, a store request waited 60 s, the reconciliation failed)
+    // Postgres locking: each waiting refund holds one of 10 pool connections; 10 at once exhausted the pool before the limit
     it('runs at most 2 admin refunds of PayPal payments at once and refuses the others at once', async () => {
       const container = getContainer();
       const store = await seedStore(container);
@@ -165,7 +160,7 @@ medusaIntegrationTestRunner({
       for (let i = 0; i < 10; i++) {
         paypal = fakePayPal();
         // oxlint-disable-next-line no-await-in-loop -- one checkout per fake PayPal order
-        cartIds.push(await paidPayPalCart(store, paypal));
+        cartIds.push(await paidPayPalCartWithRefundAnswer(store, paypal));
       }
       const payments = await Promise.all(cartIds.map(async (cartId) => (await paymentOfCart(container, cartId)).id));
       let running = 0;
@@ -177,7 +172,7 @@ medusaIntegrationTestRunner({
         return paypal.refundAnswer(call);
       };
 
-      const run = reconcilePayPalPaymentsJob(container).then(() => 'done');
+      const run = runReconciliationJob(container).then(() => 'done');
       const refunds = Promise.all(
         payments.map(async (id: string) => {
           const { status, data } = await api.post(
@@ -292,8 +287,7 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Runs with every locking provider; CI runs this file once more with LOCKING_POSTGRES=true (the example backend then uses the
-    // Postgres one), see .github/workflows/ci.yml
+    // CI runs this file once more with LOCKING_POSTGRES=true (Postgres locking provider), see .github/workflows/ci.yml
     it('takes its lock the way Medusa does: excluded by a holder from acquire, free again after the job', async () => {
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });
@@ -303,7 +297,6 @@ medusaIntegrationTestRunner({
       );
       await locking.release('cart_lock_key', { ownerId: 'medusa-complete-cart' });
       const ran = await executeLocked(locking, 'cart_lock_key', () => Promise.resolve('ran'), { timeout: 0 });
-      // the key is free again: Medusa's own acquire gets it
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });
       await locking.release('cart_lock_key', { ownerId: 'medusa-complete-cart' });
 

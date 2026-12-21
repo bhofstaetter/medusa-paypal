@@ -1,6 +1,13 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 
-import type { ILockingModule, MedusaContainer } from '@medusajs/framework/types';
+import type {
+  FulfillmentSetDTO,
+  ILockingModule,
+  IWorkflowEngineService,
+  MedusaContainer,
+  SalesChannelDTO,
+  ShippingProfileDTO,
+} from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { z } from '@medusajs/framework/zod';
@@ -38,6 +45,8 @@ import type { Api } from './http';
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
 export const PAYPAL_ORDER_ID = 'ORDER1';
 const COUNTRY = 'de';
+const SHIRT_PRICE_EUR = 100;
+const SHIPPING_PRICE_EUR = 10;
 
 export type Store = {
   headers: { 'x-publishable-api-key': string };
@@ -45,6 +54,13 @@ export type Store = {
   variantId: string;
   shippingOptionId: string;
 };
+
+export async function runReconciliationJob(container: MedusaContainer) {
+  const run: unknown = container
+    .resolve<IWorkflowEngineService>(Modules.WORKFLOW_ENGINE)
+    .run('job-reconcile-paypal-payments');
+  await run;
+}
 
 export function first<T>(items: T[]): T {
   const [item] = items;
@@ -89,7 +105,7 @@ async function seedRegion(container: MedusaContainer) {
   );
 }
 
-async function seedWarehouse(container: MedusaContainer, salesChannel: { id: string }) {
+async function seedWarehouse(container: MedusaContainer, salesChannel: Pick<SalesChannelDTO, 'id'>) {
   const link = container.resolve(ContainerRegistrationKeys.LINK);
   const fulfillment = container.resolve(Modules.FULFILLMENT);
   const stockLocation = first(
@@ -118,7 +134,10 @@ async function seedWarehouse(container: MedusaContainer, salesChannel: { id: str
   return fulfillmentSet;
 }
 
-async function seedShippingOption(container: MedusaContainer, fulfillmentSet: { service_zones: { id: string }[] }) {
+async function seedShippingOption(
+  container: MedusaContainer,
+  fulfillmentSet: Pick<FulfillmentSetDTO, 'service_zones'>,
+) {
   const fulfillment = container.resolve(Modules.FULFILLMENT);
   const shippingProfile = await fulfillment.createShippingProfiles({ name: 'Default', type: 'default' });
   const shippingOption = first(
@@ -132,7 +151,7 @@ async function seedShippingOption(container: MedusaContainer, fulfillmentSet: { 
             service_zone_id: first(fulfillmentSet.service_zones).id,
             shipping_profile_id: shippingProfile.id,
             type: { label: 'Standard', description: 'Standard', code: 'standard' },
-            prices: [{ currency_code: 'eur', amount: 10 }],
+            prices: [{ currency_code: 'eur', amount: SHIPPING_PRICE_EUR }],
             rules: [
               { attribute: 'enabled_in_store', value: 'true', operator: 'eq' },
               { attribute: 'is_return', value: 'false', operator: 'eq' },
@@ -145,7 +164,11 @@ async function seedShippingOption(container: MedusaContainer, fulfillmentSet: { 
   return { shippingProfile, shippingOption };
 }
 
-async function seedProduct(container: MedusaContainer, shippingProfile: { id: string }, salesChannel: { id: string }) {
+async function seedProduct(
+  container: MedusaContainer,
+  shippingProfile: Pick<ShippingProfileDTO, 'id'>,
+  salesChannel: Pick<SalesChannelDTO, 'id'>,
+) {
   return first(
     (
       await createProductsWorkflow(container).run({
@@ -161,7 +184,7 @@ async function seedProduct(container: MedusaContainer, shippingProfile: { id: st
                   title: 'M',
                   manage_inventory: false,
                   options: { Size: 'M' },
-                  prices: [{ currency_code: 'eur', amount: 100 }],
+                  prices: [{ currency_code: 'eur', amount: SHIRT_PRICE_EUR }],
                 },
               ],
               sales_channels: [{ id: salesChannel.id }],
@@ -173,7 +196,6 @@ async function seedProduct(container: MedusaContainer, shippingProfile: { id: st
   );
 }
 
-// One product at 100 EUR, flat shipping 10 EUR, no tax: every PayPal cart is worth 110.00 EUR
 export async function seedStore(container: MedusaContainer): Promise<Store> {
   const { salesChannel, apiKey } = await seedSalesChannel(container);
   const region = await seedRegion(container);
@@ -405,7 +427,6 @@ function checkoutRoutes(state: CheckoutState, orderBody: () => object): Routes {
   };
 }
 
-// The reconciliation job searches transactions in a window ending now; this checkout has none listed yet
 function mockPayPalWithoutTransactions(routes: Routes) {
   const listed = { body: recordedBody('transaction-search', 'search empty') };
   return mockPayPal(
@@ -418,8 +439,6 @@ function mockPayPalWithoutTransactions(routes: Routes) {
   );
 }
 
-// PayPal as seen by one checkout: recorded answers carrying the session and amount of Medusa's create request; the test
-// moves the order's state. The recorded fee breakdowns stay those of the recorded 10.50 EUR payment.
 export function fakePayPal() {
   const state: CheckoutState = { status: 'PAYER_ACTION_REQUIRED' };
   const orderBody = () => {
@@ -453,12 +472,10 @@ export function fakePayPal() {
     state.payments = { captures: [capture(captureStatus)] };
     return { status: 201, body: orderBody() };
   };
-  // The answer to capturing an authorization, as recorded, for this checkout's amount
   const captureAnswer = () => ({
     ...recordedReply('authorize-capture-refund', 'capture'),
     body: { ...recordedBody<object>('authorize-capture-refund', 'capture'), amount: amount() },
   });
-  // A recorded webhook event of this type about this checkout's capture
   const captureEvent = (id: string, eventType = 'PAYMENT.CAPTURE.COMPLETED') =>
     webhookEvent(id, eventType, { ...recordedEvent(eventType).resource, ...capture(), id: 'CAP1' });
   return {

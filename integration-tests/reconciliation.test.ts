@@ -4,7 +4,6 @@ import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation';
 import {
   findPayPalSessionsByPayPalIds,
   findPayPalSessionsToReconcile,
@@ -16,6 +15,7 @@ import {
   fakePayPal,
   loginAsAdmin,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
@@ -135,7 +135,7 @@ medusaIntegrationTestRunner({
       await locking.acquire('paypal-reconciliation', { ownerId: 'dead', expire: 1 });
       await new Promise((resolve) => setTimeout(resolve, 2500));
 
-      await reconcilePayPalPayments(container, {});
+      await runReconciliationJob(container);
 
       const cache = container.resolve<ICachingModuleService>(Modules.CACHING);
       expect(await cache.get({ key: 'paypal:reconciliation:last-run' })).toMatchObject({ succeeded: true });

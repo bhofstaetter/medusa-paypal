@@ -1,9 +1,8 @@
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation';
 import { recordedReply, stringMatching } from '../src/providers/paypal/_testing';
-import { fakePayPal, loginAsAdmin, loginAsCustomer, seedStore } from './helpers';
+import { fakePayPal, loginAsAdmin, loginAsCustomer, runReconciliationJob, seedStore } from './helpers';
 import { apiOf } from './http';
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -16,7 +15,7 @@ medusaIntegrationTestRunner({
       const store = await seedStore(container);
       const paypal = fakePayPal();
       paypal.routes['GET /v1/notifications/webhooks/WHTEST'] = recordedReply('webhook-lookup', 'get webhook');
-      await reconcilePayPalPayments(container, {});
+      await runReconciliationJob(container);
       const before = paypal.calls.length;
       const forbidden = { validateStatus: () => true };
 

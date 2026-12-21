@@ -27,8 +27,7 @@ import {
 import { collectionId, idOnly, medusaErrorBody, orderBody } from './http';
 
 checkoutSuite(({ api, getContainer, store }) => {
-  // A cart whose capture answer was lost: the session carries the mark, so the held check and deletePayment ask PayPal
-  async function markedCart() {
+  async function cartWithLostCaptureAnswer() {
     const paypal = fakePayPal();
     const cartId = await createCart(api, store);
     await startPayPalSession(api, store, cartId);
@@ -72,15 +71,12 @@ checkoutSuite(({ api, getContainer, store }) => {
     return { paypal, cartId, orderReads, readsBefore, cartState, answerReadsAfter, post };
   }
 
-  // Medusa deletes the old session inside create-payment-sessions or refresh-payment-collection; the code
-  // PAYMENT_SESSION_ALREADY_PAID ends its delete step with the provider's error (delete-payment-sessions.js 2.24.1:11-15).
-  // refresh-payment-collection raises the collection amount in parallel (refresh-payment-collection.js 2.24.1:114-116)
-  // and keeps it, as its compensation reads no amount; the plugin sets it back before the answer, and the webhook places
-  // the order fully paid
+  // PAYMENT_SESSION_ALREADY_PAID ends Medusa's delete step with the provider's error (delete-payment-sessions.js 2.24.1:11-15)
   it.each(['POST /store/payment-collections/:id/payment-sessions', 'POST /store/carts/:id/line-items'])(
     'answers %s with 400 payment_session_already_paid and changes nothing when a capture lands between the held check and the deletion',
     async (route) => {
-      const { paypal, cartId, orderReads, readsBefore, cartState, answerReadsAfter, post } = await markedCart();
+      const { paypal, cartId, orderReads, readsBefore, cartState, answerReadsAfter, post } =
+        await cartWithLostCaptureAnswer();
       const before = await cartState();
       answerReadsAfter(1, () => {
         paypal.captureWith('COMPLETED')();
@@ -125,8 +121,7 @@ checkoutSuite(({ api, getContainer, store }) => {
     },
   );
 
-  // The admin route has no held check of its own; on the store routes PayPal fails between the check and the delete.
-  // The delete step skips the error, the next step fails the workflow (validate-deleted-payment-sessions.js 2.24.1:18-21)
+  // Medusa's delete step skips the provider's error, the next step fails (validate-deleted-payment-sessions.js 2.24.1:18-21)
   it.each([
     ['POST /admin/payment-collections/:id/payment-sessions', 0],
     ['POST /store/payment-collections/:id/payment-sessions', 1],
@@ -134,7 +129,7 @@ checkoutSuite(({ api, getContainer, store }) => {
   ])(
     'keeps the marked session and changes nothing on %s when PayPal fails to answer deletePayment',
     async (route, checkReads) => {
-      const { paypal, cartState, answerReadsAfter, post } = await markedCart();
+      const { paypal, cartState, answerReadsAfter, post } = await cartWithLostCaptureAnswer();
       const before = await cartState();
       answerReadsAfter(checkReads, () => ({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
 
@@ -156,11 +151,7 @@ checkoutSuite(({ api, getContainer, store }) => {
     },
   );
 
-  // Cart workflows run through the admin run route skip the cart routes' held check; refresh deletes the sessions in
-  // parallel with raising the collection amount (refresh-payment-collection.js 2.24.1:114-116). deletePayment refuses
-  // while PayPal holds the money, but Medusa keeps the raised amount (measured: 110 -> 210 after add-to-cart).
-  // create-cart-credit-lines deletes no session but would lower the cart total under the held collection, and the link
-  // workflows would unlink the collection; either way the capture webhook could no longer complete the cart
+  // Medusa keeps the raised collection amount when deletePayment refuses (refresh-payment-collection.js 2.24.1:114-116)
   it.each([
     [
       addToCartWorkflowId,
@@ -171,7 +162,6 @@ checkoutSuite(({ api, getContainer, store }) => {
       createCartCreditLinesWorkflowId,
       (cartId: string) => [{ cart_id: cartId, amount: 10, reference: 'goodwill', reference_id: 'goodwill-1' }],
     ],
-    // the generic link workflows would unlink the collection, and the capture webhook would find no cart to complete
     [
       dismissLinksWorkflowId,
       (cart_id: string, _variantId: string, payment_collection_id: string) => [

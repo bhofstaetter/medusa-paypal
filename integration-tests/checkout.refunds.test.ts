@@ -64,9 +64,7 @@ checkoutSuite(({ api, getContainer, store }) => {
     expect(after.data['paypal_refund_ids']).toEqual(['REF1']);
   });
 
-  // A captured PayPal payment of an order canceled without the refund of the cancel route, as when that refund failed;
-  // collects the payment.refunded events until the test ends
-  async function canceledOrderPayment(onTestFinished: (fn: () => void) => void) {
+  async function canceledOrderPaymentWithoutRefund(onTestFinished: (fn: () => void) => void) {
     const paypal = fakePayPal();
     const cartId = await createCart(api, store);
     await startPayPalSession(api, store, cartId);
@@ -125,7 +123,8 @@ checkoutSuite(({ api, getContainer, store }) => {
   it('refunds the PayPal capture of a canceled order through the admin refund route, which Medusa refuses, once per idempotency key', async ({
     onTestFinished,
   }) => {
-    const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+    const { payment, refundCalls, refundTransactions, eventsSettled } =
+      await canceledOrderPaymentWithoutRefund(onTestFinished);
     const headers = await loginAsAdmin(api, getContainer());
     const body = { amount: 30, note: 'canceled', idempotency_key: 'refund-canceled-1' };
 
@@ -134,7 +133,6 @@ checkoutSuite(({ api, getContainer, store }) => {
     });
     const replayed = await api.post(`/admin/payments/${payment.id}/refund`, body, { headers });
 
-    // body and query as Medusa's validators left them in req.validatedBody and req.queryConfig
     expect([refunded.status, refunded.data, replayed.status]).toEqual([
       200,
       { payment: { id: payment.id, refunds: [objectContaining({ amount: 30 })] } },
@@ -142,14 +140,14 @@ checkoutSuite(({ api, getContainer, store }) => {
     ]);
     expect(refundCalls().map(amountSent)).toEqual([{ value: '30.00', currency_code: 'EUR' }]);
     expect(await refundTransactions()).toEqual([-30]);
-    // as refundPaymentWorkflow does for an order that is not canceled: once, not for the replay
     expect(await eventsSettled()).toEqual([{ id: payment.id }]);
   });
 
   it('fires payment.refunded on the retry that books a refund whose first run failed after PayPal refunded', async ({
     onTestFinished,
   }) => {
-    const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+    const { payment, refundCalls, refundTransactions, eventsSettled } =
+      await canceledOrderPaymentWithoutRefund(onTestFinished);
     const allowBookings = await refuseOrderTransactionBookings(onTestFinished);
     const input = { payment_id: payment.id, amount: 30, idempotency_key: 'reconcile-REF1' };
 
@@ -163,9 +161,9 @@ checkoutSuite(({ api, getContainer, store }) => {
     expect(await eventsSettled()).toEqual([{ id: payment.id }]);
   });
 
-  // a replay is a run whose refund was already booked: other refunds of the payment, with or without a key, are not
   async function bookTwoRefunds(keys: (string | undefined)[], onTestFinished: (fn: () => void) => void) {
-    const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+    const { payment, refundCalls, refundTransactions, eventsSettled } =
+      await canceledOrderPaymentWithoutRefund(onTestFinished);
 
     for (const idempotency_key of keys) {
       const input = { payment_id: payment.id, amount: 30, ...(idempotency_key && { idempotency_key }) };
@@ -181,7 +179,6 @@ checkoutSuite(({ api, getContainer, store }) => {
     };
   }
 
-  // a replay is a run whose refund was already booked: other refunds of the payment, with or without a key, are not
   it('books and announces every refund of a canceled order made with different keys', async ({ onTestFinished }) => {
     const result = await bookTwoRefunds(['key-a', 'key-b'], onTestFinished);
 
@@ -207,7 +204,7 @@ checkoutSuite(({ api, getContainer, store }) => {
   it('fires payment.refunded on the retry of a refund although another refund of the order is booked', async ({
     onTestFinished,
   }) => {
-    const { payment, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
+    const { payment, refundTransactions, eventsSettled } = await canceledOrderPaymentWithoutRefund(onTestFinished);
     const run = (idempotency_key: string) =>
       refundPaymentOfCanceledOrderWorkflow(getContainer()).run({
         input: { payment_id: payment.id, amount: 30, idempotency_key },
@@ -225,10 +222,9 @@ checkoutSuite(({ api, getContainer, store }) => {
     expect(await eventsSettled()).toEqual([{ id: payment.id }, { id: payment.id }]);
   });
 
-  // The workflow is exported: a payment whose collection belongs to no order is refunded and nothing is booked
   it('refunds and announces a payment whose collection belongs to no order', async ({ onTestFinished }) => {
     const { payment, orderId, refundCalls, refundTransactions, eventsSettled } =
-      await canceledOrderPayment(onTestFinished);
+      await canceledOrderPaymentWithoutRefund(onTestFinished);
     const { data } = await getContainer()
       .resolve(ContainerRegistrationKeys.QUERY)
       .graph({ entity: 'payment', fields: ['payment_collection_id'], filters: { id: payment.id } });
@@ -320,7 +316,6 @@ checkoutSuite(({ api, getContainer, store }) => {
 
     expect(second.status).toBe(400);
     expect(refundCalls()).toHaveLength(1);
-    // Medusa's route threw and its error handler answered: the refund lock is free again, not held until its ttl
     const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
     const key = `payment-refund:${payment.id}`;
     await eventually(
