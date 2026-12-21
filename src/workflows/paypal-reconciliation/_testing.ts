@@ -1,4 +1,4 @@
-import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 
 import {
   recordedBody,
@@ -14,7 +14,7 @@ import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testi
 import { eventBusOf, inMemoryLocking, rowAt, type Event, type Row } from './__tests__/medusa-modules';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
-export { eventBusOf, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
+export { eventBusOf, inMemoryCaching, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
 export type { Event } from './__tests__/medusa-modules';
 
 export const NOW = new Date('2026-01-10T12:00:00Z');
@@ -72,14 +72,12 @@ type PaymentFilter = {
 };
 type GraphFilters = {
   created_at?: Range;
-  canceled_at?: Range;
-  status?: string;
   id?: string | string[];
   data?: JsonFilter;
   $or?: GraphFilters[];
   payment?: PaymentFilter;
 };
-type GraphQuery = { entity: string; filters: GraphFilters; withDeleted?: boolean };
+type GraphQuery = { entity: string; filters: GraphFilters };
 
 const dateOf = (value: unknown) => (value instanceof Date ? value : new Date(String(value)));
 const inRange = (value: unknown, { $gte, $lt }: Range) =>
@@ -125,7 +123,6 @@ function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
     const payment = row.payment as Payment | undefined;
     return (
       (filters.created_at === undefined || inRange(row.created_at, filters.created_at)) &&
-      (filters.status === undefined || row.status === filters.status) &&
       (ids === undefined || ids.has(String(row.id))) &&
       matchesJson(row.data, filters.data) &&
       (alternatives === undefined || alternatives.some((matches) => matches(row))) &&
@@ -134,21 +131,11 @@ function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
   };
 }
 
-type OrderOfRow = { id: string; canceled_at?: unknown };
-
 export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
   return (query: GraphQuery) => {
     queries.push(query);
     if (query.entity === 'order') {
-      const canceledSince = query.filters.canceled_at ?? {};
-      const orders = rows.flatMap((row) => {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- rows are built by sessionRow
-        const order = (row.payment_collection as { order?: OrderOfRow | null }).order;
-        return order && inRange(order.canceled_at, canceledSince)
-          ? [{ id: order.id, payment_collections: [{ payment_sessions: [{ id: row.id }] }] }]
-          : [];
-      });
-      return Promise.resolve({ data: orders });
+      return Promise.resolve({ data: [] });
     }
     return Promise.resolve({ data: rows.filter(postgresFilterMatcherOf(query.filters)) });
   };
@@ -211,13 +198,6 @@ function bookingGraphOf(medusa: MedusaRows, changes: Row[]) {
         rowsAt(medusa.paymentById(filters['payment_id']), 'refunds').filter(
           ({ idempotency_key }) => idempotency_key === filters['idempotency_key'],
         ),
-      order_transaction: () =>
-        medusa
-          .transactions()
-          .filter(
-            ({ reference, reference_id }) =>
-              reference === filters['reference'] && reference_id === filters['reference_id'],
-          ),
       orders: () => {
         const collection = medusa.collectionOfOrder(filters['id']);
         const order = rowAt(collection, 'order');
@@ -290,35 +270,6 @@ function refundBookingOf(rows: Row[]) {
     graph: bookingGraphOf(medusa, changes),
     order: orderModuleOf(medusa, changes),
     refundPayment,
-  };
-}
-
-export function lockingOf() {
-  const held = new Set<string>();
-  const executed: string[] = [];
-  return {
-    execute: async (key: string, job: () => Promise<unknown>) => {
-      executed.push(key);
-      if (held.has(key)) {
-        throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
-      }
-      held.add(key);
-      try {
-        return await job();
-      } finally {
-        held.delete(key);
-      }
-    },
-    acquire: (key: string) => {
-      if (held.has(key)) {
-        return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`));
-      }
-      held.add(key);
-      return Promise.resolve();
-    },
-    release: (keys: string | string[]) => Promise.resolve([keys].flat().every((key) => held.delete(key))),
-    held,
-    executed,
   };
 }
 

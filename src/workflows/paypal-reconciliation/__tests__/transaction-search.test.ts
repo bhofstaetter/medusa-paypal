@@ -18,12 +18,14 @@ import {
   cacheOf,
   capture,
   emptyHistory,
+  eventBusOf,
   graphOf,
   historyRoute,
-  lockingOf,
+  inMemoryLocking,
   paypalOrder,
   searchRoute,
 } from '../_testing';
+import type { Event } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 const NOW = new Date('2026-01-10T12:00:00Z');
@@ -78,11 +80,12 @@ const sessionRow = (id: string, orderId: string | null = null, createdHoursAgo =
 });
 
 const sessionQueries: unknown[] = [];
-const events: unknown[] = [];
+let events: Event[] = [];
+const alerts = () => events.map(({ data }) => data);
 
 async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lookupError?: unknown) {
   sessionQueries.length = 0;
-  events.length = 0;
+  events = [];
   const logs: string[] = [];
   const log = (level: string) => (message: string) => {
     logs.push(`${level} ${message}`);
@@ -104,8 +107,8 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
     },
     [ContainerRegistrationKeys.LOGGER]: { info: log('info'), warn: log('warn'), error: log('error') },
     [Modules.PAYMENT]: { cancelPayment: async () => {} },
-    [Modules.EVENT_BUS]: { emit: (event: { data: unknown }) => Promise.resolve(void events.push(event.data)) },
-    [Modules.LOCKING]: lockingOf(),
+    [Modules.EVENT_BUS]: eventBusOf(events, undefined),
+    [Modules.LOCKING]: inMemoryLocking(),
     [Modules.CACHING]: cacheOf(),
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
@@ -146,7 +149,7 @@ describe('PayPal Transaction Search reconciliation', () => {
 
       const logs = await run([]);
 
-      expect({ posts: paths(calls).filter((call) => call.startsWith('POST')), logs, events }).toEqual({
+      expect({ posts: paths(calls).filter((call) => call.startsWith('POST')), logs, events: alerts() }).toEqual({
         posts: [],
         logs: [
           `error [paypal] ALERT transaction-search authorization-without-session ${JSON.stringify({
@@ -273,7 +276,7 @@ describe('PayPal Transaction Search reconciliation', () => {
 
     const logs = await run([sessionRow(SESSION, 'order_1', 2)]);
 
-    expect({ calls: paths(calls), logs, events }).toEqual({
+    expect({ calls: paths(calls), logs, events: alerts() }).toEqual({
       calls: [searchRoute(1), 'GET /v2/checkout/orders/ORDER1'],
       logs: [
         'error [paypal] ALERT transaction-search-not-permitted: the PayPal app may not use Transaction Search, which reconciliation requires; enable "Transaction Search" for the REST app in the PayPal developer dashboard. Until then, changes at PayPal whose webhook is lost are found only by the weekly check (PayPal transaction search failed: 403 NOT_AUTHORIZED (debug id debug1))',

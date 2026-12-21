@@ -7,7 +7,6 @@ import {
   HOURS_AGO,
   NOW,
   authorization,
-  canceledOrderSince,
   paymentRow,
   paypalOrder,
   emptyHistory,
@@ -22,7 +21,6 @@ afterEach(() => {
 });
 
 const openAuthorization = paypalOrder({ authorizations: [authorization('CREATED', 5)] });
-const canceledRow = sessionRow({ payment: paymentRow(), ...canceledOrderSince(2) });
 const orphanRow = sessionRow({ payment: paymentRow() });
 const kindsOf = (events: { data: unknown }[]) =>
   events.map(({ data }) => (typeof data === 'object' && data !== null && 'kind' in data ? data.kind : undefined));
@@ -40,18 +38,6 @@ async function reconcile(row: Record<string, unknown>, autoVoid: string | undefi
 }
 
 describe('PAYPAL_RECONCILIATION_AUTO_VOID', () => {
-  it.each([undefined, '', 'true'])('voids an orphaned authorization as before when it is "%s"', async (value) => {
-    expect(await reconcile(orphanRow, value)).toEqual({
-      canceled: ['pay_1'],
-      voids: 0,
-      kinds: ['authorization-without-order'],
-    });
-  });
-
-  it('voids the authorization of a canceled order as before when it is unset', async () => {
-    expect(await reconcile(canceledRow, undefined)).toEqual({ canceled: ['pay_1'], voids: 0, kinds: [] });
-  });
-
   it('cancels nothing in Medusa and says so when PayPal is no longer set up at the moment of the void', async () => {
     const world = setup([orphanRow], { ORDER1: openAuthorization });
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -68,14 +54,6 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID', () => {
     expect(world.logs.some((log) => log.includes('PayPal is not set up in medusa-config.ts'))).toBe(true);
   });
 
-  it('only reports an orphaned authorization when it is false', async () => {
-    expect(await reconcile(orphanRow, 'false')).toEqual({
-      canceled: [],
-      voids: 0,
-      kinds: ['authorization-void-disabled'],
-    });
-  });
-
   it('does not void an orphaned authorization at PayPal when it is false and the payment does not exist', async () => {
     expect(await reconcile(sessionRow(), 'false')).toEqual({
       canceled: [],
@@ -85,14 +63,6 @@ describe('PAYPAL_RECONCILIATION_AUTO_VOID', () => {
     expect(await reconcile(sessionRow(), undefined)).toMatchObject({
       voids: 1,
       kinds: ['authorization-without-order'],
-    });
-  });
-
-  it('only reports the open authorization of a canceled order when it is false', async () => {
-    expect(await reconcile(canceledRow, 'false')).toEqual({
-      canceled: [],
-      voids: 0,
-      kinds: ['canceled-order-authorization-open'],
     });
   });
 

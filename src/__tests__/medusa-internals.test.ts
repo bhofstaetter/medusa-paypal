@@ -1,11 +1,14 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- the tests reach into Medusa's untyped internals (handlers_, dist files) */
 // Guards against the INSTALLED Medusa: each test pins one detail of Medusa that the plugin relies on and that no
 // public API promises. A failure here means Medusa changed; fix the plugin code that names the detail (see the notes).
+import { Console } from 'node:console';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { Writable } from 'node:stream';
 
 import { getHttpResponseFromError } from '@medusajs/framework/http';
+import { logger } from '@medusajs/framework/logger';
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import type { WorkflowDefinition } from '@medusajs/framework/orchestration';
 import {
@@ -16,8 +19,9 @@ import {
   PaymentSessionStatus,
 } from '@medusajs/framework/utils';
 import { WorkflowResponse, createHook, createWorkflow } from '@medusajs/framework/workflows-sdk';
+import { z } from '@medusajs/framework/zod';
 import * as coreFlows from '@medusajs/medusa/core-flows';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import defineMiddlewares, { RefundRequest } from '../api/middlewares';
 import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/call-budgets';
@@ -42,6 +46,21 @@ const workflowOf = (id: string) => {
   return manager.getWorkflow(id);
 };
 const stepIdsOf = (workflowName: string) => [...(workflowOf(workflowName)?.handlers_.keys() ?? [])];
+
+const LOG_LINE = z.object({ level: z.string(), message: z.string() });
+function loggerOutputOfTest() {
+  const lines: z.infer<typeof LOG_LINE>[] = [];
+  const stdout = new Writable({
+    decodeStrings: false,
+    write: (line: string, _encoding, done) => {
+      lines.push(LOG_LINE.parse(JSON.parse(line)));
+      done();
+    },
+  });
+  vi.stubGlobal('console', new Console(stdout));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  return lines;
+}
 
 describe('exports of @medusajs/medusa/core-flows that the plugin imports', () => {
   it.each([
@@ -195,9 +214,9 @@ describe('workflow hooks and step ids of Medusa', () => {
   });
 
   it('cancelPaymentStep swallows the error of the provider (only a note: alertVoidFailed alerts before it and does not rely on this)', async () => {
-    const error = vi.fn<(message: string) => void>();
+    const logged = loggerOutputOfTest();
     const container = containerOf({
-      [ContainerRegistrationKeys.LOGGER]: { error },
+      [ContainerRegistrationKeys.LOGGER]: logger,
       [Modules.PAYMENT]: { cancelPayment: () => Promise.reject(new Error('provider down')) },
     });
     const cancel = createWorkflow('cancel', (input: { paymentIds: string }) => {
@@ -207,8 +226,8 @@ describe('workflow hooks and step ids of Medusa', () => {
 
     await cancel(container).run({ input: { paymentIds: 'pay_1' } });
 
-    expect(error.mock.calls).toStrictEqual([
-      ['Error was thrown trying to cancel payment - pay_1 - Error: provider down'],
+    expect(logged).toStrictEqual([
+      { level: 'error', message: 'Error was thrown trying to cancel payment - pay_1 - Error: provider down' },
     ]);
   });
 });
@@ -280,7 +299,7 @@ describe('errors of Medusa', () => {
     );
   });
 
-  it('refund-payment words a refund above the captured amount as the log test expects (refund-not-recorded.test.ts)', async () => {
+  it('refund-payment words a refund above the captured amount as the log test expects (checkout.refunds.from-paypal.test.ts)', async () => {
     const validateRefund = createWorkflow(
       'validate-refund',
       (input: Parameters<typeof coreFlows.validateRefundPaymentExceedsCapturedAmountStep>[0]) => {

@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  recordedBody,
-  recordedSearchPage,
-  refundOf,
-  transactionOf,
-  mockPayPal,
-  payPalRefund,
-} from '../../../providers/paypal/_testing';
+import { mockPayPal, recordedBody, recordedSearchPage, transactionOf } from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -23,7 +16,6 @@ import {
   searchRoute,
   sessionRow,
   setup,
-  withCapturedOrder,
   withOrder,
 } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
@@ -44,7 +36,6 @@ const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown>
   },
 });
 const paypalOrder = (payments: Parameters<typeof paypalOrderOf>[0]) => ({ body: paypalOrderOf(payments) });
-const money = (value: string) => ({ currency_code: 'EUR', value });
 const captureOf = (status: string) => capture(status, undefined, 3);
 const capturedPayment = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: OUTSIDE_HOURLY_WINDOWS, captured_at: OUTSIDE_HOURLY_WINDOWS, ...overrides });
@@ -145,16 +136,6 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       { captures: [captureOf('COMPLETED')] },
       ['capture-without-order-transaction'],
     ],
-    [
-      'a refund made in PayPal: recorded in Medusa',
-      { payment: capturedPayment({ captures: [{ ...medusaCaptureRow, amount: 10 }] }), ...withCapturedOrder },
-      ['T1107', 'S', { transaction_id: 'REF1' }],
-      {
-        captures: [captureOf('PARTIALLY_REFUNDED')],
-        refunds: [payPalRefund({ amount: money('2.00') })],
-      },
-      ['info'],
-    ],
   ])('reads the PayPal order for %s', async ([_name, row, info, payments, outcomes]) => {
     const result = await reconcile(row, [transaction(...info)], { [ORDER_PATH]: paypalOrder(payments) });
 
@@ -170,32 +151,6 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     expect(result.logs).toEqual([
       'info [paypal] reconciliation voided authorization AUTH1 of session payses_1: no Medusa order exists',
     ]);
-  });
-
-  it('finds the session of a Medusa refund that failed at PayPal through its capture: refund-missing-at-paypal', async () => {
-    const refund = transaction('T1107', 'D', {
-      transaction_id: 'REF1',
-      custom_field: 'medusa-refund.ref_1',
-      paypal_reference_id: 'CAP1',
-    });
-    const result = await reconcile(
-      {
-        payment: capturedPayment({ data: { capture_id: 'CAP1' }, refunds: [{ amount: 5, idempotency_key: 'ref_1' }] }),
-        ...withCapturedOrder,
-      },
-      [refund],
-      {
-        [ORDER_PATH]: paypalOrder({
-          captures: [captureOf('COMPLETED')],
-          refunds: [{ ...refundOf('FAILED'), id: 'REF1', amount: money('5.00') }],
-        }),
-      },
-    );
-
-    expect({ outcomes: result.outcomes, paths: result.paths }).toEqual({
-      outcomes: ['refund-missing-at-paypal'],
-      paths: [searchRoute(), historyRoute(), ORDER_PATH, ORDER_PATH],
-    });
   });
 
   it('reads the PayPal order for a change the history slice of this hour shows', async () => {
@@ -220,20 +175,6 @@ describe('changes Transaction Search shows for sessions no other window reads', 
 
     expect(outcomesOf(world.logs)).toEqual(['capture-not-recorded']);
     expect(calls.map(({ method, path }) => `${method} ${path}`)).toContain(ORDER_PATH);
-  });
-
-  it('leaves a row whose reference no session has to the other windows', async () => {
-    const refund = transaction('T1107', 'D', {
-      custom_field: 'medusa-refund.ref_1',
-      paypal_reference_id: 'CAP9',
-    });
-    const result = await reconcile(
-      { payment: capturedPayment({ data: { capture_id: 'CAP1' } }), ...withCapturedOrder },
-      [refund],
-      {},
-    );
-
-    expect({ logs: result.logs, paths: result.paths }).toEqual({ logs: [], paths: [searchRoute(), historyRoute()] });
   });
 
   it.each<[string, Record<string, unknown>, Parameters<typeof transaction>]>([

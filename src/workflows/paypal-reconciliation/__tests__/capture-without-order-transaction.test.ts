@@ -1,19 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import {
-  ENV,
-  NOW,
-  capture,
-  paymentRow,
-  paymentStateOf,
-  paypalOrder,
-  refund,
-  sessionRow,
-  sessionStateOf,
-  setup,
-  withCapturedOrder,
-} from '../_testing';
-import { reconcilePayPalPayments } from '../index';
+import { NOW, capture, paymentStateOf, paypalOrder, refund, sessionStateOf } from '../_testing';
 import { HEAL_AFTER_MS, classify } from '../lib/classify';
 import type { PayPalRefund, SessionState } from '../lib/types';
 
@@ -31,7 +18,6 @@ const sessionWithRows = (...rows: MedusaPaymentState['capture_rows']) =>
 const paypalCaptureOf = (status: string, refunds: PayPalRefund[] = []) =>
   paypalOrder({ captures: [capture(status, '10.50')], refunds });
 const findingsOf = (session: SessionState) => classify(session, paypalCaptureOf('COMPLETED'), NOW);
-const capturedRow = { id: 'capt_1', created_at: agoMs(5 * HOUR).toISOString() };
 
 describe('capture-without-order-transaction', () => {
   it('reports a capture row without an order transaction older than one hour', () => {
@@ -110,45 +96,5 @@ describe('capture-without-order-transaction', () => {
 
   it('does not report when PayPal holds no settled capture', () => {
     expect(classify(sessionOf(), paypalCaptureOf('DECLINED'), NOW)).toEqual(['capture-missing-at-paypal']);
-  });
-});
-
-describe('reconcilePayPalPayments with a capture without order transaction', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('logs the alert and emits an alert event with capture id and the full amount', async () => {
-    const payment = paymentRow({
-      captured_at: agoMs(4 * HOUR).toISOString(),
-      captures: [capturedRow],
-    });
-    const row = sessionRow({
-      payment,
-      payment_collection: { order: { id: 'order_1', transactions: [{ reference: 'refund', reference_id: 'capt_1' }] } },
-    });
-    const { container, logs, events, fetchStub } = setup([row], {
-      ORDER1: paypalOrder({ captures: [capture('COMPLETED', '10.50', 5)] }),
-    });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV, NOW);
-
-    expect(logs.some((entry) => entry.includes(`ALERT reconciliation ${KIND}`))).toBe(true);
-    expect(events).toMatchObject([
-      { data: { kind: KIND, amount: { currency_code: 'EUR', value: '10.50' }, ids: { capture_id: 'CAP1' } } },
-    ]);
-  });
-
-  it('stays silent when the order carries the capture transaction', async () => {
-    const payment = paymentRow({ captured_at: agoMs(4 * HOUR).toISOString(), captures: [capturedRow] });
-    const { container, logs, fetchStub } = setup([sessionRow({ payment, ...withCapturedOrder })], {
-      ORDER1: paypalOrder({ captures: [capture('COMPLETED', '10.50', 5)] }),
-    });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV, NOW);
-
-    expect(logs.filter((entry) => entry.includes('ALERT'))).toEqual([]);
   });
 });

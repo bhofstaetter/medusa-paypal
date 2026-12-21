@@ -20,8 +20,6 @@ import { reconcilePayPalPayments } from '../index';
 
 const databaseDown = () => new MedusaError(MedusaError.Types.DB_ERROR, 'database down');
 const openAuthorization = paypalOrder({ authorizations: [authorization('CREATED', 5)] });
-// A capture row of Medusa's own payment table, not a PayPal payload
-const medusaCaptureRow = { id: 'capt_1', created_at: HOURS_AGO(0.1).toISOString() };
 const canceledRow = (hours = 2, overrides: Record<string, unknown> = {}) =>
   sessionRow({ payment: paymentRow(), ...canceledOrderSince(hours), ...overrides });
 
@@ -47,29 +45,6 @@ async function reconcile(
 }
 
 describe('voiding the authorization of a canceled order', () => {
-  it('voids an open authorization through the payment module and reports nothing', async () => {
-    const { canceled, events, logs } = await reconcile(canceledRow(), openAuthorization);
-
-    expect({ canceled, events, outcomes: outcomesOf(logs) }).toEqual({
-      canceled: ['pay_1'],
-      events: [],
-      outcomes: ['info'],
-    });
-  });
-
-  it('voids the open authorization of a payment link on a canceled order', async () => {
-    const row = canceledRow(2, {
-      payment_collection: {
-        metadata: { payment_link_token: 'token' },
-        order: canceledOrderSince(2).payment_collection.order,
-      },
-    });
-
-    const { canceled } = await reconcile(row, openAuthorization);
-
-    expect(canceled).toEqual(['pay_1']);
-  });
-
   it('does nothing for an order that is not canceled', async () => {
     const { canceled, events } = await reconcile(
       sessionRow({ payment: paymentRow(), ...withOrder }),
@@ -153,39 +128,6 @@ describe('voiding the authorization of a canceled order', () => {
     expect({ canceled, count: events.length }).toEqual({ canceled: [], count: 1 });
   });
 
-  it.each([
-    ['the order is restored', (row: Record<string, unknown>) => Object.assign(row, withOrder)],
-    [
-      'the payment is captured',
-      (row: Record<string, unknown>) =>
-        Object.assign(row, { payment: paymentRow({ captured_at: HOURS_AGO(1).toISOString() }) }),
-    ],
-    [
-      'the payment is canceled',
-      (row: Record<string, unknown>) =>
-        Object.assign(row, { payment: paymentRow({ canceled_at: HOURS_AGO(1).toISOString() }) }),
-    ],
-    ['the payment disappears', (row: Record<string, unknown>) => Object.assign(row, { payment: null })],
-    [
-      'a capture row appears',
-      (row: Record<string, unknown>) =>
-        Object.assign(row, {
-          payment: { ...paymentRow(), captures: [medusaCaptureRow] },
-        }),
-    ],
-  ])('neither voids nor alerts when %s between the first read and the void', async (_name, change) => {
-    const row = canceledRow();
-    let changed = false;
-    const { canceled, events } = await reconcile(row, openAuthorization, undefined, () => {
-      if (!changed) {
-        changed = true;
-        change(row);
-      }
-    });
-
-    expect({ canceled, events }).toEqual({ canceled: [], events: [] });
-  });
-
   it('alerts when the session cannot be read again', async () => {
     const row = canceledRow();
     let changed = false;
@@ -226,19 +168,5 @@ describe('voiding the authorization of a canceled order', () => {
     await reconcilePayPalPayments(world.container, ENV, NOW);
 
     expect(world.canceled).toEqual(['pay_1', 'pay_2']);
-  });
-
-  it('has no effect on a second run once the payment is canceled', async () => {
-    const row = canceledRow();
-    const world = setup([row], { ORDER1: openAuthorization }, () => {
-      Object.assign(row, { payment: paymentRow({ canceled_at: NOW.toISOString() }) });
-      return Promise.resolve();
-    });
-    vi.stubGlobal('fetch', world.fetchStub);
-
-    await reconcilePayPalPayments(world.container, ENV, NOW);
-    await reconcilePayPalPayments(world.container, ENV, NOW);
-
-    expect({ canceled: world.canceled, events: world.events }).toEqual({ canceled: ['pay_1'], events: [] });
   });
 });

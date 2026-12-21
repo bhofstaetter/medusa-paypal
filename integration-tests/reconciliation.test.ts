@@ -1,4 +1,4 @@
-import type { ICachingModuleService, ILockingModule } from '@medusajs/framework/types';
+import type { ICachingModuleService, IEventBusModuleService, ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
@@ -8,10 +8,12 @@ import {
   findPayPalSessionsByPayPalIds,
   findPayPalSessionsToReconcile,
 } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/sessions';
+import { payPalTime } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
   createCart,
+  eventually,
   fakePayPal,
   loginAsAdmin,
   paymentOfCart,
@@ -20,7 +22,8 @@ import {
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
-import { apiOf, completionBody, orderBody } from './http';
+import { apiOf, completionBody, idOnly, orderBody } from './http';
+import { payPalLogsOf } from './stored-sessions';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -114,6 +117,81 @@ medusaIntegrationTestRunner({
         inSixHours: true,
         afterSixHours: false,
       });
+    });
+
+    async function reconcileOrderCapturedHoursAgo(
+      referenceOfTheCaptureOnTheOrder: 'capture' | 'refund',
+      onTestFinished: (fn: () => void) => void,
+    ) {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
+      const payment = await paymentOfCart(container, cartId);
+      const fiveHoursAgo = new Date(Date.now() - 5 * HOUR_MS);
+      const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
+      await pg('payment')
+        .where({ id: payment.id })
+        .update({ captured_at: new Date(Date.now() - 4 * HOUR_MS) });
+      const captureIds = await pg('capture')
+        .where({ payment_id: payment.id })
+        .update({ created_at: fiveHoursAgo })
+        .returning('id');
+      const booked = await pg('order_transaction')
+        .whereIn(
+          'reference_id',
+          z
+            .array(idOnly)
+            .parse(captureIds)
+            .map(({ id }) => id),
+        )
+        .update({ reference: referenceOfTheCaptureOnTheOrder });
+      expect(booked).toBe(1);
+      paypal.state.payments = { captures: [{ ...paypal.capture(), create_time: payPalTime(fiveHoursAgo.getTime()) }] };
+      const events: { name: string; data: unknown }[] = [];
+      const eventBus = container.resolve<IEventBusModuleService>(Modules.EVENT_BUS);
+      const subscriber = ({ name, data }: { name: string; data: unknown }) =>
+        Promise.resolve(void events.push({ name, data }));
+      const context = { subscriberId: 'test-events-of-the-run' };
+      eventBus.subscribe('*', subscriber, context);
+      onTestFinished(() => eventBus.unsubscribe('*', subscriber, context));
+      const readsBefore = paypal.calls.length;
+
+      const logs = await payPalLogsOf(container, () => runReconciliationJob(container));
+
+      expect(paypal.calls.slice(readsBefore).map(({ path }) => path)).toContain(
+        `/v2/checkout/orders/${PAYPAL_ORDER_ID}`,
+      );
+      const endOfRun = 'test.end-of-run';
+      await eventBus.emit({ name: endOfRun, data: {} });
+      await eventually(() => Promise.resolve(events.find(({ name }) => name === endOfRun)));
+      return { logs, events: events.filter(({ name }) => name.startsWith('paypal.')) };
+    }
+
+    it('logs the alert and emits an alert event with capture id and the full amount', async ({ onTestFinished }) => {
+      const { logs, events } = await reconcileOrderCapturedHoursAgo('refund', onTestFinished);
+
+      expect(logs.some((entry) => entry.includes('ALERT reconciliation capture-without-order-transaction'))).toBe(true);
+      expect(events).toMatchObject([
+        {
+          name: 'paypal.alert',
+          data: {
+            kind: 'capture-without-order-transaction',
+            amount: { currency_code: 'EUR', value: '110.00' },
+            ids: { capture_id: 'CAP1' },
+          },
+        },
+      ]);
+    });
+
+    it('stays silent when the order carries the capture transaction', async ({ onTestFinished }) => {
+      const { logs, events } = await reconcileOrderCapturedHoursAgo('capture', onTestFinished);
+
+      expect({ alerts: logs.filter((entry) => entry.includes('ALERT')), events }).toEqual({ alerts: [], events: [] });
     });
 
     it('runs although a lock row of a dead run is left (a restart in the middle of a run), which only the Postgres locking provider keeps', async () => {

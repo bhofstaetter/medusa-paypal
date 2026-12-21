@@ -431,12 +431,13 @@ describe('reconcilePayPalPayments configuration and input', () => {
   });
 
   it('logs a failure that is not an Error as unknown', async () => {
-    const { container, logs, fetchStub } = setup(
-      [sessionRow({ payment: paymentRow() })],
-      { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) },
-      vi.fn().mockRejectedValue('boom'),
+    const { container, logs, fetchStub } = setup([sessionRow()], {
+      ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }),
+    });
+    const connectionLostInBody = new ReadableStream({ start: (body) => body.error('boom') });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      url.endsWith('/void') ? new Response(connectionLostInBody) : fetchStub(url, init),
     );
-    vi.stubGlobal('fetch', fetchStub);
 
     await reconcilePayPalPayments(container, ENV);
 

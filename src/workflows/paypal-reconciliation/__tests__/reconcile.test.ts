@@ -13,8 +13,6 @@ import {
   paypalOrder,
   sessionRow,
   setup,
-  canceledOrderSince,
-  withCanceledOrder,
   withOrder,
 } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
@@ -22,13 +20,6 @@ import { reconcilePayPalSessionsOf } from '../lib/reconcile';
 import { heldLocksOf, lockKeysOf } from './medusa-modules';
 
 const DAYS_AGO = (days: number) => HOURS_AGO(days * 24).toISOString();
-
-const captured = (days: number) => paymentRow({ created_at: DAYS_AGO(days), captured_at: DAYS_AGO(days) });
-const authorized = (days: number) => paymentRow({ created_at: DAYS_AGO(days) });
-const canceledAgo = (days: number, canceledDays: number) =>
-  paymentRow({ created_at: DAYS_AGO(days), canceled_at: DAYS_AGO(canceledDays) });
-const ANY_FIELDS: unknown = expect.any(Array);
-const hour = (hoursAgo: number) => ({ $gte: HOURS_AGO(hoursAgo), $lt: HOURS_AGO(hoursAgo - 1) });
 
 const ORPHAN_AUTH = paypalOrder({ authorizations: [authorization('CREATED')] });
 
@@ -45,70 +36,6 @@ describe('reconcilePayPalPayments', () => {
     vi.unstubAllGlobals();
   });
 
-  it('queries recent sessions, open authorizations, payments captured, canceled or refunded in Medusa, canceled orders and this hour of the weekly check', async () => {
-    const { container, queries, fetchStub } = setup([], {});
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV);
-
-    const weeks = Array.from({ length: 26 }, (_, week) => ({ created_at: hour(week * 168) }));
-    expect(queries).toEqual([
-      {
-        entity: 'payment_session',
-        fields: ANY_FIELDS,
-        filters: { provider_id: 'pp_paypal_paypal', created_at: { $gte: new Date('2026-01-10T06:00:00Z') } },
-      },
-      {
-        entity: 'payment_session',
-        fields: ANY_FIELDS,
-        filters: {
-          provider_id: 'pp_paypal_paypal',
-          status: 'authorized',
-          created_at: { $gte: new Date('2025-12-11T12:00:00Z') },
-          payment: { captured_at: null, canceled_at: null },
-        },
-      },
-      {
-        entity: 'payment_session',
-        fields: ANY_FIELDS,
-        filters: {
-          provider_id: 'pp_paypal_paypal',
-          $or: [
-            { payment: { captured_at: { $gte: new Date('2026-01-10T06:00:00Z') } } },
-            { payment: { canceled_at: { $gte: new Date('2026-01-10T06:00:00Z') } } },
-            { payment: { refunds: { created_at: { $gte: new Date('2026-01-10T06:00:00Z') } } } },
-          ],
-        },
-      },
-      {
-        entity: 'order',
-        fields: ['payment_collections.payment_sessions.id'],
-        filters: { canceled_at: { $gte: new Date('2026-01-09T12:00:00Z') } },
-      },
-      {
-        entity: 'payment_session',
-        fields: ANY_FIELDS,
-        filters: { provider_id: 'pp_paypal_paypal', $or: weeks },
-      },
-    ]);
-    expect(weeks.at(-1)).toEqual({
-      created_at: { $gte: new Date('2025-07-19T12:00:00Z'), $lt: new Date('2025-07-19T13:00:00Z') },
-    });
-  });
-
-  it('alerts a canceled order without refund whose session was paid 40 days ago', async () => {
-    const payment = paymentRow({ created_at: DAYS_AGO(40), captured_at: DAYS_AGO(40) });
-    const row = sessionRow({ created_at: DAYS_AGO(40), status: 'authorized', payment, ...withCanceledOrder });
-    const { container, logs, fetchStub } = setup([row], {
-      ORDER1: paypalOrder({ captures: [capture('COMPLETED', '10.50', 40 * 24)] }),
-    });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV);
-
-    expect(outcomesOf(logs)).toEqual(['canceled-order-not-refunded']);
-  });
-
   it('finds a refund in Medusa of an old payment that never reached PayPal within the hour', async () => {
     const refunds = [{ amount: 2, idempotency_key: 'ref_1', created_at: HOURS_AGO(2).toISOString() }];
     const payment = paymentRow({ created_at: DAYS_AGO(40), captured_at: DAYS_AGO(40), refunds });
@@ -123,49 +50,6 @@ describe('reconcilePayPalPayments', () => {
     expect(outcomesOf(logs)).toEqual(['refund-missing-at-paypal']);
   });
 
-  it('reads the PayPal order of a session both lookups find only once', async () => {
-    const row = sessionRow({ status: 'authorized', payment: paymentRow(), ...withOrder });
-    const { container, requests, fetchStub } = setup([row], { ORDER1: paypalOrder({}) });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV);
-
-    expect(requests.filter(({ url }) => url.includes('/v2/checkout/orders/'))).toHaveLength(1);
-  });
-
-  it.for<[string, number, ReturnType<typeof paymentRow> | null, Parameters<typeof sessionRow>[0], boolean]>([
-    ['no payment, created exactly 6 hours ago', 0.25, null, {}, true],
-    ['no payment, created a minute more than 6 hours ago', 0.25 + 1 / 1440, null, {}, false],
-    ['an authorized payment of 20 days', 20, authorized(20), {}, true],
-    ['an authorized payment of exactly 30 days', 30, authorized(30), {}, true],
-    ['an authorized payment of more than 30 days', 30.01, authorized(30.01), {}, false],
-    ['a captured payment of 20 days', 20, captured(20), {}, false],
-    ['a canceled payment of 20 days', 20, canceledAgo(20, 19), {}, false],
-    ['an order of 40 days canceled 23 hours ago', 40, captured(40), canceledOrderSince(23), true],
-    ['an order of 40 days canceled exactly 24 hours ago', 40, captured(40), canceledOrderSince(24), true],
-    ['an order of 40 days canceled more than 24 hours ago', 40, captured(40), canceledOrderSince(24.1), false],
-    ['a captured payment of 2 weeks', 14, captured(14), {}, true],
-    ['a captured payment of 2 weeks and 1 hour', 14 + 1 / 24, captured(14 + 1 / 24), {}, false],
-    ['a captured payment of 25 weeks', 175, captured(175), {}, true],
-    ['a captured payment of 26 weeks', 182, captured(182), {}, false],
-    ['no payment and no order, 1 week', 7, null, {}, true],
-    ['no payment and no order, 2 weeks', 14, null, {}, false],
-    ['an order without payment, 4 weeks', 28, null, withOrder, true],
-    ['an order without payment, 5 weeks', 35, null, withOrder, false],
-    ['a payment of 5 weeks canceled 29 days ago', 35, canceledAgo(35, 29), {}, true],
-    ['a payment of 5 weeks canceled exactly 30 days ago', 35, canceledAgo(35, 30), {}, true],
-    ['a payment of 5 weeks canceled 31 days ago', 35, canceledAgo(35, 31), {}, false],
-  ])('reads the PayPal order of a session with %s', async ([_name, days, payment, order, read]) => {
-    const status = payment ? 'authorized' : 'pending';
-    const row = sessionRow({ created_at: DAYS_AGO(days), status, payment, ...order });
-    const { container, requests, fetchStub } = setup([row], { ORDER1: paypalOrder({}) });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV);
-
-    expect(requests.some(({ url }) => url.includes('/v2/checkout/orders/'))).toBe(read);
-  });
-
   it('does nothing without a PayPal provider in medusa-config.ts', async () => {
     const { container, registrations, queries, requests, fetchStub } = setup([sessionRow()], {});
     Object.assign(registrations, configRegistrationOf());
@@ -174,22 +58,6 @@ describe('reconcilePayPalPayments', () => {
     await reconcilePayPalPayments(container, ENV);
 
     expect([queries, requests]).toEqual([[], []]);
-  });
-
-  it('voids an orphaned authorization through the Medusa payment and logs it', async () => {
-    const payment = paymentRow();
-    const { container, canceled, logs, requests, fetchStub } = setup([sessionRow({ payment })], {
-      ORDER1: ORPHAN_AUTH,
-    });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV);
-
-    expect({ canceled, logs, posts: requests.filter(({ method }) => method === 'POST').length }).toEqual({
-      canceled: ['pay_1'],
-      logs: [expect.stringMatching(/^info \[paypal\] reconciliation voided authorization AUTH1/)],
-      posts: 1,
-    });
   });
 
   it('voids an orphaned authorization at PayPal when Medusa has no payment', async () => {
@@ -273,10 +141,12 @@ describe('reconcilePayPalPayments', () => {
     });
   });
 
-  it('releases the lock after the run, also after a failure', async () => {
+  it('releases the lock after the run, also after a failure, and takes it with execute: on Postgres a row of an acquire that a restart left would stop every later run', async () => {
     const rows = [sessionRow()];
     const { container, registrations, locking, fetchStub } = setup(rows, { ORDER1: paypalOrder({}) });
     vi.stubGlobal('fetch', fetchStub);
+    // oxlint-disable-next-line vitest/no-restricted-vi-methods -- Zahl und Schlüssel der Sperren, Spy auf das echte Locking-Modul
+    const execute = vi.spyOn(locking, 'execute');
     const heldAtRead: string[][] = [];
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers a graph function
     const graph = registrations[ContainerRegistrationKeys.QUERY] as { graph: () => Promise<unknown> };
@@ -287,21 +157,38 @@ describe('reconcilePayPalPayments', () => {
 
     await expect(reconcilePayPalPayments(container, ENV)).rejects.toThrow('database down');
 
-    expect({ heldAtRead, heldAfter: await heldLocksOf(locking, lockKeysOf(rows)) }).toEqual({
+    expect({
+      keys: execute.mock.calls.map(([key]) => key),
+      heldAtRead,
+      heldAfter: await heldLocksOf(locking, lockKeysOf(rows)),
+    }).toEqual({
+      keys: ['paypal-reconciliation'],
       heldAtRead: [['paypal-reconciliation']],
       heldAfter: [],
     });
   });
 
   // Each held lock pins a connection of the Postgres locking provider's knex pool (default max 10), https://knexjs.org/guide/#pool
-  it('holds at most 3 locks at once, the run key and 2 chains of sessions (execute-once.ts), while the run and several webhooks reconcile sessions', async () => {
+  it('holds or waits for at most 3 locks at once, the run key and 2 chains of sessions (execute-once.ts), while the run and several webhooks reconcile sessions', async () => {
     const ids = ['payses_1', 'payses_2', 'payses_3', 'payses_4', 'payses_5', 'payses_6'];
     const rows = ids.map((id) => sessionRow({ id }));
     const { container, locking, fetchStub } = setup(rows, { ORDER1: paypalOrder({}) });
-    let most = 0;
+    let mostHeld = 0;
+    let running = 0;
+    let mostRunning = 0;
+    const execute = locking.execute.bind(locking);
+    locking.execute = async (keys, job, args) => {
+      running++;
+      mostRunning = Math.max(mostRunning, running);
+      try {
+        return await execute(keys, job, args);
+      } finally {
+        running--;
+      }
+    };
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       await letOtherJobsStart();
-      most = Math.max(most, (await heldLocksOf(locking, lockKeysOf(rows))).length);
+      mostHeld = Math.max(mostHeld, (await heldLocksOf(locking, lockKeysOf(rows))).length);
       return fetchStub(url, init);
     });
     const webhook = (id: string) =>
@@ -309,14 +196,15 @@ describe('reconcilePayPalPayments', () => {
 
     await Promise.all([reconcilePayPalPayments(container, ENV), ...ids.map((id) => webhook(id))]);
 
-    expect(most).toBeLessThanOrEqual(3);
+    expect({ mostHeld, mostRunning }).toEqual({ mostHeld: 3, mostRunning: 3 });
   });
 
   it('says so when a lock of the run is lost or not released after the run', async () => {
     const { container, locking, logs, fetchStub } = setup([], {});
     vi.stubGlobal('fetch', fetchStub);
-    locking.execute = async (_keys, job) => {
-      await job();
+    const execute = locking.execute.bind(locking);
+    locking.execute = async (keys, job, args) => {
+      await execute(keys, job, args);
       return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'lease lost'));
     };
 

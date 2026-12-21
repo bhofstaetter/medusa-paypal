@@ -9,7 +9,7 @@ import {
   NOW,
   cacheOf,
   emptyHistory,
-  lockingOf,
+  isLockHeld,
   searchRoute,
   sessionRow,
   setup,
@@ -89,12 +89,13 @@ describe('reconcilePayPalPaymentsJob', () => {
     });
 
     it('not when the previous run is still going', async () => {
-      const { container, registrations, marked } = withCache();
-      const locking = lockingOf();
-      locking.held.add('paypal-reconciliation');
-      registrations[Modules.LOCKING] = locking;
+      vi.useFakeTimers({ now: NOW });
+      const { container, locking, marked } = withCache();
+      await locking.acquire('paypal-reconciliation');
 
-      await reconcilePayPalPaymentsJob(container);
+      const run = reconcilePayPalPaymentsJob(container);
+      await vi.advanceTimersByTimeAsync(1000);
+      await run;
 
       expect(marked()).toBeUndefined();
     });
@@ -113,9 +114,9 @@ describe('reconcilePayPalPaymentsJob', () => {
     // medusa-config.ts may leave out the caching module; resolving it then throws
     it('keeps the job’s own error and releases its lock when the caching module is not registered', async () => {
       vi.useFakeTimers({ now: NOW });
-      const { container, registrations, logs } = setup([], {});
-      const locking = lockingOf();
-      registrations[Modules.LOCKING] = locking;
+      const { container, registrations, locking, logs } = setup([], {});
+      // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+      const [acquire, execute] = [vi.spyOn(locking, 'acquire'), vi.spyOn(locking, 'execute')];
       Object.defineProperty(registrations, Modules.CACHING, {
         get: () => {
           throw new MedusaError(MedusaError.Types.NOT_FOUND, "Could not resolve 'caching'");
@@ -125,8 +126,10 @@ describe('reconcilePayPalPaymentsJob', () => {
       mockPayPal({ [searchRoute()]: EMPTY_SEARCH, ...emptyHistory });
 
       await expect(reconcilePayPalPaymentsJob(container)).rejects.toThrow('db down');
-      expect({ held: [...locking.held], logs }).toStrictEqual({
-        held: [],
+      const lockedKeys = [...acquire.mock.calls, ...execute.mock.calls].map(([key]) => key);
+      expect({ lockedKeys, held: await isLockHeld(locking, 'paypal-reconciliation'), logs }).toStrictEqual({
+        lockedKeys: ['paypal-reconciliation'],
+        held: false,
         logs: [],
       });
     });
