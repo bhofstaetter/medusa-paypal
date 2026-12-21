@@ -1,7 +1,8 @@
-import type { BigNumberRawValue, IBigNumber, WebhookActionResult } from '@medusajs/framework/types';
+import type { BigNumberRawValue, WebhookActionResult } from '@medusajs/framework/types';
 import { BigNumber, MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
+import { BigNumberInstance } from '../../../shared/queried-money';
 import { isRecord } from '../../../shared/record';
 import type { WebhookAlert } from './alerts';
 import { isMedusaRefund } from './refunds';
@@ -40,8 +41,6 @@ function textOrNoneOf(name: string, value: unknown): string | undefined {
 }
 
 export const idTextOf = (value: unknown) => z.coerce.string().parse(value);
-
-const BigNumberAsIBigNumber = z.custom<IBigNumber>((amount) => amount instanceof BigNumber);
 
 export function orderIdOfEvent(event: WebhookEvent): unknown {
   return event.event_type === 'CHECKOUT.ORDER.APPROVED'
@@ -235,7 +234,7 @@ export function webhookActionResultOf(event: WebhookEvent): WebhookActionResult 
     action,
     data: {
       session_id: idTextOf(sessionId),
-      amount: BigNumberAsIBigNumber.parse(new BigNumber(bigNumberInputOf(value))),
+      amount: BigNumberInstance.parse(new BigNumber(bigNumberInputOf(value))),
     },
   };
 }

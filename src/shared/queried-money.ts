@@ -21,7 +21,7 @@ const BigNumberJSOfAnotherCopy = z
   .custom<unknown>((value) => z.object({ _isBigNumber: z.literal(true) }).safeParse(value).success && isNumeric(value))
   .transform((value) => MathBN.convert(String(value)));
 
-const BigNumberInstance = z.custom<IBigNumber>((value) => value instanceof BigNumber);
+export const BigNumberInstance = z.custom<IBigNumber>((value) => value instanceof BigNumber);
 
 const MarkedAsBigNumber = z.object({ bigNumber: z.union([BigNumberJSInstance, BigNumberJSOfAnotherCopy]) });
 

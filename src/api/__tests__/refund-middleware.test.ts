@@ -285,6 +285,7 @@ describe('POST /admin/payments/:id/refund', () => {
 
     expect(state.lockedKeys).toEqual([]);
     expect(state.events).toEqual(['next', 'answer 200']);
+    expect(state.queries).toEqual([providerReadOf('pay_1')]);
     expect(state.refunds).toEqual([]);
   });
 
