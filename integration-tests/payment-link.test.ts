@@ -8,7 +8,7 @@ import {
   updateRegionsWorkflow,
 } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import {
@@ -22,8 +22,10 @@ import {
   PAYPAL_PROVIDER_ID,
   completeCart,
   createCart,
+  eventually,
   fakePayPal,
   holdPaymentLinkLock,
+  holdRefundLock,
   loginAsAdmin,
   loginAsCustomer,
   paymentOfCart,
@@ -35,6 +37,10 @@ import { apiOf, idOnly, medusaErrorBody, orderBody, paymentCollectionBody, payme
 
 const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });
 const answerOf = (error: unknown) => rejected.parse(error).response;
+const refusedAsBusy = z.object({
+  status: z.literal(409),
+  data: z.object({ code: z.literal('payment_refund_busy'), message: z.string().startsWith('2 refunds') }),
+});
 const orderCollections = z.array(z.looseObject({ payment_collections: z.array(idOnly.nullable()).nullish() }));
 const draftOrderBody = z.looseObject({ draft_order: idOnly });
 const cartCollection = z.looseObject({ cart: z.looseObject({ payment_collection: z.unknown() }) });
@@ -453,31 +459,34 @@ medusaIntegrationTestRunner({
       const cartId = await paidPayPalCart(store, paypal);
       const payment = await paymentOfCart(container, cartId);
       const headers = await loginAsAdmin(api, container);
-      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      const key = `payment-refund:${payment.id}`;
-      let finishOtherRefund: (() => void) | undefined;
-      const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
-      await new Promise<void>((held) => {
-        void locking.execute(key, () => (held(), otherRefund), { timeout: 5 });
-      });
-      const execute = vi.spyOn(locking, 'execute');
+      const finishOtherRefund = await holdRefundLock(container, payment.id);
       const hangUp = new AbortController();
-      const refund = api
-        .post(`/admin/payments/${payment.id}/refund`, { amount: 30 }, { headers, signal: hangUp.signal })
-        .catch((error: unknown) => error);
-      // the request waits for the lock: the plugin asked for it while the other refund holds it
-      await vi.waitFor(() => expect(execute.mock.calls.map(([called]) => called)).toEqual([key]), { timeout: 30_000 });
+      const refund = () =>
+        api
+          .post(
+            `/admin/payments/${payment.id}/refund`,
+            { amount: 30 },
+            { headers, signal: hangUp.signal, validateStatus: () => true },
+          )
+          .catch((error: unknown) => error);
+      const callers = [refund(), refund()];
+      // the requests wait for the lock: the plugin refuses another refund at once while 2 wait (middlewares.ts)
+      await eventually(async () => {
+        const probe = refund();
+        callers.push(probe);
+        const answer = await Promise.race([probe, new Promise((resolve) => setTimeout(resolve, 200))]);
+        return refusedAsBusy.safeParse(answer).success || undefined;
+      }, 30_000);
       hangUp.abort();
-      await refund;
+      await Promise.all(callers);
       // the server sees the hang-up; were it later, the refund would start and the test fail, it cannot pass by it
       await new Promise((resolve) => setTimeout(resolve, 500));
-      finishOtherRefund?.();
-      // the waiting refund takes the lock and ends
-      await execute.mock.results[0]?.value;
-      const keys = execute.mock.calls.map(([called]) => called);
-      execute.mockRestore();
+      await finishOtherRefund();
+      // the waiting refunds take the lock before this later request for it and end
+      await container
+        .resolve<ILockingModule>(Modules.LOCKING)
+        .execute(`payment-refund:${payment.id}`, () => Promise.resolve(), { timeout: 30 });
 
-      expect(keys).toEqual([key]);
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
       expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
     }, 90_000);
@@ -573,25 +582,23 @@ medusaIntegrationTestRunner({
       await api.post(`/admin/payments/${payment.id}/capture`, {}, { headers });
       const orderId = orderBody.parse(placed.data).order.id;
       await container.resolve(Modules.ORDER).cancel(orderId);
-      const execute = vi.spyOn(container.resolve<ILockingModule>(Modules.LOCKING), 'execute');
+      // a refund that took the plugin's refund lock would wait for this holder and answer payment_refund_busy after 30 s
+      const releaseRefundLock = await holdRefundLock(container, payment.id);
 
       const refund = await api.post(
         `/admin/payments/${payment.id}/refund`,
         { amount: 5 },
         { headers, validateStatus: () => true },
       );
-      const keys = execute.mock.calls.map(([key]) => key);
-      execute.mockRestore();
+      await releaseRefundLock();
 
       expect({
         status: refund.status,
         message: medusaErrorBody.parse(refund.data).message,
-        keys,
         refunds: (await paymentOfCart(container, cartId)).refunds,
       }).toEqual({
         status: 400,
         message: `Order with id ${orderId} has been canceled.`,
-        keys: [],
         refunds: [],
       });
     });

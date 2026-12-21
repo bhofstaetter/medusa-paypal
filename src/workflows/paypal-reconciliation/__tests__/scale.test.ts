@@ -4,11 +4,6 @@ import { recordedSearchPage, transactionOf, payPalRefund, specViolations } from 
 import { NOW, capture, paypalOrder, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
-vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  refundPaymentWorkflow: () => ({ run: () => Promise.resolve({}) }),
-}));
-
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 // 50,000 PayPal orders a month: 300,000 captured payments in 180 days, one every 51.84 seconds
@@ -30,7 +25,7 @@ function shop() {
   for (let index = 0; index < PAID; index++) {
     const createdAt = new Date(NOW.getTime() - (index + 0.5) * SPACING_MS);
     // Medusa's own capture row, not a PayPal payload
-    const medusaCapture = { id: 'capt_1', created_at: createdAt };
+    const medusaCapture = { id: 'capt_1', created_at: createdAt, amount: 10 };
     rows.push({
       id: `payses_p${index}`,
       created_at: createdAt,

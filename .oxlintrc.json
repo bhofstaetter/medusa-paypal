@@ -333,14 +333,6 @@
         "typescript/no-unsafe-return": "off"
       }
     },
-    // geparkt (5): vitest/no-restricted-vi-methods
-    {
-      "files": ["integration-tests/*.test.{ts,tsx}", "src/workflows/paypal-reconciliation/__tests__/*.test.{ts,tsx}"],
-      "rules": {
-        "vitest/no-restricted-vi-methods": "off"
-      },
-      "plugins": ["vitest"]
-    },
     // geparkt (23): eslint/complexity
     {
       "files": [

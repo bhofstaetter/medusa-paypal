@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 
-import type { MedusaContainer } from '@medusajs/framework/types';
+import type { ILockingModule, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { z } from '@medusajs/framework/zod';
@@ -276,6 +276,19 @@ export async function holdPaymentLinkLock(container: MedusaContainer, paymentCol
   const run = holdPaymentLinkLockWorkflow(container).run({
     input: { payment_collection_id: paymentCollectionId, timeout: 0 },
   });
+  await Promise.race([entered.promise, run]);
+  return async () => {
+    gate.resolve();
+    await run;
+  };
+}
+
+export async function holdRefundLock(container: MedusaContainer, paymentId: string) {
+  const entered = deferred();
+  const gate = deferred();
+  const run = container
+    .resolve<ILockingModule>(Modules.LOCKING)
+    .execute(`payment-refund:${paymentId}`, () => (entered.resolve(), gate.promise), { timeout: 5 });
   await Promise.race([entered.promise, run]);
   return async () => {
     gate.resolve();

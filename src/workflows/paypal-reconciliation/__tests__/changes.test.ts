@@ -28,11 +28,6 @@ import {
 } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
-vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  refundPaymentWorkflow: () => ({ run: () => Promise.resolve({}) }),
-}));
-
 const SESSION = 'payses_1';
 const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
 const OUTSIDE_HOURLY_WINDOWS = HOURS_AGO(OUTSIDE_HOURLY_WINDOWS_HOURS).toISOString();
@@ -152,7 +147,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     ],
     [
       'a refund made in PayPal: recorded in Medusa',
-      { payment: capturedPayment(), ...withOrder },
+      { payment: capturedPayment({ captures: [{ ...medusaCaptureRow, amount: 10 }] }), ...withCapturedOrder },
       ['T1107', 'S', { transaction_id: 'REF1' }],
       {
         captures: [captureOf('PARTIALLY_REFUNDED')],

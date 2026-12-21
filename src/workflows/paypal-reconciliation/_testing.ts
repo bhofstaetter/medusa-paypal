@@ -1,5 +1,5 @@
-import type { MedusaContainer } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { asFunction } from '@medusajs/framework/awilix';
+import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
 import { vi } from 'vitest';
 
 import {
@@ -147,6 +147,150 @@ export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
   };
 }
 
+const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
+const rowAt = (row: Row | undefined, field: string) => {
+  const value = row?.[field];
+  return isRow(value) ? value : undefined;
+};
+const rowsAt = (row: Row | undefined, field: string) => {
+  const value = row?.[field];
+  return Array.isArray(value) ? value.filter(isRow) : [];
+};
+
+type RemoteQuery = { entryPoint: string; variables: Record<string, unknown> };
+type BookingQuery = { entity: string; filters: Record<string, unknown> };
+
+function medusaRowsOf(rows: Row[]) {
+  const collections = () => rows.map((row) => rowAt(row, 'payment_collection'));
+  const sessionOfPayment = (id: unknown) => rows.find((row) => rowAt(row, 'payment')?.['id'] === id);
+  const collectionOfOrder = (id: unknown) =>
+    collections().find((collection) => rowAt(collection, 'order')?.['id'] === id);
+  return {
+    sessionOfPayment,
+    collectionOfOrder,
+    paymentById: (id: unknown) => rowAt(sessionOfPayment(id), 'payment'),
+    collectionById: (id: unknown) => collections().find((collection) => collection?.['id'] === id),
+    orderById: (id: unknown) => rowAt(collectionOfOrder(id), 'order'),
+    transactions: () => collections().flatMap((collection) => rowsAt(rowAt(collection, 'order'), 'transactions')),
+  };
+}
+type MedusaRows = ReturnType<typeof medusaRowsOf>;
+
+const amountsOf = (row: Row | undefined, field: string) =>
+  rowsAt(row, field).map(({ amount }) => ({ raw_amount: amount }));
+
+function remoteQueryOf(medusa: MedusaRows) {
+  return ({ entryPoint, variables }: RemoteQuery) => {
+    const session = medusa.sessionOfPayment(variables['id']);
+    const payment = rowAt(session, 'payment');
+    const order = medusa.orderById(variables['id']);
+    const answers: Record<string, unknown[]> = {
+      payment: payment
+        ? [
+            {
+              ...payment,
+              payment_collection_id: rowAt(session, 'payment_collection')?.['id'],
+              captures: amountsOf(payment, 'captures'),
+              refunds: amountsOf(payment, 'refunds'),
+            },
+          ]
+        : [],
+      order_payment_collection: [{ order: rowAt(medusa.collectionById(variables['payment_collection_id']), 'order') }],
+      order: order ? [{ ...order, summary: { pending_difference: 0 } }] : [],
+    };
+    return Promise.resolve(answers[entryPoint] ?? []);
+  };
+}
+
+function bookingGraphOf(medusa: MedusaRows, changes: Row[]) {
+  return ({ entity, filters }: BookingQuery) => {
+    const answers: Record<string, () => unknown[]> = {
+      refund: () =>
+        rowsAt(medusa.paymentById(filters['payment_id']), 'refunds').filter(
+          ({ idempotency_key }) => idempotency_key === filters['idempotency_key'],
+        ),
+      order_transaction: () =>
+        medusa
+          .transactions()
+          .filter(
+            ({ reference, reference_id }) =>
+              reference === filters['reference'] && reference_id === filters['reference_id'],
+          ),
+      orders: () => {
+        const collection = medusa.collectionOfOrder(filters['id']);
+        const order = rowAt(collection, 'order');
+        return order ? [{ ...order, payment_collections: [{ id: collection?.['id'] }] }] : [];
+      },
+      order_change: () =>
+        changes.filter(({ order_id, status }) => order_id === filters['order_id'] && status === 'pending'),
+    };
+    const answer = answers[entity];
+    return answer && Promise.resolve({ data: answer() });
+  };
+}
+
+function orderModuleOf(medusa: MedusaRows, changes: Row[]) {
+  return {
+    createOrderChange: (input: Row) => {
+      const change: Row = { ...input, id: `ordch_${changes.length + 1}`, status: 'pending', version: 1 };
+      changes.push(change);
+      return Promise.resolve(change);
+    },
+    addOrderAction: (actions: Row[]) =>
+      Promise.resolve(actions.map((action, index): Row => ({ ...action, id: `ordchact_${index + 1}` }))),
+    confirmOrderChange: (confirmed: { id: string }[]) => {
+      const done = changes.filter(({ id }) => confirmed.some((change) => change.id === id));
+      for (const change of done) {
+        change['status'] = 'confirmed';
+      }
+      return Promise.resolve(done);
+    },
+    listOrderTransactions: ({ $or }: { $or: Row[] }) =>
+      Promise.resolve(
+        medusa
+          .transactions()
+          .filter((transaction) =>
+            $or.some(
+              ({ order_id, reference, reference_id }) =>
+                order_id === transaction['order_id'] &&
+                reference === transaction['reference'] &&
+                reference_id === transaction['reference_id'],
+            ),
+          ),
+      ),
+    addOrderTransactions: (transactions: Row[]) => {
+      const added = transactions.map((transaction, index): Row => ({ ...transaction, id: `ordtrx_${index + 1}` }));
+      for (const transaction of added) {
+        const order = medusa.orderById(transaction['order_id']);
+        if (order) {
+          order['transactions'] = [...rowsAt(order, 'transactions'), transaction];
+        }
+      }
+      return Promise.resolve(added);
+    },
+  };
+}
+
+function refundBookingOf(rows: Row[]) {
+  const medusa = medusaRowsOf(rows);
+  const changes: Row[] = [];
+  const refundPayment = (input: Row) => {
+    const payment = medusa.paymentById(input['payment_id']);
+    const refunds = rowsAt(payment, 'refunds');
+    const refund = { ...input, id: `ref_${refunds.length + 1}` };
+    if (payment) {
+      payment['refunds'] = [...refunds, refund];
+    }
+    return Promise.resolve({ ...payment, refunds: [refund] });
+  };
+  return {
+    remoteQuery: remoteQueryOf(medusa),
+    graph: bookingGraphOf(medusa, changes),
+    order: orderModuleOf(medusa, changes),
+    refundPayment,
+  };
+}
+
 export function lockingOf() {
   const held = new Set<string>();
   const executed: string[] = [];
@@ -170,7 +314,7 @@ export function lockingOf() {
       held.add(key);
       return Promise.resolve();
     },
-    release: (key: string) => Promise.resolve(held.delete(key)),
+    release: (keys: string | string[]) => Promise.resolve([keys].flat().every((key) => held.delete(key))),
     held,
     executed,
   };
@@ -268,6 +412,20 @@ export const authorizedOutsideHourlyWindows = (overrides: Record<string, unknown
     ...overrides,
   });
 
+type Event = { name: string; data: unknown };
+
+const eventBusOf = (events: Event[], emitFailure: unknown) => ({
+  emit:
+    emitFailure === undefined
+      ? (emitted: Event | Event[]) => {
+          events.push(...[emitted].flat());
+          return Promise.resolve();
+        }
+      : vi.fn<(event: Event) => Promise<void>>().mockRejectedValue(emitFailure),
+  releaseGroupedEvents: () => Promise.resolve(),
+  clearGroupedEvents: () => Promise.resolve(),
+});
+
 export function setup(
   rows: Row[],
   orders: Record<string, object | number>,
@@ -275,31 +433,28 @@ export function setup(
   emitFailure?: unknown,
 ) {
   const queries: GraphQuery[] = [];
+  const graph = graphOf(rows, queries);
+  const booking = refundBookingOf(rows);
   const logs: string[] = [];
   const canceled: string[] = [];
-  const events: { name: string; data: unknown }[] = [];
+  const events: Event[] = [];
   const requests: { method: string; url: string; requestId: string | null }[] = [];
   const log = (level: string) => (message: string) => {
     logs.push(`${level} ${message}`);
   };
   const registrations: Record<string, unknown> = {
     ...configRegistrationOf(providerEntryOf()),
-    [ContainerRegistrationKeys.QUERY]: { graph: graphOf(rows, queries) },
+    [ContainerRegistrationKeys.QUERY]: { graph: (query: GraphQuery) => booking.graph(query) ?? graph(query) },
+    [ContainerRegistrationKeys.REMOTE_QUERY]: booking.remoteQuery,
+    [Modules.ORDER]: booking.order,
     [ContainerRegistrationKeys.LOGGER]: { info: log('info'), warn: log('warn'), error: log('error') },
-    [Modules.EVENT_BUS]: {
-      emit:
-        emitFailure === undefined
-          ? (event: { name: string; data: unknown }) => {
-              events.push(event);
-              return Promise.resolve();
-            }
-          : vi.fn<(event: { name: string; data: unknown }) => Promise<void>>().mockRejectedValue(emitFailure),
-    },
+    [Modules.EVENT_BUS]: eventBusOf(events, emitFailure),
     [Modules.PAYMENT]: {
       cancelPayment: async (id: string) => {
         canceled.push(id);
         await cancelPayment(id);
       },
+      refundPayment: booking.refundPayment,
     },
     [Modules.LOCKING]: lockingOf(),
     [Modules.CACHING]: cacheOf(),
@@ -320,8 +475,13 @@ export function setup(
       typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order)),
     );
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
-  const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;
+  const container = createMedusaContainer();
+  for (const key of Object.keys(registrations)) {
+    container.register(
+      key,
+      asFunction(() => registrations[key]),
+    );
+  }
   return { container, registrations, queries, logs, canceled, events, requests, fetchStub };
 }
 
