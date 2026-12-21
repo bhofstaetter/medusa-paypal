@@ -1,17 +1,25 @@
-import type { IEventBusModuleService } from '@medusajs/framework/types';
-import { Modules } from '@medusajs/framework/utils';
+import {
+  assertOrderPayPalPaymentIsCaptured,
+  deleteUnauthorizedPayPalSessionsOf,
+  findOrderIdOf,
+} from '@bhofstaetter/medusa-paypal/paypal-checkout';
+import type { IEventBusModuleService, MedusaContainer } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
+import { deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
 import { recordedReply, authorizationOf } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
+  PAYPAL_PROVIDER_ID,
   SIGNED_HEADERS,
   completeCart,
   eventually,
   createCart,
   fakePayPal,
+  first,
   loginAsAdmin,
   paymentOfCart,
   seedStore,
@@ -19,9 +27,47 @@ import {
   webhookEvent,
 } from './helpers';
 import { apiOf, completionBody, orderBody } from './http';
+import { recordedQueryOf } from './recorded-query';
 
 // Read by examples/backend/medusa-config.ts when the runner loads it: PayPal orders get intent AUTHORIZE
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
+
+const AMOUNT_EUR = 110;
+
+async function storeOrder(container: MedusaContainer) {
+  return container.resolve(Modules.ORDER).createOrders({
+    currency_code: 'eur',
+    email: 'erika@example.com',
+    items: [{ title: 'Shirt', quantity: 1, unit_price: AMOUNT_EUR }],
+  });
+}
+
+async function storeCollectionOf(container: MedusaContainer, orderId: string, providerIds: string[]) {
+  const payments = container.resolve(Modules.PAYMENT);
+  const collection = await payments.createPaymentCollections({ currency_code: 'eur', amount: AMOUNT_EUR });
+  await container.resolve(ContainerRegistrationKeys.LINK).create({
+    [Modules.ORDER]: { order_id: orderId },
+    [Modules.PAYMENT]: { payment_collection_id: collection.id },
+  });
+  const sessionIds: string[] = [];
+  for (const provider_id of providerIds) {
+    // oxlint-disable-next-line no-await-in-loop -- one session after the other, their order names them in the test
+    const session = await payments.createPaymentSession(collection.id, {
+      provider_id,
+      currency_code: 'eur',
+      amount: AMOUNT_EUR,
+      data: {},
+    });
+    sessionIds.push(session.id);
+  }
+  return { collectionId: collection.id, sessionIds };
+}
+
+async function storeReturn(container: MedusaContainer) {
+  const { id: orderId } = await storeOrder(container);
+  const { id: returnId } = await container.resolve(Modules.ORDER).createReturns({ order_id: orderId });
+  return { orderId, returnId };
+}
 
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
@@ -143,6 +189,110 @@ medusaIntegrationTestRunner({
       expect(hook.status).toBe(200);
       const [alert] = await eventually(() => Promise.resolve(alerts.length > 0 ? alerts : undefined));
       expect(alert).toMatchObject({ kind: 'authorization-lost-at-paypal', ids: { authorization_id: 'AUTH1' } });
+    });
+
+    it('reads the provider and the capture state of the payments of the order', async () => {
+      const container = getContainer();
+      const paypal = fakePayPal();
+      const orderWithoutPayment = await storeOrder(container);
+      const order = await storeOrder(container);
+      const { sessionIds } = await storeCollectionOf(container, order.id, [PAYPAL_PROVIDER_ID]);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
+        paypal.state.status = 'COMPLETED';
+        paypal.state.payments = { authorizations: [paypal.authorization()] };
+        return { status: 201, body: paypal.orderBody() };
+      };
+      paypal.routes['POST /v2/payments/authorizations/AUTH1/capture'] = paypal.captureAnswer;
+      const payments = container.resolve(Modules.PAYMENT);
+      await payments.authorizePaymentSession(first(sessionIds), {});
+      const [payment] = await payments.listPayments({ payment_session_id: sessionIds });
+      const { query, requests } = recordedQueryOf(container);
+
+      await expect(assertOrderPayPalPaymentIsCaptured(query, order.id)).rejects.toThrow(
+        `order ${order.id} is only authorized; capture it first`,
+      );
+
+      expect(requests).toEqual([
+        {
+          entity: 'order',
+          fields: [
+            'id',
+            'payment_collections.payments.provider_id',
+            'payment_collections.payments.captured_at',
+            'payment_collections.payments.canceled_at',
+          ],
+          filters: { id: order.id },
+        },
+      ]);
+      await expect(assertOrderPayPalPaymentIsCaptured(query, orderWithoutPayment.id)).resolves.toBeUndefined();
+      await payments.capturePayment({ payment_id: payment?.id ?? '' });
+      await expect(assertOrderPayPalPaymentIsCaptured(query, order.id)).resolves.toBeUndefined();
+    });
+
+    it('reads the order of an edit target by its id', async () => {
+      const { returnId } = await storeReturn(getContainer());
+      const { query, requests } = recordedQueryOf(getContainer());
+
+      await findOrderIdOf(query, 'return', returnId);
+
+      expect(requests).toEqual([{ entity: 'return', fields: ['order_id'], filters: { id: returnId } }]);
+    });
+
+    it('resolves the order of a return', async () => {
+      const stored = [await storeReturn(getContainer()), await storeReturn(getContainer())];
+      const { query } = recordedQueryOf(getContainer());
+
+      const found = await Promise.all(stored.map(async ({ returnId }) => findOrderIdOf(query, 'return', returnId)));
+
+      expect(found).toEqual(stored.map(({ orderId }) => orderId));
+    });
+
+    it('returns undefined for an unknown claim', async () => {
+      const container = getContainer();
+      const { orderId } = await storeReturn(container);
+      const claim = await container.resolve(Modules.ORDER).createOrderClaims({ order_id: orderId, type: 'refund' });
+      const { query } = recordedQueryOf(container);
+
+      await expect(findOrderIdOf(query, 'order_claim', claim.id)).resolves.toBe(orderId);
+      await expect(findOrderIdOf(query, 'order_claim', 'claim_1')).resolves.toBeUndefined();
+    });
+
+    it('deletes only unauthorized PayPal sessions of open collections', async () => {
+      const container = getContainer();
+      fakePayPal();
+      const order = await storeOrder(container);
+      const open = await storeCollectionOf(container, order.id, [
+        PAYPAL_PROVIDER_ID,
+        PAYPAL_PROVIDER_ID,
+        'pp_system_default',
+      ]);
+      const completed = await storeCollectionOf(container, order.id, [PAYPAL_PROVIDER_ID]);
+      const [unauthorizedId, authorizedId, ...otherProviderIds] = open.sessionIds;
+      const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
+      await pg('payment_session').where({ id: authorizedId }).update({ status: 'authorized' });
+      await pg('payment_collection').where({ id: completed.collectionId }).update({ status: 'completed' });
+      const deleted: string[] = [];
+
+      await deleteUnauthorizedPayPalSessionsOf(
+        {
+          query: container.resolve(ContainerRegistrationKeys.QUERY),
+          locking: container.resolve(Modules.LOCKING),
+          deleteSessions: (ids) => {
+            deleted.push(...ids);
+            return deletePaymentSessionsWorkflow(container).run({ input: { ids } });
+          },
+        },
+        order.id,
+      );
+
+      const kept = await container
+        .resolve(Modules.PAYMENT)
+        .listPaymentSessions({ payment_collection_id: [open.collectionId, completed.collectionId] });
+      expect(deleted).toEqual([unauthorizedId]);
+      expect(new Set(kept.map(({ id }) => id))).toEqual(
+        new Set([authorizedId, ...otherProviderIds, ...completed.sessionIds]),
+      );
     });
   },
 });

@@ -1,3 +1,4 @@
+import { restoreCollectionAmountOfCart } from '@bhofstaetter/medusa-paypal/paypal-checkout';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import {
@@ -25,6 +26,7 @@ import {
   startPayPalSession,
 } from './helpers';
 import { collectionId, idOnly, medusaErrorBody, orderBody } from './http';
+import { recordedQueryOf } from './recorded-query';
 
 captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   async function cartWithLostCaptureAnswer() {
@@ -222,4 +224,46 @@ captureIntentCheckoutSuite(({ api, getContainer, store }) => {
       expect(await cartState()).toEqual(before);
     },
   );
+
+  it('asks every read for the cart of the request only', async () => {
+    const container = getContainer();
+    const payment = container.resolve(Modules.PAYMENT);
+    fakePayPal();
+    const cartWithRaisedCollection = async () => {
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { id } = collectionId.parse(data).payment_collection;
+      await payment.updatePaymentCollections(id, { amount: 210 });
+      return { cartId, id };
+    };
+    const carts = [
+      await cartWithRaisedCollection(),
+      await cartWithRaisedCollection(),
+      await cartWithRaisedCollection(),
+    ];
+    const [before, requested, after] = carts.map(({ id }) => id);
+    const cartId = carts[1]?.cartId ?? '';
+    const { query, requests } = recordedQueryOf(container);
+    const deps = {
+      query,
+      locking: container.resolve(Modules.LOCKING),
+      payment,
+      logger: container.resolve(ContainerRegistrationKeys.LOGGER),
+    };
+
+    await restoreCollectionAmountOfCart(deps, cartId);
+
+    const stored = await payment.listPaymentCollections({ id: carts.map(({ id }) => id) });
+    expect(Object.fromEntries(stored.map(({ id, amount }) => [id, amount]))).toEqual({
+      [String(before)]: 210,
+      [String(requested)]: 110,
+      [String(after)]: 210,
+    });
+    expect(requests.map((request) => ('filters' in request ? request.filters : undefined))).toEqual([
+      { id: cartId },
+      { id: cartId },
+      { id: cartId },
+    ]);
+  });
 });
