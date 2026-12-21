@@ -1,5 +1,6 @@
 import type {
   ILockingModule,
+  OrderDetailDTO,
   PaymentCollectionDTO,
   PaymentSessionDTO,
   RemoteQueryFunction,
@@ -7,7 +8,7 @@ import type {
 import { PaymentCollectionStatus, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-import type { Nullish, QueriedRow } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow, Related } from '../../../shared/queried-money';
 import { completionLockKeyOf } from './completion-lock';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
@@ -25,8 +26,16 @@ const OpenCollection = z.object({
   id: z.string().nullish(),
   status: z.string(),
   payment_sessions: z.array(CollectionSession.nullable()).nullish(),
-}) satisfies z.ZodType<Nullish<Pick<PaymentCollectionDTO, 'id'>> & QueriedRow<Pick<PaymentCollectionDTO, 'status'>>>;
-const OrderCollectionsRow = z.object({ payment_collections: z.array(OpenCollection.nullable()).nullish() }).optional();
+}) satisfies z.ZodType<
+  Nullish<Pick<PaymentCollectionDTO, 'id'>> &
+    QueriedRow<Pick<PaymentCollectionDTO, 'status'>> &
+    Nullish<Related<Pick<PaymentCollectionDTO, 'payment_sessions'>, z.infer<typeof CollectionSession> | null>>
+>;
+const OrderCollectionsRow = z
+  .object({ payment_collections: z.array(OpenCollection.nullable()).nullish() })
+  .optional() satisfies z.ZodType<
+  Nullish<Related<Pick<OrderDetailDTO, 'payment_collections'>, z.infer<typeof OpenCollection> | null>> | undefined
+>;
 
 const OPEN_COLLECTION_STATUSES = new Set<string>([PaymentCollectionStatus.NOT_PAID, PaymentCollectionStatus.AWAITING]);
 const SETTLED_SESSION_STATUSES = new Set<string>([PaymentSessionStatus.AUTHORIZED, PaymentSessionStatus.CAPTURED]);

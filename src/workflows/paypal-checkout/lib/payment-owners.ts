@@ -1,13 +1,16 @@
 import type { CartDTO, PaymentDTO, RemoteQueryFunction } from '@medusajs/framework/types';
 import { z } from '@medusajs/framework/zod';
 
+import type { Nullish } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 
-const PaymentProviderRow = z.object({ provider_id: z.string() }) satisfies z.ZodType<Pick<PaymentDTO, 'provider_id'>>;
+const PaymentProviderRow = z.object({ provider_id: z.string().nullish() }) satisfies z.ZodType<
+  Nullish<Pick<PaymentDTO, 'provider_id'>>
+>;
 const CollectionCartRow = z.object({
-  cart: (z.object({ id: z.string() }) satisfies z.ZodType<Pick<CartDTO, 'id'>>).nullish(),
+  cart: (z.object({ id: z.string().nullish() }) satisfies z.ZodType<Nullish<Pick<CartDTO, 'id'>>>).nullish(),
 });
 
 export async function isPayPalPayment(query: Query, paymentId: string): Promise<boolean> {
@@ -24,5 +27,10 @@ export async function cartIdOfPaymentCollection(
     fields: ['cart.id'],
     filters: { id: paymentCollectionId },
   });
-  return CollectionCartRow.optional().parse(data[0])?.cart?.id;
+  return CollectionCartRow.optional().parse(data[0])?.cart?.id ?? undefined;
+}
+
+export async function paymentWithFields(query: Query, paymentId: string, fields: string[]): Promise<unknown> {
+  const { data } = await query.graph({ entity: 'payment', fields, filters: { id: paymentId } });
+  return data[0];
 }

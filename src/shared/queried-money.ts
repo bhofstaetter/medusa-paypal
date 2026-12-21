@@ -4,10 +4,14 @@ import { z } from '@medusajs/framework/zod';
 
 type BigNumberJS = NonNullable<IBigNumber['bigNumber']>;
 
-// bignumber.js is no dependency of this plugin; BigNumber.isBigNumber of bignumber.js tests this same flag
-const BigNumberJSInstance = z.custom<BigNumberJS>(
-  (value) => typeof value === 'object' && value !== null && Reflect.get(value, '_isBigNumber') === true,
-);
+// bignumber.js is no dependency of this plugin; MathBN.convert tests instanceof against the class it returns
+const BIGNUMBER_JS_CLASS = MathBN.convert(0).constructor;
+
+function isBigNumberJS(value: unknown): value is BigNumberJS {
+  return value instanceof BIGNUMBER_JS_CLASS;
+}
+
+const BigNumberJSInstance = z.custom<BigNumberJS>(isBigNumberJS);
 
 function isNumeric(value: string): boolean {
   try {
@@ -31,3 +35,5 @@ export type QueriedRow<T> = {
 };
 
 export type Nullish<T> = { [K in keyof T]?: T[K] | null };
+
+export type Related<T, Row> = { [K in keyof T]: NonNullable<T[K]> extends readonly unknown[] ? Row[] : Row };

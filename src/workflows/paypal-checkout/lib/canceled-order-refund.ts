@@ -1,4 +1,10 @@
-import type { OrderDTO, OrderTransactionDTO, RefundDTO, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  OrderDTO,
+  OrderTransactionDTO,
+  PaymentDTO,
+  RefundDTO,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { MathBN, OrderStatus, PaymentEvents } from '@medusajs/framework/utils';
 import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
 import { z } from '@medusajs/framework/zod';
@@ -11,7 +17,7 @@ import {
 } from '@medusajs/medusa/core-flows';
 import type { RefundPaymentWorkflowInput } from '@medusajs/medusa/core-flows';
 
-import type { Nullish } from '../../../shared/queried-money';
+import type { Nullish, Related } from '../../../shared/queried-money';
 
 const PaymentOrderStatus = z
   .object({ payment_collection: z.object({ order: z.object({ status: z.unknown().optional() }).nullish() }) })
@@ -27,11 +33,17 @@ const OrderTransaction = z.object({
 const RefundedOrder = z.object({
   id: z.string().optional(),
   transactions: z.array(OrderTransaction.nullable()).nullish(),
-}) satisfies z.ZodType<Partial<Pick<OrderDTO, 'id'>>>;
+}) satisfies z.ZodType<
+  Partial<Pick<OrderDTO, 'id'>> &
+    Nullish<Related<Pick<OrderDTO, 'transactions'>, z.infer<typeof OrderTransaction> | null>>
+>;
 const PaymentBeforeRefund = z.object({
   refunds: z.array(EarlierRefund.nullable()),
   payment_collection: z.object({ order: RefundedOrder.nullish() }),
-});
+}) satisfies z.ZodType<
+  Related<Required<Pick<PaymentDTO, 'refunds'>>, z.infer<typeof EarlierRefund> | null> &
+    Related<Required<Pick<PaymentDTO, 'payment_collection'>>, { order?: z.infer<typeof RefundedOrder> | null }>
+>;
 
 export async function isOrderOfPaymentCanceled(query: Pick<RemoteQueryFunction, 'graph'>, paymentId: string) {
   const { data } = await query.graph({

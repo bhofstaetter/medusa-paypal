@@ -1,14 +1,16 @@
 import type {
+  CartWorkflowDTO,
   ILockingModule,
   IPaymentModuleService,
   Logger,
+  PaymentCollectionDTO,
   PaymentSessionDTO,
   RemoteQueryFunction,
 } from '@medusajs/framework/types';
 import { z } from '@medusajs/framework/zod';
 
 import { errorMessageOf } from '../../../providers/paypal/client';
-import type { QueriedRow } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow, Related } from '../../../shared/queried-money';
 import { executeLocked } from './execute-locked';
 import { PaymentSession } from './payment-matches-cart';
 import { PAYPAL_PROVIDER_ID } from './provider';
@@ -16,11 +18,16 @@ import { PAYPAL_PROVIDER_ID } from './provider';
 const SessionToUpdate = PaymentSession.extend({ status: z.string() }) satisfies z.ZodType<
   QueriedRow<Pick<PaymentSessionDTO, 'status'>>
 >;
+const CollectionSessionsToUpdate = z.object({
+  payment_sessions: z.array(SessionToUpdate.nullable()).nullish(),
+}) satisfies z.ZodType<
+  Nullish<Related<Pick<PaymentCollectionDTO, 'payment_sessions'>, z.infer<typeof SessionToUpdate> | null>>
+>;
 const CartSessionsToUpdate = z
-  .object({
-    payment_collection: z.object({ payment_sessions: z.array(SessionToUpdate.nullable()).nullish() }).nullish(),
-  })
-  .optional();
+  .object({ payment_collection: CollectionSessionsToUpdate.nullish() })
+  .optional() satisfies z.ZodType<
+  Nullish<Related<Pick<CartWorkflowDTO, 'payment_collection'>, z.infer<typeof CollectionSessionsToUpdate>>> | undefined
+>;
 
 type Session = z.infer<typeof SessionToUpdate>;
 

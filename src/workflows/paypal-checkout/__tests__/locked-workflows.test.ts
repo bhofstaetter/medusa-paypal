@@ -212,8 +212,7 @@ describe('locked workflows follow Medusa', () => {
     ).toEqual([]);
   });
 
-  // Run directly, a cart workflow skips the held check of the cart routes; when deletePayment then refuses because
-  // PayPal holds the money, Medusa keeps the raised collection amount (measured on 2.24.1, integration-tests/checkout)
+  // measured on 2.24.1 (integration-tests/checkout): when deletePayment refuses, Medusa keeps the raised amount
   it('rejects every core-flows workflow that deletes payment sessions, except create-cart', () => {
     const deleting = workflowsRunning([deletePaymentSessionsWorkflowId]);
 
@@ -237,9 +236,7 @@ describe('locked workflows follow Medusa', () => {
     expect(deleting.filter((id) => id !== createCartWorkflowId && !isLocked(id))).toEqual([]);
   });
 
-  // Run directly, any of them skips the held check of the cart routes; a credit line, a shipping refresh or new tax lines
-  // change the total of a cart whose PayPal capture answer was lost, and dismissing the link of the cart to its collection
-  // leaves the capture webhook no cart: either way it cannot complete the cart
+  // run directly they skip the held check of the cart routes, so the capture webhook could no longer complete the cart
   it('rejects every core-flows workflow that writes carts, payment collections or links, except the open ones', () => {
     expect(
       CART_AND_PAYMENT_WORKFLOWS.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
@@ -288,8 +285,7 @@ describe('locked workflows follow Medusa', () => {
     ).toEqual([]);
   });
 
-  // a file whose id the pattern misses (update-line-items-with-selector is exported as ...StepWithSelectorId) would
-  // silently drop its step from the scan
+  // update-line-items-with-selector exports its id as ...StepWithSelectorId, which a narrower pattern misses
   it('finds a step id in every step file it scans', () => {
     expect(STEP_FILES.filter(({ source }) => stepIdsOf(source).length === 0).map(({ path }) => basename(path))).toEqual(
       [],
@@ -320,13 +316,11 @@ describe('locked workflows follow Medusa', () => {
     expect([...OPEN_CART_AND_PAYMENT_WORKFLOWS].filter((id) => !CART_AND_PAYMENT_WORKFLOWS.includes(id))).toEqual([]);
   });
 
-  // a new cart has no payment sessions yet, so there is nothing to delete
-  it('leaves create-cart runnable', () => {
+  it('leaves create-cart runnable, a new cart has no payment sessions to delete', () => {
     expect(isLocked(createCartWorkflowId)).toBe(false);
   });
 
-  // it deletes no session, but changes the adjustments and totals of a cart whose PayPal payment may be held, without
-  // refreshing the collection and without the held check of the cart routes
+  // it deletes no session, but changes the totals of a cart whose PayPal payment may be held
   it('rejects refresh-cart-promotion-adjustments', () => {
     expect(isLocked(refreshCartPromotionAdjustmentsWorkflowId)).toBe(true);
   });
@@ -335,8 +329,7 @@ describe('locked workflows follow Medusa', () => {
     expect(LOCKED_WORKFLOW_IDS.filter((id) => !registeredWorkflows().has(id) || !isLocked(id))).toEqual([]);
   });
 
-  // complete-cart runs the plugin's validate hook itself and skips only the funding-source middleware, whose "paid with"
-  // is informational; the other two refuse or ignore a PayPal session (see integration-tests/payment-link.test.ts)
+  // complete-cart runs the validate hook itself, the others refuse a PayPal session (integration-tests/payment-link.test.ts)
   it.each([
     completeCartWorkflowId,
     authorizePaymentSessionForOrderWorkflowId,

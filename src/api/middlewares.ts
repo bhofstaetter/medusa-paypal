@@ -24,7 +24,11 @@ import {
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
-import { cartIdOfPaymentCollection, isPayPalPayment } from '../workflows/paypal-checkout/payment-owners';
+import {
+  cartIdOfPaymentCollection,
+  isPayPalPayment,
+  paymentWithFields,
+} from '../workflows/paypal-checkout/payment-owners';
 
 const CaptureBody = z.object({ amount: z.number().optional() });
 const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(), z.unknown()).optional() });
@@ -123,7 +127,6 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
   const end = res.end.bind(res);
   // Medusa may answer again (next(err) after the answer) while the end is held back; the held answer wins
   let held = false;
-  // res.end has three overloads; the arguments pass through unchanged
   Object.assign(res, {
     end: (...args: unknown[]): unknown => {
       if (held) {
@@ -232,12 +235,7 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
         await refundPaymentOfCanceledOrderWorkflow(req.scope).run({
           input: { payment_id: paymentId, created_by: auth.actor_id, ...validatedBody },
         });
-        const { data } = await query.graph({
-          entity: 'payment',
-          fields: req.queryConfig.fields,
-          filters: { id: paymentId },
-        });
-        const payment: unknown = data[0];
+        const payment = await paymentWithFields(query, paymentId, req.queryConfig.fields);
         res.status(200).json({ payment });
       },
       req.scope.resolve(ContainerRegistrationKeys.LOGGER),

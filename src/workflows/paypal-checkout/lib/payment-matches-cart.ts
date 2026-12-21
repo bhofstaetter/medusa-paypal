@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type { CartDTO, PaymentSessionDTO } from '@medusajs/framework/types';
+import type { CartDTO, CartWorkflowDTO, PaymentCollectionDTO, PaymentSessionDTO } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { QueriedMoney } from '../../../shared/queried-money';
-import type { Nullish, QueriedRow } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow, Related } from '../../../shared/queried-money';
 import { shippingAddressOf } from './checkout-details';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
@@ -20,13 +20,21 @@ export const PaymentSession = z.object({
     Nullish<Pick<PaymentSessionDTO, 'data'>>
 >;
 
+const CollectionSessions = z.object({ payment_sessions: z.array(PaymentSession).nullish() }) satisfies z.ZodType<
+  Nullish<Related<Pick<PaymentCollectionDTO, 'payment_sessions'>, z.infer<typeof PaymentSession>>>
+>;
+
 export const CartToComplete = z.object({
   id: z.string(),
   total: QueriedMoney,
   currency_code: z.string(),
   shipping_address: z.record(z.string(), z.unknown()).nullish(),
-  payment_collection: z.object({ payment_sessions: z.array(PaymentSession).nullish() }).nullish(),
-}) satisfies z.ZodType<QueriedRow<Pick<CartDTO, 'id' | 'total' | 'currency_code'>>>;
+  payment_collection: CollectionSessions.nullish(),
+}) satisfies z.ZodType<
+  QueriedRow<Pick<CartDTO, 'id' | 'total' | 'currency_code'>> &
+    Nullish<Related<Pick<CartDTO, 'shipping_address'>, Record<string, unknown>>> &
+    Nullish<Related<Pick<CartWorkflowDTO, 'payment_collection'>, z.infer<typeof CollectionSessions>>>
+>;
 
 type PaymentSession = z.infer<typeof PaymentSession>;
 type CartToComplete = z.infer<typeof CartToComplete>;

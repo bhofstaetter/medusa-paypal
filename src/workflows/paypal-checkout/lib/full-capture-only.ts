@@ -3,7 +3,7 @@ import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { QueriedMoney } from '../../../shared/queried-money';
-import type { Nullish, QueriedRow } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow, Related } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 const CapturedAmount = z.object({ amount: QueriedMoney }) satisfies z.ZodType<QueriedRow<Pick<CaptureDTO, 'amount'>>>;
@@ -11,7 +11,11 @@ const PaymentToCapture = z.object({
   provider_id: z.string().nullish(),
   amount: QueriedMoney,
   captures: z.array(CapturedAmount.nullable()).nullish(),
-}) satisfies z.ZodType<Nullish<Pick<PaymentDTO, 'provider_id'>> & QueriedRow<Pick<PaymentDTO, 'amount'>>>;
+}) satisfies z.ZodType<
+  Nullish<Pick<PaymentDTO, 'provider_id'>> &
+    QueriedRow<Pick<PaymentDTO, 'amount'>> &
+    Nullish<Related<Pick<PaymentDTO, 'captures'>, z.infer<typeof CapturedAmount> | null>>
+>;
 
 async function findPaymentToCapture(
   query: Pick<RemoteQueryFunction, 'graph'>,
