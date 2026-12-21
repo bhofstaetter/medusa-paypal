@@ -11,6 +11,7 @@ import {
   eventually,
   fakePayPal,
   loggedFromNow,
+  runReconciliationJob,
   seedStore,
   startPayPalSession,
 } from './helpers';
@@ -72,6 +73,12 @@ medusaIntegrationTestRunner({
         missing: await sessions.list({ id: 'payses_missing' }, { select: ['id'] }),
         stored: z.array(z.object({ data: z.record(z.string(), z.unknown()) })).parse(data)[0]?.data['w4_marker'],
       }).toStrictEqual({ keys: ['object', 'object'], found: [session.id], missing: [], stored: 'set' });
+    });
+
+    it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (helpers.ts runReconciliationJob)', async () => {
+      fakePayPal();
+
+      await expect(runReconciliationJob(getContainer())).resolves.toBeUndefined();
     });
 
     it('appends each logger line as JSON with level and message to the LOG_FILE set before the app booted (setup.ts, loggedFromNow)', async () => {
