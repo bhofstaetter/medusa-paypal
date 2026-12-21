@@ -4,6 +4,7 @@ import {
 } from '@bhofstaetter/medusa-paypal/paypal-checkout';
 import type { IEventBusModuleService, ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import {
   addToCartWorkflowId,
   batchLinksWorkflowId,
@@ -16,7 +17,14 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
-import { errorBody } from '../src/providers/paypal/_testing';
+import {
+  anyString,
+  errorBody,
+  objectContaining,
+  stringContaining,
+  stringMatching,
+} from '../src/providers/paypal/_testing';
+import type { Call } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -25,6 +33,7 @@ import {
   createCart,
   eventually,
   fakePayPal,
+  first,
   holdPaymentLinkLock,
   loginAsAdmin,
   paymentOfCart,
@@ -33,19 +42,35 @@ import {
   startPayPalSession,
 } from './helpers';
 import type { Store } from './helpers';
+import { apiOf, completionBody, idOnly, medusaErrorBody, orderBody } from './http';
 
 const REFUSED_EMAIL = 'refused@example.com';
+const orderTransactions = z.array(
+  z.object({
+    transactions: z.array(z.object({ amount: z.unknown(), reference: z.unknown() }).nullable()).nullish(),
+  }),
+);
+const collectionId = z.looseObject({ payment_collection: idOnly });
+const anyArray: unknown = expect.any(Array);
+const anyObject: unknown = expect.any(Object);
+const anyDate: unknown = expect.any(Date);
+
+function amountSent(call: Call | undefined) {
+  const sent: unknown = JSON.parse(call?.body ?? '{}');
+  return z.object({ amount: z.unknown() }).parse(sent).amount;
+}
 
 // Registered the way a shop does it, next to the plugin's own validate hook
 addCompleteCartValidation(({ cart }) => {
-  if (cart.email === REFUSED_EMAIL) {
+  if (z.looseObject({ email: z.unknown() }).parse(cart).email === REFUSED_EMAIL) {
     throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'The shop refuses this cart');
   }
 });
 
 // PAYPAL_AUTO_CAPTURE unset: the example backend creates PayPal orders with intent CAPTURE
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     let store: Store;
 
     beforeEach(async () => {
@@ -56,19 +81,19 @@ medusaIntegrationTestRunner({
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       const session = await startPayPalSession(api, store, cartId);
-      expect(session.data['paypal_checkout']).toEqual(expect.objectContaining({ items: expect.any(Array) }));
+      expect(session.data['paypal_checkout']).toEqual(objectContaining({ items: anyArray }));
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('PENDING');
 
       const pending = await completeCart(api, store, cartId);
 
-      expect([pending.status, pending.data.message]).toEqual([
+      expect([pending.status, medusaErrorBody.parse(pending.data).message]).toEqual([
         400,
         `Session: ${session.id} was not authorized with the provider.`,
       ]);
       const afterPending = await sessionsOfCart(getContainer(), cartId);
       expect(afterPending.order).toBeUndefined();
-      const [pendingSession] = afterPending.payment_collection.payment_sessions;
+      const pendingSession = first(afterPending.payment_collection.payment_sessions);
       expect(pendingSession.status).toBe('pending');
       expect(pendingSession.data).toMatchObject({
         session_id: session.id,
@@ -86,7 +111,7 @@ medusaIntegrationTestRunner({
         { variant_id: store.variantId, quantity: 1 },
         { headers: store.headers, validateStatus: () => true },
       );
-      expect([change.status, change.data.message]).toEqual([
+      expect([change.status, medusaErrorBody.parse(change.data).message]).toEqual([
         400,
         'PayPal already holds a payment for this cart. The cart cannot be changed until the order is placed; please do not pay again',
       ]);
@@ -113,10 +138,12 @@ medusaIntegrationTestRunner({
       );
       await locking.release(cartId, waiter);
       const placed = await sessionsOfCart(getContainer(), cartId);
-      const [paidSession] = placed.payment_collection.payment_sessions;
+      const { payment } = z
+        .object({ payment: z.object({ captured_at: z.date().nullable(), refunds: z.array(z.unknown()) }) })
+        .parse(first(placed.payment_collection.payment_sessions));
       expect(placed.completed_at).not.toBeNull();
-      expect(paidSession.payment.captured_at).not.toBeNull();
-      expect(paidSession.payment.refunds).toEqual([]);
+      expect(payment.captured_at).not.toBeNull();
+      expect(payment.refunds).toEqual([]);
       expect(paypal.calls.filter((call) => call.path.includes('/refund'))).toEqual([]);
     });
 
@@ -134,17 +161,23 @@ medusaIntegrationTestRunner({
 
       const lost = await completeCart(api, store, cartId);
 
-      expect([lost.status, lost.data.message]).toEqual([500, 'PayPal authorize order failed: 0 NETWORK_ERROR']);
-      const [markedSession] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
-      expect([markedSession.status, markedSession.data.status]).toEqual(['pending', 'PAYER_ACTION_REQUIRED']);
-      expect(markedSession.data.payment_requested_at).toEqual(expect.any(String));
+      expect([lost.status, medusaErrorBody.parse(lost.data).message]).toEqual([
+        500,
+        'PayPal authorize order failed: 0 NETWORK_ERROR',
+      ]);
+      const markedSession = first((await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions);
+      expect([markedSession.status, markedSession.data['status']]).toEqual(['pending', 'PAYER_ACTION_REQUIRED']);
+      expect(markedSession.data['payment_requested_at']).toEqual(anyString());
+      const { paypal_checkout } = z
+        .object({ paypal_checkout: z.object({ shipping_address: z.record(z.string(), z.unknown()) }) })
+        .parse(markedSession.data);
       // a new shipping address would make the webhook's completion refuse the order and leave the money without one
       const change = await api.post(
         `/store/carts/${cartId}`,
-        { shipping_address: { ...markedSession.data.paypal_checkout.shipping_address, address_1: 'Other street 2' } },
+        { shipping_address: { ...paypal_checkout.shipping_address, address_1: 'Other street 2' } },
         { headers: store.headers, validateStatus: () => true },
       );
-      expect([change.status, change.data.code]).toEqual([400, 'paypal_payment_held']);
+      expect([change.status, medusaErrorBody.parse(change.data).code]).toEqual([400, 'paypal_payment_held']);
 
       const event = paypal.captureEvent('WH-2');
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
@@ -153,8 +186,8 @@ medusaIntegrationTestRunner({
         const cart = await sessionsOfCart(getContainer(), cartId);
         return cart.order ? cart : undefined;
       });
-      const [paidSession] = placed.payment_collection.payment_sessions;
-      expect([paidSession.status, paidSession.data.capture_id]).toEqual(['authorized', 'CAP1']);
+      const paidSession = first(placed.payment_collection.payment_sessions);
+      expect([paidSession.status, paidSession.data['capture_id']]).toEqual(['authorized', 'CAP1']);
     });
 
     it('asks PayPal on every cart change after a capture whose answer was lost, and refuses once it landed', async () => {
@@ -173,8 +206,8 @@ medusaIntegrationTestRunner({
       const readsBefore = orderReads().length;
       expect((await changeEmail('first@example.com')).status).toBe(200);
       expect(orderReads().length).toBe(readsBefore + 1);
-      const [kept] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
-      expect(kept.data.payment_requested_at).toEqual(expect.any(String));
+      const kept = first((await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions);
+      expect(kept.data['payment_requested_at']).toEqual(anyString());
       // the capture PayPal never answered lands after the first check
       paypal.captureWith('COMPLETED')();
       const refused = await changeEmail('second@example.com');
@@ -186,6 +219,7 @@ medusaIntegrationTestRunner({
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { payment_collection: collection } = collectionId.parse(data);
       paypal.state.status = 'APPROVED';
       const capture = paypal.captureWith('COMPLETED');
       let captureStarted: (() => void) | undefined;
@@ -206,7 +240,7 @@ medusaIntegrationTestRunner({
       const completion = completeCart(api, store, cartId);
       await started;
       const replaced = await api.post(
-        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        `/store/payment-collections/${collection.id}/payment-sessions`,
         { provider_id: PAYPAL_PROVIDER_ID },
         { headers: store.headers, validateStatus: () => true },
       );
@@ -215,18 +249,19 @@ medusaIntegrationTestRunner({
       const captures = paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`);
       const cart = await sessionsOfCart(getContainer(), cartId);
       expect({
-        completed: [completed.status, completed.data.type],
+        completed: [completed.status, completionBody.parse(completed.data).type],
         replaced: replaced.status,
         captures: captures.length,
         order: cart.order?.id,
-        sessions: cart.payment_collection.payment_sessions.map(
-          (session: { status: string; data: Record<string, unknown> }) => [session.status, session.data['capture_id']],
-        ),
+        sessions: cart.payment_collection.payment_sessions.map((session) => [
+          session.status,
+          session.data['capture_id'],
+        ]),
       }).toEqual({
         completed: [200, 'order'],
         replaced: 400,
         captures: 1,
-        order: expect.any(String),
+        order: anyString(),
         sessions: [['authorized', 'CAP1']],
       });
     });
@@ -238,6 +273,7 @@ medusaIntegrationTestRunner({
       const cartId = await createCart(api, store);
       const session = await startPayPalSession(api, store, cartId);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { payment_collection: collection } = collectionId.parse(data);
       paypal.state.status = 'APPROVED';
       let arrived: (() => void) | undefined;
       const atPayPal = new Promise<void>((resolve) => {
@@ -253,13 +289,13 @@ medusaIntegrationTestRunner({
         throw new TypeError('fetch failed');
       };
       const sessionNow = async () =>
-        (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions[0];
+        first((await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions);
 
       const completion = completeCart(api, store, cartId);
       await atPayPal;
       const before = await sessionNow();
       const written = await api.post(
-        `/store/payment-collections/${data.payment_collection.id}/payment-sessions/${session.id}`,
+        `/store/payment-collections/${collection.id}/payment-sessions/${session.id}`,
         { client_data: { note: 'written during the capture' } },
         { headers: store.headers, validateStatus: () => true },
       );
@@ -276,7 +312,7 @@ medusaIntegrationTestRunner({
         mark: after.data['payment_requested_at'],
         client: after.data['client'],
       }).toEqual({
-        markedBefore: expect.any(String),
+        markedBefore: anyString(),
         written: 200,
         rowUpdated: true,
         completed: 500,
@@ -291,6 +327,7 @@ medusaIntegrationTestRunner({
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { payment_collection: collection } = collectionId.parse(data);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
         throw new TypeError('fetch failed');
@@ -312,7 +349,8 @@ medusaIntegrationTestRunner({
             ],
             filters: { id: cartId },
           });
-        return JSON.parse(JSON.stringify(carts[0]));
+        const state: unknown = JSON.parse(JSON.stringify(first(z.array(z.unknown()).parse(carts))));
+        return state;
       };
       // reads after the first n answer with `later` (n = 1: the held check of the route reads first)
       const answerReadsAfter = (n: number, later: () => { status?: number; body: object }) => {
@@ -321,7 +359,7 @@ medusaIntegrationTestRunner({
       };
       const post = async (route: string) => {
         const onCart = route.includes('/carts/');
-        const path = route.slice('POST '.length).replace(':id', onCart ? cartId : data.payment_collection.id);
+        const path = route.slice('POST '.length).replace(':id', onCart ? cartId : collection.id);
         const headers = route.startsWith('POST /admin') ? await loginAsAdmin(api, getContainer()) : store.headers;
         const body = onCart ? { variant_id: store.variantId, quantity: 1 } : { provider_id: PAYPAL_PROVIDER_ID };
         return api.post(path, body, { headers, validateStatus: () => true });
@@ -346,15 +384,16 @@ medusaIntegrationTestRunner({
 
         const changed = await post(route);
 
+        const { code, message } = medusaErrorBody.parse(changed.data);
         expect({
-          answer: [changed.status, changed.data.code, changed.data.message],
+          answer: [changed.status, code, message],
           reads: orderReads() - readsBefore,
           cart: await cartState(),
         }).toEqual({
           answer: [
             400,
             'payment_session_already_paid',
-            expect.stringMatching(
+            stringMatching(
               /^PayPal order ORDER1 holds capture \S+ \(COMPLETED\); this payment cannot be replaced while PayPal holds the money; do not pay again$/,
             ),
           ],
@@ -370,12 +409,14 @@ medusaIntegrationTestRunner({
           return cart.order ? cart : undefined;
         });
         const headers = await loginAsAdmin(api, getContainer());
-        const order = await api.get(`/admin/orders/${placed.order.id}?fields=payment_status`, { headers });
-        expect([hook.status, placed.payment_collection.status, order.data.order.payment_status]).toEqual([
-          200,
-          'completed',
-          'captured',
-        ]);
+        const order = await api.get(`/admin/orders/${idOnly.parse(placed.order).id}?fields=payment_status`, {
+          headers,
+        });
+        expect([
+          hook.status,
+          placed.payment_collection.status,
+          orderBody.parse(order.data).order['payment_status'],
+        ]).toEqual([200, 'completed', 'captured']);
       },
     );
 
@@ -394,11 +435,12 @@ medusaIntegrationTestRunner({
 
         const changed = await post(route);
 
+        const { code, message } = medusaErrorBody.parse(changed.data);
         const orderCreations = paypal.calls.filter(
           (call) => call.method === 'POST' && call.path === '/v2/checkout/orders',
         );
         expect({
-          answer: [changed.status, changed.data.code, changed.data.message],
+          answer: [changed.status, code, message],
           cart: await cartState(),
           orderCreations: orderCreations.length,
         }).toEqual({
@@ -420,16 +462,21 @@ medusaIntegrationTestRunner({
       });
       const cartId = await createCart(api, store);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { payment_collection: collection } = collectionId.parse(data);
       const headers = await loginAsAdmin(api, container);
 
       const marked = await api.post(
-        `/admin/payment-collections/${data.payment_collection.id}/mark-as-paid`,
+        `/admin/payment-collections/${collection.id}/mark-as-paid`,
         // Medusa checks order_id only as a string (admin/payment-collections/validators.js:15, 2.24.1 and 2.25.0)
         { order_id: 'order_unused' },
         { headers, validateStatus: () => true },
       );
 
-      expect([marked.status, marked.data.payment_collection?.status]).toEqual([200, 'completed']);
+      const collectionStatus = z.looseObject({ payment_collection: z.looseObject({ status: z.string() }) });
+      expect([marked.status, collectionStatus.parse(marked.data).payment_collection.status]).toEqual([
+        200,
+        'completed',
+      ]);
     });
 
     it('marks the collection of a cart as paid only after the payment link workflow on it', async () => {
@@ -442,12 +489,13 @@ medusaIntegrationTestRunner({
       });
       const cartId = await createCart(api, store);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { payment_collection: collection } = collectionId.parse(data);
       const headers = await loginAsAdmin(api, container);
-      const release = await holdPaymentLinkLock(container, data.payment_collection.id);
+      const release = await holdPaymentLinkLock(container, collection.id);
       let answered = false;
       const marked = api
         .post(
-          `/admin/payment-collections/${data.payment_collection.id}/mark-as-paid`,
+          `/admin/payment-collections/${collection.id}/mark-as-paid`,
           { order_id: 'order_unused' },
           { headers, validateStatus: () => true },
         )
@@ -509,8 +557,9 @@ medusaIntegrationTestRunner({
         { headers: store.headers, validateStatus: () => true },
       );
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const { payment_collection: collection } = collectionId.parse(data);
       const switched = await api.post(
-        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        `/store/payment-collections/${collection.id}/payment-sessions`,
         { provider_id: 'pp_system_default' },
         { headers: store.headers, validateStatus: () => true },
       );
@@ -518,9 +567,14 @@ medusaIntegrationTestRunner({
       expect({
         changed: changed.status,
         switched: switched.status,
-        providers: switched.data.payment_collection?.payment_sessions.map(
-          (session: { provider_id: string }) => session.provider_id,
-        ),
+        providers: z
+          .looseObject({
+            payment_collection: z.looseObject({
+              payment_sessions: z.array(z.looseObject({ provider_id: z.string() })),
+            }),
+          })
+          .parse(switched.data)
+          .payment_collection.payment_sessions.map((session) => session.provider_id),
         paypalCalls: paypal.calls.slice(callsBefore),
       }).toEqual({ changed: 200, switched: 200, providers: ['pp_system_default'], paypalCalls: [] });
     });
@@ -538,7 +592,7 @@ medusaIntegrationTestRunner({
 
       const refused = await completeCart(api, store, cartId);
 
-      expect([refused.status, refused.data.message]).toEqual([
+      expect([refused.status, medusaErrorBody.parse(refused.data).message]).toEqual([
         400,
         `PayPal payment session ${session.id}: the shipping address changed after PayPal approval; start a new payment`,
       ]);
@@ -555,12 +609,12 @@ medusaIntegrationTestRunner({
 
       const early = await completeCart(api, store, cartId);
 
-      expect([early.status, early.data.message]).toEqual([
+      expect([early.status, medusaErrorBody.parse(early.data).message]).toEqual([
         400,
         `Session: ${session.id} was not authorized with the provider.`,
       ]);
       const afterEarly = await sessionsOfCart(getContainer(), cartId);
-      expect(afterEarly.payment_collection.payment_sessions[0].data.paypal_checkout).toEqual(
+      expect(first(afterEarly.payment_collection.payment_sessions).data['paypal_checkout']).toEqual(
         session.data['paypal_checkout'],
       );
       expect(paypal.calls.map((call) => `${call.method} ${call.path}`)).not.toContain(
@@ -570,7 +624,7 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       const completed = await completeCart(api, store, cartId);
 
-      expect([completed.status, completed.data.type]).toEqual([200, 'order']);
+      expect([completed.status, completionBody.parse(completed.data).type]).toEqual([200, 'order']);
     });
 
     it('captures on completion and refunds partially through the admin refund route', async () => {
@@ -580,13 +634,13 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       const completed = await completeCart(api, store, cartId, { paypal_funding_source: 'card' });
-      expect(completed.data.type).toBe('order');
+      expect(completionBody.parse(completed.data).type).toBe('order');
       const payment = await paymentOfCart(getContainer(), cartId);
-      expect([payment.captured_at, payment.data?.['capture_id']]).toEqual([expect.any(Date), 'CAP1']);
+      expect([payment.captured_at, payment.data['capture_id']]).toEqual([anyDate, 'CAP1']);
       // the button the buyer clicked, sent along with the completion, arrives in the payment data
-      expect(payment.data?.['funding_source']).toBe('card');
-      const [paidSession] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
-      expect(paidSession.data).toMatchObject({ funding_source: 'card', paypal_checkout: expect.any(Object) });
+      expect(payment.data['funding_source']).toBe('card');
+      const paidSession = first((await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions);
+      expect(paidSession.data).toMatchObject({ funding_source: 'card', paypal_checkout: anyObject });
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
 
       const refunded = await api.post(
@@ -597,10 +651,10 @@ medusaIntegrationTestRunner({
 
       expect(refunded.status).toBe(200);
       const refundCall = paypal.calls.find((call) => call.path === '/v2/payments/captures/CAP1/refund');
-      expect(JSON.parse(refundCall?.body ?? '{}').amount).toEqual({ value: '30.00', currency_code: 'EUR' });
+      expect(amountSent(refundCall)).toEqual({ value: '30.00', currency_code: 'EUR' });
       const after = await paymentOfCart(getContainer(), cartId);
       expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([30]);
-      expect(after.data?.['paypal_refund_ids']).toEqual(['REF1']);
+      expect(after.data['paypal_refund_ids']).toEqual(['REF1']);
     });
 
     // A captured PayPal payment of an order canceled without the refund of the cancel route, as when that refund failed;
@@ -612,7 +666,7 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       const placed = await completeCart(api, store, cartId);
-      const orderId: string = placed.data.order.id;
+      const orderId = orderBody.parse(placed.data).order.id;
       const payment = await paymentOfCart(getContainer(), cartId);
       await getContainer().resolve(Modules.ORDER).cancel(orderId);
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
@@ -631,9 +685,10 @@ medusaIntegrationTestRunner({
             fields: ['transactions.amount', 'transactions.reference'],
             filters: { id: orderId },
           });
-        return data[0]?.transactions
-          ?.filter((trx: { reference: string } | null) => trx?.reference === 'refund')
-          .map((trx: { amount: unknown } | null) => Number(trx?.amount));
+        return orderTransactions
+          .parse(data)[0]
+          ?.transactions?.filter((trx) => trx?.reference === 'refund')
+          .map((trx) => Number(trx?.amount));
       };
       // the event bus delivers after the workflow; a second event would come as late as the first
       const eventsSettled = async () => {
@@ -675,12 +730,10 @@ medusaIntegrationTestRunner({
       // body and query as Medusa's validators left them in req.validatedBody and req.queryConfig
       expect([refunded.status, refunded.data, replayed.status]).toEqual([
         200,
-        { payment: { id: payment.id, refunds: [expect.objectContaining({ amount: 30 })] } },
+        { payment: { id: payment.id, refunds: [objectContaining({ amount: 30 })] } },
         200,
       ]);
-      expect(refundCalls().map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual([
-        { value: '30.00', currency_code: 'EUR' },
-      ]);
+      expect(refundCalls().map(amountSent)).toEqual([{ value: '30.00', currency_code: 'EUR' }]);
       expect(await refundTransactions()).toEqual([-30]);
       // as refundPaymentWorkflow does for an order that is not canceled: once, not for the replay
       expect(await eventsSettled()).toEqual([{ id: payment.id }]);
@@ -693,11 +746,11 @@ medusaIntegrationTestRunner({
       const allowBookings = await refuseOrderTransactionBookings(onTestFinished);
       const input = { payment_id: payment.id, amount: 30, idempotency_key: 'reconcile-REF1' };
 
-      const first = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
+      const failed = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
       await allowBookings();
       const retried = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
 
-      expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);
+      expect([failed.errors.length > 0, retried.errors]).toEqual([true, []]);
       expect(refundCalls()).toHaveLength(1);
       expect(await refundTransactions()).toEqual([-30]);
       expect(await eventsSettled()).toEqual([{ id: payment.id }]);
@@ -729,7 +782,7 @@ medusaIntegrationTestRunner({
         refunds: 2,
         booked: [-30, -30],
         announced: [{ id: result.payment }, { id: result.payment }],
-        payment: expect.any(String),
+        payment: anyString(),
       });
     });
 
@@ -740,7 +793,7 @@ medusaIntegrationTestRunner({
         refunds: 2,
         booked: [-30, -30],
         announced: [{ id: result.payment }, { id: result.payment }],
-        payment: expect.any(String),
+        payment: anyString(),
       });
     });
 
@@ -756,11 +809,11 @@ medusaIntegrationTestRunner({
       await run('key-a');
       const allowBookings = await refuseOrderTransactionBookings(onTestFinished);
 
-      const first = await run('key-b');
+      const failed = await run('key-b');
       await allowBookings();
       const retried = await run('key-b');
 
-      expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);
+      expect([failed.errors.length > 0, retried.errors]).toEqual([true, []]);
       expect(await refundTransactions()).toEqual([-30, -30]);
       expect(await eventsSettled()).toEqual([{ id: payment.id }, { id: payment.id }]);
     });
@@ -776,7 +829,10 @@ medusaIntegrationTestRunner({
         .resolve(ContainerRegistrationKeys.LINK)
         .dismiss({
           [Modules.ORDER]: { order_id: orderId },
-          [Modules.PAYMENT]: { payment_collection_id: data[0]?.payment_collection_id },
+          [Modules.PAYMENT]: {
+            payment_collection_id: first(z.array(z.object({ payment_collection_id: z.string() })).parse(data))
+              .payment_collection_id,
+          },
         });
 
       const { errors } = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({
@@ -808,24 +864,25 @@ medusaIntegrationTestRunner({
       };
       const placed = await completeCart(api, store, cartId);
       const payment = await paymentOfCart(getContainer(), cartId);
-      const total = Number(placed.data.order.total);
-      expect(Number(payment.captured_at ? payment.data?.['amount'] : 0)).toBe(total);
+      const { order: placedOrder } = orderBody.parse(placed.data);
+      const total = Number(placedOrder['total']);
+      expect(Number(payment.captured_at ? payment.data['amount'] : 0)).toBe(total);
       const headers = await loginAsAdmin(api, getContainer());
       if (alreadyRefunded > 0) {
         await api.post(`/admin/payments/${payment.id}/refund`, { amount: alreadyRefunded }, { headers });
       }
 
-      const canceled = await api.post(`/admin/orders/${placed.data.order.id}/cancel`, {}, { headers });
+      const canceled = await api.post(`/admin/orders/${placedOrder.id}/cancel`, {}, { headers });
 
       expect(canceled.status).toBe(200);
       const refundCalls = paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
       const amounts = [...(alreadyRefunded > 0 ? [alreadyRefunded] : []), total - alreadyRefunded];
-      expect(refundCalls.map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual(
+      expect(refundCalls.map(amountSent)).toEqual(
         amounts.map((amount) => ({ value: amount.toFixed(2), currency_code: 'EUR' })),
       );
       const after = await paymentOfCart(getContainer(), cartId);
       expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual(amounts);
-      expect(after.data?.['paypal_refund_ids']).toEqual(amounts.map((_amount, index) => `REF${index + 1}`));
+      expect(after.data['paypal_refund_ids']).toEqual(amounts.map((_amount, index) => `REF${index + 1}`));
     });
 
     it('refunds the whole captured amount through the admin refund route and refuses a second refund', async () => {
@@ -836,7 +893,7 @@ medusaIntegrationTestRunner({
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       await completeCart(api, store, cartId);
       const payment = await paymentOfCart(getContainer(), cartId);
-      const total = Number(payment.data?.['amount']);
+      const total = Number(payment.data['amount']);
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const headers = await loginAsAdmin(api, getContainer());
 
@@ -844,9 +901,7 @@ medusaIntegrationTestRunner({
 
       expect(refunded.status).toBe(200);
       const refundCalls = () => paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
-      expect(refundCalls().map((call) => JSON.parse(call.body ?? '{}').amount)).toEqual([
-        { value: total.toFixed(2), currency_code: 'EUR' },
-      ]);
+      expect(refundCalls().map(amountSent)).toEqual([{ value: total.toFixed(2), currency_code: 'EUR' }]);
       const after = await paymentOfCart(getContainer(), cartId);
       expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([total]);
 
@@ -928,19 +983,20 @@ medusaIntegrationTestRunner({
               ],
               filters: { id: cartId },
             });
-          return JSON.parse(JSON.stringify(data[0]));
+          const state: unknown = JSON.parse(JSON.stringify(first(z.array(z.unknown()).parse(data))));
+          return state;
         };
         const before = await cartState();
 
         const run = await api.post(
           `/admin/workflows-executions/${workflowId}/run`,
-          { input: inputOf(cartId, store.variantId, before.payment_collection.id) },
+          { input: inputOf(cartId, store.variantId, collectionId.parse(before).payment_collection.id) },
           { headers: await loginAsAdmin(api, getContainer()), validateStatus: () => true },
         );
 
-        expect([run.status, run.data.message]).toEqual([
+        expect([run.status, medusaErrorBody.parse(run.data).message]).toEqual([
           400,
-          expect.stringContaining(
+          stringContaining(
             `The workflow ${workflowId} can change links or the carts, payment collections and payment sessions`,
           ),
         ]);
@@ -958,7 +1014,10 @@ medusaIntegrationTestRunner({
 
       const refused = await completeCart(api, store, cartId);
 
-      expect([refused.status, refused.data.message]).toEqual([400, 'The shop refuses this cart']);
+      expect([refused.status, medusaErrorBody.parse(refused.data).message]).toEqual([
+        400,
+        'The shop refuses this cart',
+      ]);
       expect(paypal.calls.map((call) => `${call.method} ${call.path}`)).not.toContain(
         `POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`,
       );

@@ -1,5 +1,6 @@
 import type { IEventBusModuleService } from '@medusajs/framework/types';
 import { Modules } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
@@ -17,18 +18,21 @@ import {
   startPayPalSession,
   webhookEvent,
 } from './helpers';
+import { apiOf, completionBody, orderBody } from './http';
 
 // Read by examples/backend/medusa-config.ts when the runner loads it: PayPal orders get intent AUTHORIZE
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     it('authorizes on completion, captures from the admin and refunds partially', async () => {
       const store = await seedStore(getContainer());
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
-      expect(JSON.parse(paypal.calls[0]?.body ?? '{}').intent).toBe('AUTHORIZE');
+      const created: unknown = JSON.parse(paypal.calls[0]?.body ?? '{}');
+      expect(z.object({ intent: z.string() }).parse(created).intent).toBe('AUTHORIZE');
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
         paypal.state.status = 'COMPLETED';
@@ -36,7 +40,7 @@ medusaIntegrationTestRunner({
         return { status: 201, body: paypal.orderBody() };
       };
       const completed = await completeCart(api, store, cartId);
-      expect([completed.status, completed.data.type]).toEqual([200, 'order']);
+      expect([completed.status, completionBody.parse(completed.data).type]).toEqual([200, 'order']);
       const authorized = await paymentOfCart(getContainer(), cartId);
       expect([authorized.captured_at, authorized.data.authorization_id]).toEqual([null, 'AUTH1']);
       paypal.routes['POST /v2/payments/authorizations/AUTH1/capture'] = paypal.captureAnswer;
@@ -51,7 +55,7 @@ medusaIntegrationTestRunner({
       const after = await paymentOfCart(getContainer(), cartId);
       expect(after.captured_at).toEqual(expect.any(Date));
       expect(after.data).toMatchObject({ authorization_id: 'AUTH1', capture_id: 'CAP1', paypal_refund_ids: ['REF1'] });
-      expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([30]);
+      expect(after.refunds.map((refund) => Number(refund.amount))).toEqual([30]);
     });
 
     it('voids the PayPal authorization when the admin cancels the order', async () => {
@@ -76,20 +80,30 @@ medusaIntegrationTestRunner({
       const headers = await loginAsAdmin(api, getContainer());
       const before = paypal.calls.length;
 
-      const canceled = await api.post(`/admin/orders/${placed.data.order.id}/cancel`, {}, { headers });
+      const canceled = await api.post(`/admin/orders/${orderBody.parse(placed.data).order.id}/cancel`, {}, { headers });
 
       expect(canceled.status).toBe(200);
       expect(paypal.calls.slice(before).filter((call) => call.path.endsWith('/void'))).toHaveLength(1);
       const after = await paymentOfCart(getContainer(), cartId);
-      const {
-        data: [payment],
-      } = await getContainer()
+      const { data: rows } = await getContainer()
         .resolve('query')
         .graph({
           entity: 'payment',
           fields: ['canceled_at', 'captured_at', 'payment_collection.status'],
           filters: { id: after.id },
         });
+      const [payment] = z
+        .tuple(
+          [
+            z.object({
+              canceled_at: z.unknown(),
+              captured_at: z.unknown(),
+              payment_collection: z.object({ status: z.unknown() }),
+            }),
+          ],
+          z.unknown(),
+        )
+        .parse(rows);
       expect([payment.canceled_at, payment.captured_at, payment.payment_collection.status]).toEqual([
         expect.any(Date),
         null,
@@ -110,7 +124,7 @@ medusaIntegrationTestRunner({
         paypal.state.payments = { authorizations: [paypal.authorization()] };
         return { status: 201, body: paypal.orderBody() };
       };
-      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
       const alerts: unknown[] = [];
       getContainer()
         .resolve<IEventBusModuleService>(Modules.EVENT_BUS)

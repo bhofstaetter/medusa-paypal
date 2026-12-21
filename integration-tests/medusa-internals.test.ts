@@ -1,5 +1,6 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
@@ -13,11 +14,13 @@ import {
   seedStore,
   startPayPalSession,
 } from './helpers';
+import { apiOf } from './http';
 
 // Guard against the installed Medusa (see src/__tests__/medusa-internals.test.ts): the keys the plugin resolves by
 // name must be registered in a real app, and the payment module must list the provider id the plugin assumes
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     it('registers every container key the plugin resolves', async () => {
       const container = getContainer();
       const keys = [
@@ -67,7 +70,7 @@ medusaIntegrationTestRunner({
         keys: [moduleContainer.logger, moduleContainer.event_bus].map((value) => typeof value),
         found: (await sessions.list({ id: session.id }, { select: ['id'] })).map(({ id }) => id),
         missing: await sessions.list({ id: 'payses_missing' }, { select: ['id'] }),
-        stored: data[0]?.data.w4_marker,
+        stored: z.array(z.object({ data: z.record(z.string(), z.unknown()) })).parse(data)[0]?.data['w4_marker'],
       }).toStrictEqual({ keys: ['object', 'object'], found: [session.id], missing: [], stored: 'set' });
     });
 

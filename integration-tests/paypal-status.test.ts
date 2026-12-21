@@ -4,11 +4,13 @@ import { expect, it } from 'vitest';
 import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation';
 import { recordedReply } from '../src/providers/paypal/_testing';
 import { fakePayPal, loginAsAdmin, loginAsCustomer, seedStore } from './helpers';
+import { apiOf } from './http';
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     it('answers an admin with the read-only PayPal status and refuses everyone else', async () => {
       const container = getContainer();
       const store = await seedStore(container);
@@ -18,6 +20,7 @@ medusaIntegrationTestRunner({
       await reconcilePayPalPayments(container, {});
       const before = paypal.calls.length;
       const forbidden = { validateStatus: () => true };
+      const isoTime: unknown = expect.stringMatching(ISO_TIME);
 
       const anonymous = await api.get('/admin/paypal/status', forbidden);
       const storeKeyOnly = await api.get('/admin/paypal/status', { ...forbidden, headers: store.headers });
@@ -44,7 +47,7 @@ medusaIntegrationTestRunner({
         refusedBodies: [{ message: 'Unauthorized' }, { message: 'Unauthorized' }, { message: 'Unauthorized' }],
         status: 200,
         body: {
-          checked_at: expect.stringMatching(ISO_TIME),
+          checked_at: isoTime,
           settings: {
             client_id: 'test-client-id',
             webhook_id: 'WHTEST',
@@ -77,7 +80,7 @@ medusaIntegrationTestRunner({
             missing: [],
           },
           transaction_search: { state: 'ok' },
-          last_reconciliation: { state: 'ok', at: expect.stringMatching(ISO_TIME) },
+          last_reconciliation: { state: 'ok', at: isoTime },
         },
         // The reload within 60 seconds comes from the cache
         reloaded: answered.data,

@@ -1,6 +1,7 @@
 import type { ILockingModule, IPaymentModuleService } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
+import { z } from '@medusajs/framework/zod';
 import {
   capturePaymentWorkflowId,
   createOrderPaymentCollectionWorkflow,
@@ -29,9 +30,17 @@ import {
   startPayPalSession,
 } from './helpers';
 import type { Store } from './helpers';
+import { apiOf, idOnly, medusaErrorBody, orderBody, paymentCollectionBody, paymentLinkBody } from './http';
+
+const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });
+const answerOf = (error: unknown) => rejected.parse(error).response;
+const orderCollections = z.array(z.looseObject({ payment_collections: z.array(idOnly.nullable()).nullish() }));
+const draftOrderBody = z.looseObject({ draft_order: idOnly });
+const cartCollection = z.looseObject({ cart: z.looseObject({ payment_collection: z.unknown() }) });
 
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     // A cart paid with PayPal (captured as CAP1); the next refund of CAP1 is answered by paypal
     async function paidPayPalCart(store: Store, paypal: ReturnType<typeof fakePayPal>) {
       const cartId = await createCart(api, store);
@@ -53,7 +62,7 @@ medusaIntegrationTestRunner({
       checkout.state.status = 'APPROVED';
       checkout.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = checkout.captureWith('COMPLETED');
       const { data: placed } = await completeCart(api, store, cartId);
-      const orderId: string = placed.order.id;
+      const orderId = orderBody.parse(placed).order.id;
       const {
         result: [collection],
       } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: 20 } });
@@ -72,7 +81,7 @@ medusaIntegrationTestRunner({
       }
       const created = await api
         .post('/admin/payment-links', { order_id: orderId }, { headers: await loginAsAdmin(api, container) })
-        .catch((error: { response: { status: number; data: unknown } }) => error.response);
+        .catch(answerOf);
       const sessions = await payment.listPaymentSessions({ payment_collection_id: collectionId });
       const [stored] = await payment.listPaymentCollections({ id: collectionId });
       return { created, collectionId, sessions, stored };
@@ -87,12 +96,13 @@ medusaIntegrationTestRunner({
       checkout.state.status = 'APPROVED';
       checkout.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = checkout.captureWith('COMPLETED');
       const { data: placed } = await completeCart(api, store, cartId);
-      await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: placed.order.id, amount: 20 } });
+      const orderId = orderBody.parse(placed).order.id;
+      await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: 20 } });
       const headers = await loginAsAdmin(api, container);
-      const { data } = await api.post('/admin/payment-links', { order_id: placed.order.id }, { headers });
-      const collectionId: string = data.payment_link.payment_collection_id;
-      const token = new URL(data.payment_link.url).hash.replace('#token=', '');
-      const orderId: string = placed.order.id;
+      const { data } = await api.post('/admin/payment-links', { order_id: orderId }, { headers });
+      const { payment_link: paymentLink } = paymentLinkBody.parse(data);
+      const collectionId = paymentLink.payment_collection_id;
+      const token = new URL(paymentLink.url).hash.replace('#token=', '');
       return { store, headers, collectionId, token, orderId };
     }
 
@@ -111,11 +121,12 @@ medusaIntegrationTestRunner({
       return { ...link, paypal, payment, session: session ?? { id: '' } };
     }
 
-    async function collectionIdsOfOrder(orderId: string): Promise<string[]> {
+    async function collectionIdsOfOrder(orderId: string) {
       const { data } = await getContainer()
         .resolve(ContainerRegistrationKeys.QUERY)
         .graph({ entity: 'order', fields: ['payment_collections.id'], filters: { id: orderId } });
-      return (data[0]?.payment_collections ?? []).map((collection: { id: string } | null) => collection?.id);
+      const [order] = orderCollections.parse(data);
+      return (order?.payment_collections ?? []).map((collection) => collection?.id);
     }
 
     // delete-order-payment-collection (2.23.0-2.25.0) unlinks any not_paid collection from its order without a lock or
@@ -158,7 +169,7 @@ medusaIntegrationTestRunner({
         { headers: await loginAsAdmin(api, getContainer()), validateStatus: () => true },
       );
 
-      expect([refused.status, refused.data.message]).toEqual([
+      expect([refused.status, medusaErrorBody.parse(refused.data).message]).toEqual([
         400,
         'POST /admin/payment-collections is refused: new payment collections come from confirmed order changes or from abandoning a payment-link payment',
       ]);
@@ -196,7 +207,7 @@ medusaIntegrationTestRunner({
         { headers, validateStatus: () => true },
       );
 
-      expect([answer.status, answer.data.message]).toEqual([
+      expect([answer.status, medusaErrorBody.parse(answer.data).message]).toEqual([
         400,
         `Payment session ${session.id} is not in pending_authorization status`,
       ]);
@@ -235,10 +246,8 @@ medusaIntegrationTestRunner({
           { headers, validateStatus: () => true },
         );
 
-        expect([answer.status, answer.data.message]).toEqual([
-          400,
-          expect.stringContaining('can capture or refund a PayPal payment without the plugin'),
-        ]);
+        const warning: unknown = expect.stringContaining('can capture or refund a PayPal payment without the plugin');
+        expect([answer.status, medusaErrorBody.parse(answer.data).message]).toEqual([400, warning]);
       },
     );
 
@@ -247,13 +256,14 @@ medusaIntegrationTestRunner({
       const store = await seedStore(getContainer());
       const cartId = await createCart(api, store);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
+      const collectionId = paymentCollectionBody.parse(data).payment_collection.id;
       await getContainer()
         .resolve<IPaymentModuleService>(Modules.PAYMENT)
-        .updatePaymentCollections(data.payment_collection.id, { metadata: { payment_link_token: 'secret-token' } });
+        .updatePaymentCollections(collectionId, { metadata: { payment_link_token: 'secret-token' } });
 
       const cart = await api.get(`/store/carts/${cartId}`, { headers: store.headers });
 
-      expect(cart.data.cart.payment_collection).toMatchObject({ id: data.payment_collection.id, metadata: {} });
+      expect(cartCollection.parse(cart.data).cart.payment_collection).toMatchObject({ id: collectionId, metadata: {} });
       expect(JSON.stringify(cart.data)).not.toContain('secret-token');
     });
 
@@ -267,9 +277,9 @@ medusaIntegrationTestRunner({
 
       const declined = await api
         .post(`/store/payment-links/${collectionId}/complete`, { token }, { headers: store.headers })
-        .catch((error: { response: { status: number; data: { message: string } } }) => error.response);
+        .catch(answerOf);
 
-      expect([declined.status, declined.data.message]).toEqual([
+      expect([declined.status, medusaErrorBody.parse(declined.data).message]).toEqual([
         422,
         'PayPal declined the payment; start a new payment',
       ]);
@@ -292,7 +302,7 @@ medusaIntegrationTestRunner({
         },
         { headers },
       );
-      const draftId: string = data.draft_order.id;
+      const draftId = draftOrderBody.parse(data).draft_order.id;
       const {
         result: [collection],
       } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: draftId, amount: 20 } });
@@ -303,7 +313,10 @@ medusaIntegrationTestRunner({
         { headers, validateStatus: () => true },
       );
 
-      expect([created.status, created.data.message]).toEqual([404, `Order ${draftId} has no open payment collection`]);
+      expect([created.status, medusaErrorBody.parse(created.data).message]).toEqual([
+        404,
+        `Order ${draftId} has no open payment collection`,
+      ]);
       const [stored] = await container
         .resolve<IPaymentModuleService>(Modules.PAYMENT)
         .listPaymentCollections({ id: collection?.id ?? '' });
@@ -316,7 +329,7 @@ medusaIntegrationTestRunner({
         headers: { ...store.headers, 'x-payment-link-token': 'old-token' },
         validateStatus: () => true,
       });
-      expect([page.status, page.data.message]).toEqual([404, 'Payment link not found']);
+      expect([page.status, medusaErrorBody.parse(page.data).message]).toEqual([404, 'Payment link not found']);
     });
 
     it('refuses to abandon an unpaid link and does not know the collection of an open cart', async () => {
@@ -326,15 +339,12 @@ medusaIntegrationTestRunner({
         { cart_id: await createCart(api, store) },
         { headers: store.headers },
       );
-      const abandon = (id: string) =>
-        api
-          .post(`/admin/payment-links/${id}/abandon`, {}, { headers })
-          .catch((error: { response: { status: number; data: { message: string } } }) => error.response);
+      const abandon = (id: string) => api.post(`/admin/payment-links/${id}/abandon`, {}, { headers }).catch(answerOf);
 
       const unpaid = await abandon(collectionId);
-      const ofCart = await abandon(ofOpenCart.payment_collection.id);
+      const ofCart = await abandon(paymentCollectionBody.parse(ofOpenCart).payment_collection.id);
 
-      expect([unpaid.status, unpaid.data.message, ofCart.status]).toEqual([
+      expect([unpaid.status, medusaErrorBody.parse(unpaid.data).message, ofCart.status]).toEqual([
         409,
         'The payment of the link is not stuck: it is not recorded as authorized. Nothing was changed.',
         404,
@@ -344,9 +354,13 @@ medusaIntegrationTestRunner({
     it('deletes a pending session of another provider and issues the payment link', async () => {
       const { created, collectionId, sessions, stored } = await orderWithForeignSession();
 
-      expect([created.status, created.data.payment_link.payment_collection_id]).toEqual([200, collectionId]);
+      expect([created.status, paymentLinkBody.parse(created.data).payment_link.payment_collection_id]).toEqual([
+        200,
+        collectionId,
+      ]);
       expect(sessions).toEqual([]);
-      expect(stored?.metadata).toEqual({ payment_link_token: expect.any(String) });
+      const anyToken: unknown = expect.any(String);
+      expect(stored?.metadata).toEqual({ payment_link_token: anyToken });
     });
 
     it('refuses a payment link while a session of another provider may already hold money', async () => {
@@ -371,9 +385,7 @@ medusaIntegrationTestRunner({
       const release = await holdPaymentLinkLock(container, 'pay_col_busy');
 
       // the abandon workflow waits 10 s for the lock, then answers
-      const busy = await api
-        .post('/admin/payment-links/pay_col_busy/abandon', {}, { headers })
-        .catch((error: { response: { status: number; data: unknown } }) => error.response);
+      const busy = await api.post('/admin/payment-links/pay_col_busy/abandon', {}, { headers }).catch(answerOf);
       await release();
 
       expect([busy.status, busy.data]).toEqual([
@@ -396,7 +408,7 @@ medusaIntegrationTestRunner({
 
         const busy = await api
           .post(`/store/payment-links/pay_col_busy_store/${route}`, { token: 'token' }, { headers: store.headers })
-          .catch((error: { response: { status: number; data: unknown } }) => error.response);
+          .catch(answerOf);
         await release();
 
         expect([busy.status, busy.data]).toMatchObject([409, { code: 'payment_link_busy', type: 'conflict' }]);
@@ -419,18 +431,13 @@ medusaIntegrationTestRunner({
       });
       await holding;
 
-      const busy = await api
-        .post(`/admin/payments/${payment.id}/refund`, { amount: 1 }, { headers })
-        .catch((error: { response: { status: number; data: unknown } }) => error.response);
+      const busy = await api.post(`/admin/payments/${payment.id}/refund`, { amount: 1 }, { headers }).catch(answerOf);
       finishOtherRefund?.();
 
+      const stillRunning: unknown = expect.stringContaining(`Another refund of payment ${payment.id} is still running`);
       expect([busy.status, busy.data]).toEqual([
         409,
-        {
-          code: 'payment_refund_busy',
-          type: 'conflict',
-          message: expect.stringContaining(`Another refund of payment ${payment.id} is still running`),
-        },
+        { code: 'payment_refund_busy', type: 'conflict', message: stillRunning },
       ]);
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
     }, 90_000);
@@ -553,14 +560,15 @@ medusaIntegrationTestRunner({
       const cartId = await createCart(api, store);
       const { data } = await api.post('/store/payment-collections', { cart_id: cartId }, { headers: store.headers });
       await api.post(
-        `/store/payment-collections/${data.payment_collection.id}/payment-sessions`,
+        `/store/payment-collections/${paymentCollectionBody.parse(data).payment_collection.id}/payment-sessions`,
         { provider_id: 'pp_system_default' },
         { headers: store.headers },
       );
       const placed = await completeCart(api, store, cartId);
       const payment = await paymentOfCart(container, cartId);
       await api.post(`/admin/payments/${payment.id}/capture`, {}, { headers });
-      await container.resolve(Modules.ORDER).cancel(placed.data.order.id);
+      const orderId = orderBody.parse(placed.data).order.id;
+      await container.resolve(Modules.ORDER).cancel(orderId);
       const execute = vi.spyOn(container.resolve<ILockingModule>(Modules.LOCKING), 'execute');
 
       const refund = await api.post(
@@ -573,12 +581,12 @@ medusaIntegrationTestRunner({
 
       expect({
         status: refund.status,
-        message: refund.data.message,
+        message: medusaErrorBody.parse(refund.data).message,
         keys,
         refunds: (await paymentOfCart(container, cartId)).refunds,
       }).toEqual({
         status: 400,
-        message: `Order with id ${placed.data.order.id} has been canceled.`,
+        message: `Order with id ${orderId} has been canceled.`,
         keys: [],
         refunds: [],
       });

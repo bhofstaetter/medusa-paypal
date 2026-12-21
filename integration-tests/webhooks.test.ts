@@ -22,6 +22,7 @@ import {
   webhookEvent,
 } from './helpers';
 import type { Store } from './helpers';
+import { apiOf, completionBody } from './http';
 
 type Payment = Record<string, unknown> & { status?: string; status_details?: object };
 type DisputedUnit = { payments: { captures: [Payment]; refunds: [Payment] } };
@@ -32,7 +33,8 @@ const HOOK = '/hooks/payment/pp_paypal_paypal';
 // Webhook sequences seen in the sandbox (sandbox-cases S6, H5, T3; F: forged, repeated and reordered deliveries), driven by
 // recorded events. PAYPAL_AUTO_CAPTURE unset: orders have intent CAPTURE.
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     let store: Store;
 
     beforeEach(async () => {
@@ -57,11 +59,12 @@ medusaIntegrationTestRunner({
       });
 
       expect(hook.status).toBe(200);
-      expect((await placedOrderOf(cartId)).order).toEqual({ id: expect.any(String) });
+      const anyId: unknown = expect.any(String);
+      expect((await placedOrderOf(cartId)).order).toEqual({ id: anyId });
       // the order exists before the webhook's workflow has written the captured session
-      const [paidSession] = await eventually(async () => {
-        const sessions = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
-        return sessions[0]?.payment?.captured_at ? sessions : undefined;
+      const paidSession = await eventually(async () => {
+        const [session] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
+        return session?.payment?.captured_at ? session : undefined;
       });
       expect([paidSession.status, paidSession.data.capture_id]).toEqual(['authorized', 'CAP1']);
       expect(paypal.calls.filter((call) => call.path.endsWith('/capture'))).toHaveLength(1);
@@ -99,7 +102,7 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       const completed = await completeCart(api, store, cartId);
-      expect(completed.data.type).toBe('order');
+      expect(completionBody.parse(completed.data).type).toBe('order');
       const approval = webhookEvent('WH-1', 'CHECKOUT.ORDER.APPROVED', paypal.orderBody());
       const capture = paypal.captureEvent('WH-2');
 
@@ -127,7 +130,7 @@ medusaIntegrationTestRunner({
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
       // The merchant refunds 30.00 in PayPal's dashboard: a refund without the plugin's custom_id
       const { custom_id: _medusaMarker, ...dashboardRefund } = refundOf();
       const refund = { ...dashboardRefund, amount: { currency_code: 'EUR', value: '30.00' } };
@@ -147,7 +150,7 @@ medusaIntegrationTestRunner({
         ),
       );
       const payment = await paymentOfCart(getContainer(), cartId);
-      expect(payment.refunds.map((booked: { amount: unknown }) => Number(booked.amount))).toEqual([30]);
+      expect(payment.refunds.map((booked) => Number(booked.amount))).toEqual([30]);
       expect(paypal.calls.filter((call) => call.method === 'POST' && call.path.includes('/refund'))).toEqual([]);
     });
 
@@ -157,7 +160,7 @@ medusaIntegrationTestRunner({
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
       // PayPal's view of the order after the buyer opened a dispute (recording dispute-hold), for this checkout
       const [unit] = recordedBody<DisputedOrder>('dispute-hold', 'get order after dispute').purchase_units;
       const [complaint] = unit.payments.captures;

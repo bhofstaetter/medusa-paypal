@@ -1,5 +1,6 @@
 import type { IPaymentModuleService } from '@medusajs/framework/types';
 import { Modules } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
@@ -14,15 +15,21 @@ import {
   seedStore,
   startPayPalSession,
 } from './helpers';
+import { apiOf, orderBody, paymentLinkBody } from './http';
 
 // Read by examples/backend/medusa-config.ts when this file's app boots; vitest runs each file in its own process
 process.env['PAYPAL_DISABLE_FUNDING'] = 'card';
 
-const collectionsOf = (order: { payment_collections: { id: string; metadata: unknown }[] }) =>
+const storeOrder = z.looseObject({
+  payment_collections: z.array(z.looseObject({ id: z.string(), metadata: z.unknown() })),
+});
+
+const collectionsOf = (order: z.infer<typeof storeOrder>) =>
   order.payment_collections.map(({ id, metadata }) => ({ id, metadata }));
 
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     it('reuses the open PayPal order of a payment link and hides its token from store order responses', async () => {
       const store = await seedStore(getContainer());
       const customer = await loginAsCustomer(api, store);
@@ -32,15 +39,16 @@ medusaIntegrationTestRunner({
       checkout.state.status = 'APPROVED';
       checkout.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = checkout.captureWith('COMPLETED');
       const { data: placed } = await completeCart(api, store, cartId);
-      const orderId: string = placed.order.id;
+      const orderId = orderBody.parse(placed).order.id;
       await createOrderPaymentCollectionWorkflow(getContainer()).run({ input: { order_id: orderId, amount: 20 } });
-      const { data: link } = await api.post(
+      const { data: created } = await api.post(
         '/admin/payment-links',
         { order_id: orderId },
         { headers: await loginAsAdmin(api, getContainer()) },
       );
-      const collectionId: string = link.payment_link.payment_collection_id;
-      const token = new URL(link.payment_link.url).hash.replace('#token=', '');
+      const { payment_link: link } = paymentLinkBody.parse(created);
+      const collectionId = link.payment_collection_id;
+      const token = new URL(link.url).hash.replace('#token=', '');
       const linkPayPal = fakePayPal();
 
       const started = await api.post(
@@ -64,7 +72,11 @@ medusaIntegrationTestRunner({
         headers: { ...store.headers, ...customer },
       });
 
-      for (const order of [one.data.order, list.data.orders[0]]) {
+      const { order: single } = z.object({ order: storeOrder }).parse(one.data);
+      const {
+        orders: [listed],
+      } = z.object({ orders: z.tuple([storeOrder], z.unknown()) }).parse(list.data);
+      for (const order of [single, listed]) {
         expect(collectionsOf(order)).toContainEqual({ id: collectionId, metadata: {} });
         expect(JSON.stringify(order)).not.toContain(token);
       }

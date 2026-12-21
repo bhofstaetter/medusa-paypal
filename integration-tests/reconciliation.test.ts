@@ -1,5 +1,6 @@
 import type { ICachingModuleService, ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
@@ -19,12 +20,14 @@ import {
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
+import { apiOf, completionBody, orderBody } from './http';
 
 const HOUR_MS = 60 * 60 * 1000;
 
 // The selection's filters (relation filter on the payment, $or of hour ranges, canceled orders across the link) in Postgres
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     it('selects a captured session while recent, in its hour of the week and after its order is canceled', async () => {
       const container = getContainer();
       const store = await seedStore(container);
@@ -33,14 +36,15 @@ medusaIntegrationTestRunner({
       const session = await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
       const query = container.resolve(ContainerRegistrationKeys.QUERY);
       const { data } = await query.graph({
         entity: 'payment_session',
         fields: ['created_at'],
         filters: { id: session.id },
       });
-      const createdAt = new Date(data[0].created_at).getTime();
+      const [row] = z.tuple([z.object({ created_at: z.date() })], z.unknown()).parse(data);
+      const createdAt = row.created_at.getTime();
       const selectedAt = async (ms: number) =>
         (await findPayPalSessionsToReconcile(query, new Date(ms))).some(({ id }) => id === session.id);
       // Medusa books the capture of a completed cart as an order transaction with reference 'capture' (complete-cart.js)
@@ -57,7 +61,7 @@ medusaIntegrationTestRunner({
         await selectedAt(createdAt + 168 * HOUR_MS),
         await selectedAt(createdAt + 169 * HOUR_MS),
       ];
-      const { order } = await sessionsOfCart(container, cartId);
+      const { order } = orderBody.parse(await sessionsOfCart(container, cartId));
       await container.resolve(Modules.ORDER).cancel(order.id);
       const afterCancel = await selectedAt(Date.now() + 23 * HOUR_MS);
       const dayAfterCancel = await selectedAt(Date.now() + 25 * HOUR_MS);
@@ -79,7 +83,7 @@ medusaIntegrationTestRunner({
       const session = await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-      expect((await completeCart(api, store, cartId)).data.type).toBe('order');
+      expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const payment = await paymentOfCart(container, cartId);
       const headers = await loginAsAdmin(api, container);

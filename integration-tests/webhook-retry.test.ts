@@ -1,3 +1,4 @@
+import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
@@ -15,6 +16,7 @@ import {
   startPayPalSession,
   webhookEvent,
 } from './helpers';
+import { apiOf } from './http';
 
 const VERIFY = '/v1/notifications/verify-webhook-signature';
 // One run of the webhook asks PayPal three times (the client's own retries)
@@ -27,13 +29,16 @@ const EVENT_ID = 'WH-RETRY';
 const callsTo = (paypal: ReturnType<typeof fakePayPal>, suffix: string) =>
   paypal.calls.filter((call) => call.path.endsWith(suffix)).length;
 // Redis keeps the queues of earlier apps; a job left there runs in this app and asks PayPal too
+const verification = z.object({ webhook_event: z.object({ id: z.unknown() }).nullish() });
 const isOwnVerification = (call: Call) =>
-  call.path.endsWith(VERIFY) && JSON.parse(call.body ?? '{}').webhook_event?.id === EVENT_ID;
+  call.path.endsWith(VERIFY) &&
+  verification.safeParse(JSON.parse(call.body ?? '{}')).data?.webhook_event?.id === EVENT_ID;
 const verificationsOf = (paypal: ReturnType<typeof fakePayPal>) => paypal.calls.filter(isOwnVerification).length;
 
 // PayPal's signature check is down for the first run of the webhook, then answers again
 medusaIntegrationTestRunner({
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api: runnerApi, getContainer }) => {
+    const api = apiOf(runnerApi);
     const approvedOnce = async () => {
       const store = await seedStore(getContainer());
       const paypal = fakePayPal();
@@ -64,6 +69,7 @@ medusaIntegrationTestRunner({
       'places the order once when the Redis event bus runs the webhook again after PayPal was unreachable',
       async () => {
         const { paypal, cartId } = await approvedOnce();
+        const anyId: unknown = expect.any(String);
 
         const cart = await eventually(async () => {
           const read = await sessionsOfCart(getContainer(), cartId);
@@ -74,7 +80,7 @@ medusaIntegrationTestRunner({
           order: cart.order,
           verifications: verificationsOf(paypal),
           captures: callsTo(paypal, '/capture'),
-        }).toEqual({ order: { id: expect.any(String) }, verifications: CALLS_PER_RUN + 1, captures: 1 });
+        }).toEqual({ order: { id: anyId }, verifications: CALLS_PER_RUN + 1, captures: 1 });
       },
       RETRIED_WITHIN_MS + 30_000,
     );

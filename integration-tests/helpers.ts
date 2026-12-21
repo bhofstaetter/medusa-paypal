@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
+import { z } from '@medusajs/framework/zod';
 import {
   createApiKeysWorkflow,
   createProductsWorkflow,
@@ -14,7 +15,6 @@ import {
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
 } from '@medusajs/medusa/core-flows';
-import type { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 
 import {
   acquirePaymentLinkLockStep,
@@ -32,12 +32,12 @@ import {
   payPalTime,
 } from '../src/providers/paypal/_testing';
 import type { Call } from '../src/providers/paypal/_testing';
+import { cartBody, idOnly, paymentCollectionBody, tokenBody } from './http';
+import type { Api } from './http';
 
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
 export const PAYPAL_ORDER_ID = 'ORDER1';
 const COUNTRY = 'de';
-
-export type Api = Parameters<Parameters<typeof medusaIntegrationTestRunner>[0]['testSuite']>[0]['api'];
 
 export type Store = {
   headers: { 'x-publishable-api-key': string };
@@ -46,10 +46,10 @@ export type Store = {
   shippingOptionId: string;
 };
 
-function first<T>(items: T[]): T {
+export function first<T>(items: T[]): T {
   const [item] = items;
   if (item === undefined) {
-    throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Seed returned no result');
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Expected at least one item');
   }
   return item;
 }
@@ -175,7 +175,7 @@ const ADDRESS = {
 };
 
 export async function createCart(api: Api, store: Store, headers: Record<string, string> = {}): Promise<string> {
-  const { data } = await api.post(
+  const { data: created } = await api.post(
     '/store/carts',
     {
       region_id: store.regionId,
@@ -186,31 +186,44 @@ export async function createCart(api: Api, store: Store, headers: Record<string,
     },
     { headers: { ...store.headers, ...headers } },
   );
+  const { cart } = cartBody.parse(created);
   await api.post(
-    `/store/carts/${data.cart.id}/shipping-methods`,
+    `/store/carts/${cart.id}/shipping-methods`,
     { option_id: store.shippingOptionId },
     { headers: store.headers },
   );
-  return data.cart.id;
+  return cart.id;
 }
 
 export async function startPayPalSession(api: Api, store: Store, cartId: string) {
-  const { data: collection } = await api.post(
+  const { data: created } = await api.post(
     '/store/payment-collections',
     { cart_id: cartId },
     { headers: store.headers },
   );
   const { data } = await api.post(
-    `/store/payment-collections/${collection.payment_collection.id}/payment-sessions`,
+    `/store/payment-collections/${paymentCollectionBody.parse(created).payment_collection.id}/payment-sessions`,
     { provider_id: PAYPAL_PROVIDER_ID },
     { headers: store.headers },
   );
-  return first<{ id: string; data: Record<string, unknown> }>(data.payment_collection.payment_sessions);
+  return first(paymentCollectionBody.parse(data).payment_collection.payment_sessions);
 }
 
 export function completeCart(api: Api, store: Store, cartId: string, body: object = {}) {
   return api.post(`/store/carts/${cartId}/complete`, body, { headers: store.headers, validateStatus: () => true });
 }
+
+const storedSession = z.looseObject({
+  status: z.string(),
+  data: z.record(z.string(), z.unknown()),
+  updated_at: z.date(),
+  payment: z.looseObject({ captured_at: z.date().nullable(), refunds: z.array(idOnly) }).nullish(),
+});
+const storedCart = z.looseObject({
+  completed_at: z.date().nullable(),
+  payment_collection: z.looseObject({ status: z.string(), payment_sessions: z.array(storedSession) }),
+  order: idOnly.nullish(),
+});
 
 export async function sessionsOfCart(container: MedusaContainer, cartId: string) {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -227,7 +240,7 @@ export async function sessionsOfCart(container: MedusaContainer, cartId: string)
     ],
     filters: { id: cartId },
   });
-  return first(data);
+  return storedCart.parse(first(z.array(z.unknown()).parse(data)));
 }
 
 const linkLockHolders = new Map<string, { entered: () => void; gate: Promise<void> }>();
@@ -316,11 +329,17 @@ export function loggedFromNow(): (level: string) => string[] {
 }
 
 type Routes = Parameters<typeof mockPayPal>[0];
-type Unit = { custom_id: string; amount: { currency_code: string; value: string } };
+const sentUnit = z.object({
+  custom_id: z.string().optional(),
+  amount: z.object({ currency_code: z.string(), value: z.string() }),
+});
+type Unit = z.infer<typeof sentUnit>;
+const sentOrder = z.object({ purchase_units: z.tuple([sentUnit], z.unknown()) });
 
 // PayPal's recorded answer to a refund, for the amount and custom_id Medusa sent
 function refundAnswer(call: Call) {
-  const { amount: refunded, custom_id } = JSON.parse(call.body ?? '{}');
+  const sent: unknown = JSON.parse(call.body ?? '{}');
+  const { amount: refunded, custom_id } = z.object({ amount: z.unknown(), custom_id: z.unknown() }).parse(sent);
   return {
     ...recordedReply('authorize-capture-refund', 'refund'),
     body: { ...recordedBody<object>('authorize-capture-refund', 'refund'), amount: refunded, custom_id },
@@ -347,7 +366,8 @@ export function fakePayPal() {
   };
   const routes: Routes = {
     'POST /v2/checkout/orders': (call) => {
-      const [unit] = JSON.parse(call.body ?? '{}').purchase_units;
+      const sent: unknown = JSON.parse(call.body ?? '{}');
+      const [unit] = sentOrder.parse(sent).purchase_units;
       state.unit = {
         custom_id: unit.custom_id,
         amount: { currency_code: unit.amount.currency_code, value: unit.amount.value },
@@ -361,7 +381,7 @@ export function fakePayPal() {
   const listed = { body: recordedBody('transaction-search', 'search empty') };
   const calls = mockPayPal(
     new Proxy(routes, {
-      get: (target, key) =>
+      get: (target, key): unknown =>
         typeof key === 'string' && key.startsWith('GET /v1/reporting/transactions?')
           ? listed
           : Reflect.get(target, key),
@@ -420,19 +440,29 @@ export const SIGNED_HEADERS = {
 
 function authIdentityIdOf(token: string): string {
   const [, payload = ''] = token.split('.');
-  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).auth_identity_id;
+  const claims: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  return z.object({ auth_identity_id: z.string() }).parse(claims).auth_identity_id;
 }
 
 export async function loginAsAdmin(api: Api, container: MedusaContainer) {
   const credentials = { email: 'admin@example.com', password: 'admin-password' };
   const registration = await api.post('/auth/user/emailpass/register', credentials);
   const user = await container.resolve(Modules.USER).createUsers({ email: credentials.email });
-  await container
-    .resolve(Modules.AUTH)
-    .updateAuthIdentities({ id: authIdentityIdOf(registration.data.token), app_metadata: { user_id: user.id } });
+  await container.resolve(Modules.AUTH).updateAuthIdentities({
+    id: authIdentityIdOf(tokenBody.parse(registration.data).token),
+    app_metadata: { user_id: user.id },
+  });
   const login = await api.post('/auth/user/emailpass', credentials);
-  return { authorization: `Bearer ${login.data.token}` };
+  return { authorization: `Bearer ${tokenBody.parse(login.data).token}` };
 }
+
+const storedPayment = z.looseObject({
+  id: z.string(),
+  data: z.record(z.string(), z.unknown()),
+  captured_at: z.date().nullable(),
+  refunds: z.array(z.looseObject({ amount: z.unknown() })),
+});
+const cartPayments = z.looseObject({ payment_collection: z.looseObject({ payments: z.array(storedPayment) }) });
 
 export async function paymentOfCart(container: MedusaContainer, cartId: string) {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -445,7 +475,7 @@ export async function paymentOfCart(container: MedusaContainer, cartId: string) 
     ],
     filters: { id: cartId },
   });
-  return first(data).payment_collection.payments[0];
+  return first(cartPayments.parse(first(z.array(z.unknown()).parse(data))).payment_collection.payments);
 }
 
 export async function loginAsCustomer(api: Api, store: Store) {
@@ -454,8 +484,8 @@ export async function loginAsCustomer(api: Api, store: Store) {
   await api.post(
     '/store/customers',
     { email: credentials.email },
-    { headers: { ...store.headers, authorization: `Bearer ${registration.data.token}` } },
+    { headers: { ...store.headers, authorization: `Bearer ${tokenBody.parse(registration.data).token}` } },
   );
   const login = await api.post('/auth/customer/emailpass', credentials);
-  return { authorization: `Bearer ${login.data.token}` };
+  return { authorization: `Bearer ${tokenBody.parse(login.data).token}` };
 }
