@@ -18,7 +18,8 @@ type Session = {
 function queryOf(rows: Record<string, unknown[]>) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
   return {
-    graph: ({ entity }: { entity: string }) => Promise.resolve({ data: rows[entity] ?? [] }),
+    graph: ({ entity, filters }: { entity: string; filters?: object }) =>
+      Promise.resolve({ data: rows[`${entity} ${JSON.stringify(filters)}`] ?? rows[entity] ?? [] }),
   } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
@@ -323,12 +324,10 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
 
 const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
   const events: string[] = [];
-  const filters: unknown[] = [];
   const graph = query.graph.bind(query);
   const recorded = {
     graph: async (args: { entity: string; fields: string[]; filters?: object }) => {
       events.push(`read ${args.fields.join(',')}`);
-      filters.push(args.filters);
       return graph(args);
     },
   };
@@ -350,15 +349,14 @@ const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
   const logger = { error: vi.fn<(message: string) => void>() };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph, which the function uses
   const deps = { query: recorded as unknown as typeof query, locking, payment, logger };
-  return { deps, events, filters, locking, payment, logger };
+  return { deps, events, locking, payment, logger };
 };
 
 const PAYPAL_SESSIONS = 'payment_collection.payment_sessions.provider_id';
 const AMOUNTS = 'total,raw_total,payment_collection.id,payment_collection.raw_amount';
 const raw = (value: string) => ({ value, precision: 20 });
 
-// reads in order; the last answer repeats
-const scripted = (...answers: Record<string, unknown>[][]) => {
+const answersInOrderRepeatingTheLast = (...answers: Record<string, unknown>[][]) => {
   const rows = [...answers];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph
   return {
@@ -426,7 +424,7 @@ describe('restoreCollectionAmountOfCart', () => {
     ['a cart that is gone under the lock', [withPayPalSession], [raised], []],
     ['a collection that is gone under the lock', [withPayPalSession], [raised], [{ raw_total: raw('110') }]],
   ])('changes nothing and logs nothing for %s', async (_name, ...answers) => {
-    const { deps, payment, logger } = restoreDeps(scripted(...answers));
+    const { deps, payment, logger } = restoreDeps(answersInOrderRepeatingTheLast(...answers));
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
@@ -434,11 +432,21 @@ describe('restoreCollectionAmountOfCart', () => {
   });
 
   it('asks every read for the cart of the request only', async () => {
-    const { deps, filters } = restoreDeps(raisedCart);
+    const otherCartWithoutPayPalOrChange = {
+      raw_total: raw('999'),
+      payment_collection: {
+        id: 'pay_col_2',
+        raw_amount: raw('999'),
+        payment_sessions: [session({ provider_id: 'pp_system_default' })],
+      },
+    };
+    const { deps, payment } = restoreDeps(
+      queryOf({ cart: [otherCartWithoutPayPalOrChange], 'cart {"id":"cart_1"}': [raised] }),
+    );
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
-    expect(filters).toEqual([{ id: 'cart_1' }, { id: 'cart_1' }, { id: 'cart_1' }]);
+    expect(payment.updatePaymentCollections.mock.calls).toEqual([['pay_col_1', { amount: raw('110') }]]);
   });
 
   it.each([

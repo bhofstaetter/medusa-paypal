@@ -23,7 +23,6 @@ beforeEach(async () => {
   module = await import('../index.js');
 });
 
-// the hook passes Medusa's full input and step context; the validations only see what the test passes
 const validate = (cart: object) =>
   Reflect.apply(module.validateCartCompletion, undefined, [{ cart, input: { id: 'cart_1' } }, CONTEXT]);
 

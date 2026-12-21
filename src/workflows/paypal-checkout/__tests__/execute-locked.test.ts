@@ -15,7 +15,7 @@ import { executeLocked } from '../lib/execute-locked';
 
 afterEach(() => vi.useRealTimers());
 
-type Call = { keys: string | string[]; ownerId: string | undefined; expire?: number | undefined };
+type Call = { keys: string | string[]; ownerId: string | undefined };
 const OUTAGE = new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'connect ECONNREFUSED 127.0.0.1:6379');
 
 function lockingOf(refusals: Error[] = []) {
@@ -24,8 +24,8 @@ function lockingOf(refusals: Error[] = []) {
   return {
     acquired,
     released,
-    acquire: (keys: string | string[], args?: { ownerId?: string; expire?: number }) => {
-      acquired.push({ keys, ownerId: args?.ownerId, expire: args?.expire });
+    acquire: (keys: string | string[], args?: { ownerId?: string }) => {
+      acquired.push({ keys, ownerId: args?.ownerId });
       const refusal = refusals.shift();
       return refusal ? Promise.reject(refusal) : Promise.resolve();
     },
@@ -36,10 +36,22 @@ function lockingOf(refusals: Error[] = []) {
   };
 }
 
+function expiringLocking() {
+  let expiresAt = 0;
+  return {
+    heldNow: () => Date.now() < expiresAt,
+    acquire: (_keys: string | string[], args?: { expire?: number }) => {
+      expiresAt = Date.now() + (args?.expire ?? Number.POSITIVE_INFINITY) * 1000;
+      return Promise.resolve();
+    },
+    release: () => Promise.resolve(Date.now() < expiresAt),
+  };
+}
+
 const busy = () => new MedusaError(MedusaError.Types.CONFLICT, 'busy', 'x_busy');
 
 describe('executeLocked', () => {
-  it('runs the job between acquire and release of the same owner, with an explicit ttl', async () => {
+  it('runs the job between acquire and release of the same owner', async () => {
     const locking = lockingOf();
 
     await expect(executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 30 })).resolves.toBe('done');
@@ -51,8 +63,23 @@ describe('executeLocked', () => {
       acquired: 1,
       same: true,
     });
-    expect(locking.acquired[0]?.expire).toBe(120);
     expect(locking.released[0]?.ownerId).toEqual(expect.any(String));
+  });
+
+  it('lets the lock expire 120 s after it was taken', async () => {
+    vi.useFakeTimers();
+    const locking = expiringLocking();
+    const heldAt: Record<string, boolean> = {};
+    const job = async () => {
+      await vi.advanceTimersByTimeAsync(119_999);
+      heldAt['119.999 s'] = locking.heldNow();
+      await vi.advanceTimersByTimeAsync(1);
+      heldAt['120 s'] = locking.heldNow();
+      return 'done';
+    };
+
+    await expect(executeLocked(locking, 'k', job, { timeout: 30 })).resolves.toBe('done');
+    expect(heldAt).toEqual({ '119.999 s': true, '120 s': false });
   });
 
   it('uses another owner for every run', async () => {
@@ -84,7 +111,6 @@ describe('executeLocked', () => {
 
   it('keeps the result of the job when the lock was lost before its release, and says so', async () => {
     const warn = vi.fn<(message: string) => void>();
-    // every locking provider answers false when the lock expired or another owner holds it
     const locking = { ...lockingOf(), release: () => Promise.resolve(false) };
 
     await expect(
@@ -121,7 +147,7 @@ describe('executeLocked', () => {
     expect(warn.mock.calls).toEqual([['[paypal] lock of k not acquired: Error: "k" is already locked.']]);
   });
 
-  it('gives up in the attempt that falls on the timeout, not one later', async () => {
+  it('gives up in the attempt that falls on the timeout (0, 300, 600, 900 ms), not one later', async () => {
     vi.useFakeTimers();
     const locking = { ...lockingOf(), acquire: vi.fn<() => Promise<void>>(() => Promise.reject(new Error('taken'))) };
 
@@ -131,7 +157,6 @@ describe('executeLocked', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await refused;
 
-    // attempts at 0, 300, 600 and 900 ms
     expect(locking.acquire.mock.calls).toHaveLength(4);
   });
 
@@ -203,7 +228,7 @@ describe('a release that fails', () => {
     await expect(executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0 })).resolves.toBe('done');
   });
 
-  it('is tried once more, then named with key and owner and the SQL that removes a Postgres row', async () => {
+  it('is tried once more, then named once (not also as a lost lock) with key and owner and the SQL that removes a Postgres row', async () => {
     const warn = vi.fn<(message: string) => void>();
     const release = vi.fn<() => Promise<boolean>>(() => Promise.reject(OUTAGE));
     const locking = { ...lockingOf(), release };
@@ -211,7 +236,6 @@ describe('a release that fails', () => {
     await executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0, logger: { warn } });
 
     expect(release.mock.calls.length).toBe(2);
-    // a failed release is not also reported as a lost lock
     expect(warn.mock.calls.length).toBe(1);
     expect(warn.mock.calls[0]?.[0]).toMatch(
       /^\[paypal\] lock k of owner [0-9a-f-]{36} not released .*Postgres locking provider keeps the row until it is deleted: DELETE FROM locking WHERE owner_id = '[0-9a-f-]{36}'$/,
@@ -227,7 +251,10 @@ const DELETE = DELETE_LIMITS;
 const MONEY = MONEY_POST_LIMITS;
 const WEBHOOK = WEBHOOK_LIMITS;
 
-const sum = (...calls: { budgetMs: number }[]) => calls.reduce((total, { budgetMs }) => total + budgetMs, 0);
+type Budget = { budgetMs: number };
+const budgetOf = (steps: Record<string, Budget>): Budget => ({
+  budgetMs: Object.values(steps).reduce((total, { budgetMs }) => total + budgetMs, 0),
+});
 
 describe('the ttl of the lock', () => {
   const LOCK_TTL_MS = 120 * 1000;
@@ -237,27 +264,32 @@ describe('the ttl of the lock', () => {
     expect(Number.isFinite((limit as { budgetMs?: number }).budgetMs)).toBe(true);
   });
 
-  // cancelPayment of the provider (service.ts): read the order, void with the normal client, on a failed void read the authorization
-  const cancelPayment = sum(CALL, CALL, CALL);
-  // deletePayment of the provider: read the order, void, read the authorization, all with DELETE_LIMITS
-  const deletePayment = sum(DELETE, DELETE, DELETE);
+  const cancelPaymentOfProvider = budgetOf({
+    readOrder: CALL,
+    voidWithNormalClient: CALL,
+    readAuthorizationAfterFailedVoid: CALL,
+  });
+  const deletePaymentOfProvider = budgetOf({ readOrder: DELETE, voidAuthorization: DELETE, readAuthorization: DELETE });
   const jobs = {
-    // authorizePayment (also mark-as-paid): read order, authorize or capture, read again after a 422; then cancelPayment
-    'completion of a payment link': sum(CALL, MONEY, CALL) + cancelPayment,
-    // read the session at PayPal, delete the old session at PayPal, create the order
-    'start of a PayPal session of a payment link': sum(CALL, CALL) + deletePayment,
-    // the check, cancelPayment
-    'abandon of a payment link': sum(CHECK) + cancelPayment,
-    // the held check and the guard of the deletion of a collection: calls in parallel, one budget
-    'check of a held PayPal payment': sum(CHECK),
-    // issue-token deletes a session of another provider
-    'issue of a payment link': deletePayment,
-    // reconciliation voids an authorization without order: cancelPayment, or the void alone with DELETE_LIMITS
-    'void of a reconciliation': cancelPayment,
+    'completion of a payment link': budgetOf({
+      authorizePaymentOrMarkAsPaid: budgetOf({ readOrder: CALL, authorizeOrCapture: MONEY, readOrderAfter422: CALL }),
+      cancelPaymentOfProvider,
+    }),
+    'start of a PayPal session of a payment link': budgetOf({
+      readSessionAtPayPal: CALL,
+      deleteOldSessionAtPayPal: deletePaymentOfProvider,
+      createOrder: CALL,
+    }),
+    'abandon of a payment link': budgetOf({ check: CHECK, cancelPaymentOfProvider }),
+    'check of a held PayPal payment': budgetOf({ heldCheckAndCollectionDeletionGuardInParallel: CHECK }),
+    'issue of a payment link': budgetOf({ deleteSessionOfAnotherProvider: deletePaymentOfProvider }),
+    'void of a reconciliation': budgetOf({
+      cancelPaymentOrVoidAloneOfAuthorizationWithoutOrder: cancelPaymentOfProvider,
+    }),
   };
 
-  it.each(Object.entries(jobs))('outlasts the worst case of the %s by a quarter', (_name, worstMs) => {
-    expect(worstMs * 1.25).toBeLessThanOrEqual(LOCK_TTL_MS);
+  it.each(Object.entries(jobs))('outlasts the worst case of the %s by a quarter', (_name, { budgetMs }) => {
+    expect(budgetMs * 1.25).toBeLessThanOrEqual(LOCK_TTL_MS);
   });
 
   it('is not undercut by a client without limits in the code that runs under a lock', () => {
@@ -274,9 +306,7 @@ describe('the ttl of the lock', () => {
             .map((file) => join(root, file))
         : [root],
     );
-    // reconcile.ts builds the client of its reads without limits on purpose (2 calls): they run in the run and inside the
-    // execute lock of a session, which has no ttl (Redis renews its lease, Postgres holds a connection), never inside a
-    // lock with a ttl; the void under the completion lock takes its own client with limits (DELETE_LIMITS)
+    // reconcile.ts reads without limits only outside ttl locks (session execute lock: Redis renews, Postgres holds a connection)
     const unlimited = Object.fromEntries(
       files.flatMap((file) => {
         const count = readFileSync(file, 'utf8').match(/payPalClientOf\([^,()]*\)/g)?.length ?? 0;
