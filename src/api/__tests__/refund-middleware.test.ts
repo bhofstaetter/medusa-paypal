@@ -1,34 +1,39 @@
-import { asValue } from '@medusajs/framework/awilix';
-import { MedusaError, createMedusaContainer } from '@medusajs/framework/utils';
+import { MedusaError } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { containerOf, projectedRow } from '../../workflows/payment-links/_testing';
+import type { Row } from '../../workflows/payment-links/_testing';
 
 const state = {
   canceled: false,
   refunds: [] as unknown[],
   refundError: undefined as Error | undefined,
-  graphCalls: [] as { fields: string[] }[],
+  earlierRefunds: [] as Row[],
+  orderTransactions: [] as unknown[],
+  bookedTransactions: [] as Row[],
+  idempotencyKey: undefined as string | undefined,
+  emitted: [] as string[],
   events: [] as string[],
   releaseError: undefined as Error | undefined,
   acquireError: undefined as Error | undefined,
   warnings: [] as string[],
-  payment: undefined as { provider_id: string } | undefined,
+  payment: undefined as Row | undefined,
 };
 
-const CANCELED_CHECK = { entity: 'payment', fields: ['payment_collection.order.status'], filters: { id: 'pay_1' } };
-
-const paymentRowOf = (fields: string[]) => {
-  if (fields.includes('payment_collection.order.status')) {
-    return { payment_collection: { order: { status: state.canceled ? 'canceled' : 'pending' } } };
-  }
-  if (fields.includes('refunds.id')) {
-    return { refunds: [], payment_collection: { order: { id: 'order_1', transactions: [] } } };
-  }
-  return { id: 'pay_1', amount: 10, ...state.payment };
-};
+const paymentRowOf = (payment: Row): Row => ({
+  id: 'pay_1',
+  amount: 10,
+  refunds: state.earlierRefunds,
+  payment_collection: {
+    order: { id: 'order_1', status: state.canceled ? 'canceled' : 'pending', transactions: state.bookedTransactions },
+  },
+  ...payment,
+});
 const query = {
-  graph: (args: { fields: string[] }) => {
-    state.graphCalls.push(args);
-    return Promise.resolve({ data: state.payment ? [paymentRowOf(args.fields)] : [] });
+  graph: ({ entity, fields, filters }: { entity: string; fields: string[]; filters: { id: string } }) => {
+    const payment = state.payment && paymentRowOf(state.payment);
+    const found = entity === 'payment' && payment?.['id'] === filters.id;
+    return Promise.resolve({ data: found ? [projectedRow(payment, fields)] : [] });
   },
 };
 const paymentModule = {
@@ -36,10 +41,28 @@ const paymentModule = {
     state.refunds.push(input);
     return state.refundError
       ? Promise.reject(state.refundError)
-      : Promise.resolve({ id: 'pay_1', currency_code: 'eur', refunds: [] });
+      : Promise.resolve({
+          id: 'pay_1',
+          currency_code: 'eur',
+          refunds: [...state.earlierRefunds, { id: 'ref_new', amount: 5 }],
+        });
   },
 };
-const eventBus = { emit: async () => {}, releaseGroupedEvents: async () => {}, clearGroupedEvents: async () => {} };
+const orderModule = {
+  listOrderTransactions: () => Promise.resolve([]),
+  addOrderTransactions: (transactions: { order_id: string; reference_id: string }[]) => {
+    state.orderTransactions.push(...transactions.map(({ order_id, reference_id }) => ({ order_id, reference_id })));
+    return Promise.resolve(
+      transactions.map((transaction) => ({ id: `ordtrx_${transaction.reference_id}`, ...transaction })),
+    );
+  },
+};
+const eventBus = {
+  emit: (messages: { name: string }[] | { name: string }) =>
+    Promise.resolve(void state.emitted.push(...[messages].flat().map(({ name }) => name))),
+  releaseGroupedEvents: async () => {},
+  clearGroupedEvents: async () => {},
+};
 const locking = {
   execute: async <T>(_key: string, job: () => Promise<T>) => {
     if (state.acquireError) throw state.acquireError;
@@ -97,22 +120,23 @@ function call(
     state.events.push('next');
     setTimeout(() => medusaAnswers(res), 5);
   });
-  const scope = createMedusaContainer();
   const logger = { warn: (message: string) => state.warnings.push(message), info: () => {}, error: () => {} };
-  for (const [key, value] of Object.entries({
+  const scope = containerOf({
     locking,
     query,
     logger,
     payment: paymentModule,
-    order: {},
+    order: orderModule,
     event_bus: eventBus,
-  })) {
-    scope.register(key, asValue(value));
-  }
+  });
   const req = {
     params,
     auth_context: { actor_id: 'user_1' },
-    validatedBody: { amount: 5, note: 'n' },
+    validatedBody: {
+      amount: 5,
+      note: 'n',
+      ...(state.idempotencyKey === undefined ? {} : { idempotency_key: state.idempotencyKey }),
+    },
     queryConfig: { fields: ['id', 'amount'] },
     scope,
   };
@@ -128,7 +152,11 @@ beforeEach(async () => {
   state.canceled = false;
   state.refunds = [];
   state.refundError = undefined;
-  state.graphCalls = [];
+  state.earlierRefunds = [];
+  state.orderTransactions = [];
+  state.bookedTransactions = [];
+  state.idempotencyKey = undefined;
+  state.emitted = [];
   state.events = [];
   state.releaseError = undefined;
   state.acquireError = undefined;
@@ -145,10 +173,6 @@ describe('POST /admin/payments/:id/refund', () => {
     const { result, sent } = call();
     await result;
 
-    expect(state.graphCalls).toEqual([
-      { entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } },
-      CANCELED_CHECK,
-    ]);
     expect(state.events).toEqual(['acquire', 'next', 'answer 200', 'release']);
     expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
     expect(state.refunds).toEqual([]);
@@ -173,39 +197,63 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(sent).toEqual([[400, { type: 'invalid_data', message: 'refused' }]]);
   });
 
-  it('looks up an empty payment id when the route has no id param, and leaves the refund to Medusa', async () => {
-    state.payment = undefined;
-    const { result } = call(answerWithJson, false, {});
+  it('looks up and refunds the payment with an empty id when the route has no id param', async () => {
+    state.payment = { id: '', provider_id: 'pp_paypal_paypal' };
+    state.canceled = true;
+    const { result, sent } = call(answerWithJson, false, {});
     await result;
 
-    expect(state.graphCalls).toEqual([{ entity: 'payment', fields: ['provider_id'], filters: { id: '' } }]);
+    expect(state.refunds).toEqual([{ payment_id: '', created_by: 'user_1', amount: 5, note: 'n' }]);
+    expect(sent).toEqual([[200, { payment: { id: '', amount: 10 } }]]);
   });
 
-  it('refunds the payment of a canceled order with the workflow and answers 200 with the payment', async () => {
+  it('refunds the payment of a canceled order with the workflow, books only the new refund in the order and answers 200 with the asked fields of the payment', async () => {
     state.canceled = true;
+    state.earlierRefunds = [{ id: 'ref_old', idempotency_key: 'k_old' }];
     const { result, sent, next } = call();
     await result;
 
     expect(next).not.toHaveBeenCalled();
     expect(state.refunds).toEqual([{ payment_id: 'pay_1', created_by: 'user_1', amount: 5, note: 'n' }]);
-    expect(state.graphCalls).toEqual([
-      { entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } },
-      CANCELED_CHECK,
-      {
-        entity: 'payment',
-        fields: [
-          'refunds.id',
-          'refunds.idempotency_key',
-          'payment_collection.order.id',
-          'payment_collection.order.transactions.reference',
-          'payment_collection.order.transactions.reference_id',
-        ],
-        filters: { id: 'pay_1' },
-      },
-      { entity: 'payment', fields: ['id', 'amount'], filters: { id: 'pay_1' } },
-    ]);
-    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10, provider_id: 'pp_paypal_paypal' } }]]);
+    expect(state.orderTransactions).toEqual([{ order_id: 'order_1', reference_id: 'ref_new' }]);
+    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
     expect(state.events).toEqual(['acquire', 'answer 200', 'release']);
+  });
+
+  it.each([
+    [
+      'announces the refund when the earlier refund of the same idempotency key is not booked in the order',
+      [],
+      ['payment.refunded'],
+    ],
+    [
+      'announces the refund when the order booked another refund',
+      [{ reference: 'refund', reference_id: 'ref_other' }],
+      ['payment.refunded'],
+    ],
+    [
+      'announces the refund when the order booked the earlier refund as something else than a refund',
+      [{ reference: 'capture', reference_id: 'ref_old' }],
+      ['payment.refunded'],
+    ],
+    [
+      'does not announce a replay whose earlier refund of the same idempotency key is booked in the order',
+      [{ reference: 'refund', reference_id: 'ref_old' }],
+      [],
+    ],
+  ])('%s', async (_name, booked: Row[], emitted) => {
+    state.canceled = true;
+    state.idempotencyKey = 'k_old';
+    state.earlierRefunds = [
+      { id: 'ref_other', idempotency_key: 'k_other' },
+      { id: 'ref_old', idempotency_key: 'k_old' },
+    ];
+    state.bookedTransactions = booked;
+    const { result, sent } = call();
+    await result;
+
+    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
+    expect(state.emitted).toEqual(emitted);
   });
 
   it('answers a refund held up by another refund with 409 as JSON that keeps its own text', async () => {
@@ -234,21 +282,22 @@ describe('POST /admin/payments/:id/refund', () => {
     ['a conflict with another code', new MedusaError(MedusaError.Types.CONFLICT, 'x', 'other')],
     ['a plain error with the busy code', Object.assign(new Error('x'), { code: 'payment_refund_busy' })],
     ['a plain error', new Error('boom')],
-  ])('rethrows %s of the refund of a canceled order without answering', async (_name, error) => {
-    // the refund started, so the error does not come from a lock that was not acquired
-    state.canceled = true;
-    state.refundError = error;
-    const { result, sent } = call();
+  ])(
+    'rethrows %s of a started refund of a canceled order without answering: it does not come from the lock',
+    async (_name, error) => {
+      state.canceled = true;
+      state.refundError = error;
+      const { result, sent } = call();
 
-    // Medusa's workflow engine hands the error on serialized: same fields, not the same object
-    await expect(result).rejects.toMatchObject({
-      ...Object.fromEntries(Object.entries(error)),
-      name: error.name,
-      message: error.message,
-    });
-    expect(sent).toEqual([]);
-    expect(state.events).toEqual(['acquire', 'release']);
-  });
+      await expect(result).rejects.toMatchObject({
+        ...Object.fromEntries(Object.entries(error)),
+        name: error.name,
+        message: error.message,
+      });
+      expect(sent).toEqual([]);
+      expect(state.events).toEqual(['acquire', 'release']);
+    },
+  );
 
   it('answers once and logs it when the lock cannot be released after the refund', async () => {
     state.releaseError = new Error('ECONNREFUSED');
@@ -272,7 +321,6 @@ describe('POST /admin/payments/:id/refund', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
 
     expect(state.events).toEqual(['next', 'answer 200']);
-    expect(state.graphCalls).toEqual([{ entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } }]);
     expect(state.refunds).toEqual([]);
   });
 
@@ -314,7 +362,7 @@ describe('POST /admin/payments/:id/refund', () => {
 
     const { result, sent } = call();
     await result;
-    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10, provider_id: 'pp_paypal_paypal' } }]]);
+    expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
   });
 
   it('starts nothing for a caller that hung up while it waited, and frees its place', async () => {

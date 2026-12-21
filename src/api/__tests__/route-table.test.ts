@@ -2,18 +2,13 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockPayPal } from '../../providers/paypal/_testing';
+import { projectedRow } from '../../workflows/payment-links/_testing';
+import type { Row } from '../../workflows/payment-links/_testing';
 import { configModuleOf, providerEntryOf } from '../../workflows/paypal-checkout/_testing';
-import { ORDER_PATH, capture, paypalOrder } from '../../workflows/paypal-reconciliation/_testing';
+import { ORDER_PATH, capture, lockingOf, paypalOrder } from '../../workflows/paypal-reconciliation/_testing';
 import middlewares from '../middlewares';
 
-const state = {
-  graphCalls: [] as unknown[],
-  cartId: undefined as string | undefined,
-  locks: [] as string[],
-  noCollection: false,
-};
-
-const heldSession = {
+const heldSession: Row = {
   id: 'payses_1',
   provider_id: 'pp_paypal_paypal',
   data: { paypal_order_id: 'ORDER1', status: 'COMPLETED' },
@@ -30,57 +25,44 @@ const { routes } = middlewares as unknown as {
 const routeOf = (matcher: string, method: string) =>
   routes.find((route) => route.matcher === matcher && route.methods?.includes(method));
 
+const rows = new Map<string, Row>();
 const query = {
-  graph: (args: unknown) => {
-    state.graphCalls.push(args);
-    const cart = state.cartId === undefined ? {} : { cart: { id: state.cartId } };
-    const row = { ...cart, payment_sessions: [heldSession], payment_collection: { payment_sessions: [heldSession] } };
-    return Promise.resolve({ data: state.noCollection ? [] : [row] });
+  graph: ({ entity, fields, filters }: { entity: string; fields: string[]; filters: { id: string } }) => {
+    const row = rows.get(`${entity} ${filters.id}`);
+    return Promise.resolve({ data: row ? [projectedRow(row, fields)] : [] });
   },
 };
-const locking = {
-  acquire: (key: string) => Promise.resolve(void state.locks.push(`acquire ${key}`)),
-  release: (key: string) => Promise.resolve(!!state.locks.push(`release ${key}`)),
-};
+const heldCollection: Row = { cart: null, payment_sessions: [heldSession] };
+let locking = lockingOf();
 const scope: Record<string, unknown> = {
   query,
-  locking,
   [ContainerRegistrationKeys.CONFIG_MODULE]: configModuleOf(providerEntryOf()),
 };
 const reqOf = (id?: string) => ({
   params: id === undefined ? {} : { id },
   scope: { resolve: (key: string) => scope[key] },
 });
-const sessionsQueryOf = (entity: string, id: string) =>
-  entity === 'cart'
-    ? {
-        entity,
-        fields: [
-          'completed_at',
-          'payment_collection.payment_sessions.id',
-          'payment_collection.payment_sessions.provider_id',
-          'payment_collection.payment_sessions.data',
-        ],
-        filters: { id },
-      }
-    : {
-        entity,
-        fields: ['cart.completed_at', 'payment_sessions.id', 'payment_sessions.provider_id', 'payment_sessions.data'],
-        filters: { id },
-      };
-const cartIdQueryOf = (id: string) => ({ entity: 'payment_collection', fields: ['cart.id'], filters: { id } });
 const resOf = () => {
   const res = { end: vi.fn<(chunk?: string) => unknown>() };
   return res;
 };
 
 const lockOfCartless = () => routeOf('/admin/payment-collections/:id/payment-sessions', 'POST')?.middlewares?.[0];
+async function locksOfCartless(id?: string) {
+  const res = resOf();
+  let heldDuringRoute: string[] = [];
+  const next = vi.fn<() => void>(() => {
+    heldDuringRoute = [...locking.held];
+    setTimeout(() => res.end('{}'), 5);
+  });
+  await lockOfCartless()?.(reqOf(id), res, next);
+  return { heldDuringRoute, heldAfter: [...locking.held], next };
+}
 
 beforeEach(() => {
-  state.graphCalls = [];
-  state.cartId = undefined;
-  state.locks = [];
-  state.noCollection = false;
+  rows.clear();
+  locking = lockingOf();
+  scope['locking'] = locking;
   mockPayPal(heldAtPayPal);
 });
 
@@ -102,16 +84,17 @@ describe('route table', () => {
   });
 
   it('refuses to delete a payment collection while PayPal holds its payment, with the delete text', async () => {
+    rows.set('payment_collection pc_1', heldCollection);
     const guard = routeOf('/admin/payment-collections/:id', 'DELETE')?.middlewares?.[1];
     const next = vi.fn<() => void>();
 
     await expect(guard?.(reqOf('pc_1'), resOf(), next)).rejects.toThrow('so it cannot be deleted');
-    expect(state.graphCalls).toEqual([sessionsQueryOf('payment_collection', 'pc_1')]);
     expect(next).not.toHaveBeenCalled();
   });
 
   it('lets the delete of a payment collection through while PayPal holds no payment', async () => {
     mockPayPal({ [ORDER_PATH]: { body: paypalOrder({}, 'APPROVED') } });
+    rows.set('payment_collection pc_1', heldCollection);
     const guard = routeOf('/admin/payment-collections/:id', 'DELETE')?.middlewares?.[1];
     const next = vi.fn<() => void>();
     await guard?.(reqOf('pc_1'), resOf(), next);
@@ -122,19 +105,19 @@ describe('route table', () => {
 
 describe('guards of cart changes and collections', () => {
   it('asks for an empty id when the request has none', async () => {
+    rows.set('payment_collection ', heldCollection);
     const guard = routeOf('/admin/payment-collections/:id', 'DELETE')?.middlewares?.[1];
 
     await expect(guard?.(reqOf(), resOf(), vi.fn<() => void>())).rejects.toThrow('so it cannot be deleted');
-    expect(state.graphCalls).toEqual([sessionsQueryOf('payment_collection', '')]);
   });
 
   it.each(routes.filter((route) => route.middlewares?.length === 2 && route.matcher.startsWith('/store/carts')))(
     'guards $matcher as a cart with the id of the request and no text of its own',
     async (route) => {
+      rows.set('cart cart_9', { completed_at: null, payment_collection: { payment_sessions: [heldSession] } });
       await expect(route.middlewares?.[0]?.(reqOf('cart_9'), resOf(), vi.fn<() => void>())).rejects.toThrow(
         CART_REFUSAL,
       );
-      expect(state.graphCalls).toEqual([sessionsQueryOf('cart', 'cart_9')]);
     },
   );
 });
@@ -151,44 +134,38 @@ describe('POST /admin/payment-collections', () => {
 
 describe('POST /admin/payment-collections/:id/payment-sessions locking', () => {
   it('leaves a collection of a cart to Medusa, which locks the cart itself', async () => {
-    state.cartId = 'cart_1';
-    const next = vi.fn<() => void>();
-    await lockOfCartless()?.(reqOf('pc_1'), resOf(), next);
+    rows.set('payment_collection pc_1', { cart: { id: 'cart_1' } });
+    const { heldDuringRoute, heldAfter, next } = await locksOfCartless('pc_1');
 
-    expect(state.graphCalls).toEqual([cartIdQueryOf('pc_1')]);
-    expect(state.locks).toEqual([]);
+    expect({ heldDuringRoute, heldAfter }).toEqual({ heldDuringRoute: [], heldAfter: [] });
     expect(next).toHaveBeenCalledOnce();
   });
 
   it('holds the completion lock of a collection without cart until the answer', async () => {
-    const res = resOf();
-    const next = vi.fn<() => void>(() => {
-      setTimeout(() => res.end('{}'), 5);
-    });
-    const run = lockOfCartless()?.(reqOf('pc_2'), res, next);
-    await run;
+    rows.set('payment_collection pc_2', { cart: null });
+    const { heldDuringRoute, heldAfter, next } = await locksOfCartless('pc_2');
 
-    expect(state.graphCalls).toEqual([cartIdQueryOf('pc_2'), cartIdQueryOf('pc_2')]);
-    expect(state.locks).toEqual(['acquire paypal:payment-collection:pc_2', 'release paypal:payment-collection:pc_2']);
+    expect({ heldDuringRoute, heldAfter }).toEqual({
+      heldDuringRoute: ['paypal:payment-collection:pc_2'],
+      heldAfter: [],
+    });
     expect(next).toHaveBeenCalledOnce();
   });
 
   it('holds the lock of a collection that the query does not find', async () => {
-    state.noCollection = true;
-    const res = resOf();
-    await lockOfCartless()?.(reqOf('pc_3'), res, () => {
-      setTimeout(() => res.end('{}'), 5);
-    });
+    const { heldDuringRoute, heldAfter } = await locksOfCartless('pc_3');
 
-    expect(state.locks).toEqual(['acquire paypal:payment-collection:pc_3', 'release paypal:payment-collection:pc_3']);
+    expect({ heldDuringRoute, heldAfter }).toEqual({
+      heldDuringRoute: ['paypal:payment-collection:pc_3'],
+      heldAfter: [],
+    });
   });
 
   it('looks up an empty id when the request has none', async () => {
-    const res = resOf();
-    await lockOfCartless()?.(reqOf(), res, () => {
-      setTimeout(() => res.end('{}'), 5);
-    });
+    const withoutCart = await locksOfCartless();
+    rows.set('payment_collection ', { cart: { id: 'cart_1' } });
+    const withCart = await locksOfCartless();
 
-    expect(state.graphCalls).toEqual([cartIdQueryOf(''), cartIdQueryOf('')]);
+    expect([withoutCart.heldDuringRoute, withCart.heldDuringRoute]).toEqual([['paypal:payment-collection:'], []]);
   });
 });

@@ -1,50 +1,49 @@
-import { asValue } from '@medusajs/framework/awilix';
-import { ContainerRegistrationKeys, Modules, createMedusaContainer } from '@medusajs/framework/utils';
+import type { PaymentSessionDTO } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { containerOf } from '../../../../workflows/payment-links/_testing';
 import { POST } from '../route';
 
-type Session = { id: string; provider_id: string; status: string; amount: number; currency_code: string };
+type Session = Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status' | 'amount' | 'currency_code'>;
 
-const linkCollection = (sessions: Session[]) => ({
+const linkCollection = (sessions: Session[], metadata: Record<string, unknown> = { payment_link_token: 'tok' }) => ({
   id: 'paycol_1',
   status: 'not_paid',
   amount: 40,
   currency_code: 'eur',
-  metadata: { payment_link_token: 'tok' },
+  metadata,
   payment_sessions: sessions,
 });
 
 function call(collections = [linkCollection([])]) {
-  const queries: string[] = [];
-  const events: string[] = [];
+  const storedMetadata = new Map<string, unknown>();
   const query = {
     graph: ({ entity }: { entity: string }) => {
-      queries.push(entity);
       const data = entity === 'order' ? [{ id: 'order_1', payment_collections: collections }] : [{ cart: null }];
       return Promise.resolve({ data });
     },
   };
-  const container = createMedusaContainer();
   const registrations: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: query,
     [ContainerRegistrationKeys.LOGGER]: { info: () => {}, warn: () => {}, error: () => {} },
-    [Modules.PAYMENT]: {},
+    [Modules.PAYMENT]: {
+      updatePaymentCollections: (id: string, { metadata }: { metadata: unknown }) =>
+        Promise.resolve(void storedMetadata.set(id, metadata)),
+    },
     [Modules.LOCKING]: { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) },
     [Modules.EVENT_BUS]: {
-      emit: (messages: { name: string }[] | { name: string }) =>
-        Promise.resolve(void events.push(...[messages].flat().map(({ name }) => name))),
+      emit: async () => {},
       releaseGroupedEvents: async () => {},
       clearGroupedEvents: async () => {},
     },
   };
-  for (const [key, value] of Object.entries(registrations)) container.register(key, asValue(value));
   const json = vi.fn<(body: object) => void>();
   const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
-  const req = { body: { order_id: 'order_1' }, scope: container };
+  const req = { body: { order_id: 'order_1' }, scope: containerOf(registrations) };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
   const result = POST(req as never, { json, status } as never);
-  return { result, json, status, queries, events };
+  return { result, json, status, storedMetadata };
 }
 
 const refusal =
@@ -81,7 +80,7 @@ describe('POST /admin/payment-links', () => {
   });
 
   it('answers a refusal with 409 and its own text instead of Medusa’s generic conflict message', async () => {
-    const stripe = {
+    const stripe: Session = {
       id: 'payses_2',
       provider_id: 'pp_stripe_stripe',
       status: 'authorized',
@@ -99,10 +98,10 @@ describe('POST /admin/payment-links', () => {
 
   it('refuses an invalid STOREFRONT_URL before the workflow stores a token', async () => {
     vi.stubEnv('STOREFRONT_URL', 'shop.example');
-    const { result, queries, events } = call();
+    const { result, storedMetadata } = call([linkCollection([], {})]);
 
     await expect(result).rejects.toThrow('STOREFRONT_URL must be an absolute http(s) URL');
-    expect({ queries, events }).toEqual({ queries: [], events: [] });
+    expect(storedMetadata).toEqual(new Map());
   });
 
   it('rethrows other errors to Medusa', async () => {

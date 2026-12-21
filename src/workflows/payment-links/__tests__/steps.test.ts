@@ -1,10 +1,10 @@
-import { asValue } from '@medusajs/framework/awilix';
-import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { WorkflowResponse, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
 import { recordedOrder, recordedReply, errorBody, mockPayPal, order } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
+import { containerOf } from '../_testing';
 import { cancelPaymentLinkCollectionStep } from '../steps/cancel-link-collection';
 import { cancelStuckPaymentLinkPaymentStep } from '../steps/cancel-stuck-payment';
 import { issuePaymentLinkTokenStep } from '../steps/issue-token';
@@ -20,12 +20,6 @@ const reusableWorkflow = createWorkflow(
   (input: { payment_collection_id: string; token: string }) =>
     new WorkflowResponse(reusablePaymentLinkSessionStep(input)),
 );
-
-function containerOf(registrations: Record<string, unknown>) {
-  const container = createMedusaContainer();
-  for (const [key, value] of Object.entries(registrations)) container.register(key, asValue(value));
-  return container;
-}
 
 const runCancel = (canceled: boolean, cancelPayment: (id: string) => Promise<void>) =>
   cancelWorkflow(containerOf({ [Modules.PAYMENT]: { cancelPayment } })).run({

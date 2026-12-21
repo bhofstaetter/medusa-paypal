@@ -1,8 +1,8 @@
-import { asValue } from '@medusajs/framework/awilix';
-import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mockPayPal } from '../../../../../../providers/paypal/_testing';
+import { containerOf } from '../../../../../../workflows/payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../../../../../workflows/paypal-checkout/_testing';
 import { ORDER_PATH, voidedAtPayPal } from '../../../../../../workflows/paypal-reconciliation/_testing';
 import { POST } from '../route';
@@ -50,11 +50,9 @@ function call(collection: object = stuckLinkCollection, locking: object = locked
         Promise.resolve(void changes.push(['update collection', id, data])),
     },
   };
-  const container = createMedusaContainer();
-  for (const [key, value] of Object.entries(registrations)) container.register(key, asValue(value));
   const json = vi.fn<(body: object) => void>();
   const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
-  const req = { params: { id: 'paycol_1' }, scope: container };
+  const req = { params: { id: 'paycol_1' }, scope: containerOf(registrations) };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
   const result = POST(req as never, { json, status } as never);
   return { result, info, json, status, changes };

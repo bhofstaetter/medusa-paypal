@@ -1,19 +1,27 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { lockingOf } from '../../workflows/paypal-reconciliation/_testing';
+
 const state = {
   restores: [] as unknown[],
   endError: undefined as Error | undefined,
   finishRestore: () => {},
+  restoreDone: Promise.resolve(),
+  carts: new Map<string, object>(),
+  collectionAmounts: new Map<string, unknown>(),
 };
 
 const query = {
   graph: async ({ filters }: { filters: { id: string } }) => {
     state.restores.push(filters.id);
-    await new Promise<void>((resolve) => {
-      state.finishRestore = resolve;
-    });
-    return { data: [] };
+    await state.restoreDone;
+    const cart = state.carts.get(filters.id);
+    return { data: cart ? [cart] : [] };
   },
+};
+const payment = {
+  updatePaymentCollections: (id: string, { amount }: { amount: unknown }) =>
+    Promise.resolve(void state.collectionAmounts.set(id, amount)),
 };
 
 const logger = { error: vi.fn<(message: string) => void>() };
@@ -31,6 +39,11 @@ beforeAll(async () => {
 beforeEach(() => {
   state.restores = [];
   state.endError = undefined;
+  state.restoreDone = new Promise<void>((resolve) => {
+    state.finishRestore = resolve;
+  });
+  state.carts = new Map();
+  state.collectionAmounts = new Map();
 });
 
 function call(statusCode: number, params: Record<string, string> = { id: 'cart_1' }) {
@@ -50,7 +63,10 @@ function call(statusCode: number, params: Record<string, string> = { id: 'cart_1
       return res;
     },
   };
-  const req = { params, scope: { resolve: (key: string) => ({ logger, query })[key] ?? key } };
+  const req = {
+    params,
+    scope: { resolve: (key: string) => ({ logger, query, payment, locking: lockingOf() })[key] ?? key },
+  };
   const next = vi.fn<() => void>();
   restoreMiddleware?.(req, res, next);
   return { res, ended, next };
@@ -58,14 +74,19 @@ function call(statusCode: number, params: Record<string, string> = { id: 'cart_1
 
 describe('restore of the collection amount after a refused cart change', () => {
   it('restores the amount of an empty cart id when the request has none, and skips headers without a value', async () => {
+    state.carts.set('', {
+      total: 30,
+      raw_total: 30,
+      payment_collection: { id: 'paycol_1', raw_amount: 40, payment_sessions: [{ provider_id: 'pp_paypal_paypal' }] },
+    });
     const { res, ended } = call(400, {});
     res.getHeaders = () => ({ 'content-length': '22', etag: undefined });
 
     res.end('x');
-    expect(state.restores).toEqual(['']);
     state.finishRestore();
 
     await vi.waitFor(() => expect(ended).toStrictEqual([['x', 400, { 'content-length': '22' }]]));
+    expect(state.collectionAmounts).toEqual(new Map([['paycol_1', 30]]));
   });
 
   it('passes an answer below 400 straight through without a restore', () => {
