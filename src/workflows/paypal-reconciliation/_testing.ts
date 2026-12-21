@@ -8,9 +8,10 @@ import {
   orderOf,
   refundOf,
 } from '../../providers/paypal/_testing';
+import { isRecord } from '../../shared/record';
 import { containerOf } from '../payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
-import { eventBusOf, inMemoryLocking, isRow, rowAt, type Event, type Row } from './__tests__/medusa-modules';
+import { eventBusOf, inMemoryLocking, rowAt, type Event, type Row } from './__tests__/medusa-modules';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
 export { eventBusOf, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
@@ -155,7 +156,7 @@ export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
 
 const rowsAt = (row: Row | undefined, field: string) => {
   const value = row?.[field];
-  return Array.isArray(value) ? value.filter(isRow) : [];
+  return Array.isArray(value) ? value.filter(isRecord) : [];
 };
 
 type RemoteQuery = { entryPoint: string; variables: Record<string, unknown> };
@@ -321,7 +322,6 @@ export function lockingOf() {
   };
 }
 
-// Medusa's caching module as the reconciliation uses it; keeps the ttl of each entry so tests can read it
 export function cacheOf() {
   const entries = new Map<string, { data: unknown; ttl: number | undefined }>();
   return {

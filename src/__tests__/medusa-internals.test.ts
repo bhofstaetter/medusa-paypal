@@ -22,6 +22,7 @@ import { describe, expect, it, vi } from 'vitest';
 import defineMiddlewares, { RefundRequest } from '../api/middlewares';
 import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/call-budgets';
 import { containerOf } from '../workflows/payment-links/_testing';
+import { inMemoryLocking } from '../workflows/paypal-reconciliation/_testing';
 
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
@@ -70,7 +71,6 @@ describe('exports of @medusajs/medusa/core-flows that the plugin imports', () =>
     expect(typeof (workflow as unknown as { runAsStep: unknown }).runAsStep).toBe('function');
   });
 
-  // The plugin refuses these workflows by id (authorized-payment-lock.ts); an id that changed would stay unguarded
   it('keeps the ids of the workflows the plugin locks', () => {
     expect({
       createOrUpdateOrderPaymentCollectionWorkflowId: coreFlows.createOrUpdateOrderPaymentCollectionWorkflowId,
@@ -269,6 +269,47 @@ describe('errors of Medusa', () => {
           'The request conflicted with another request. You may retry the request with the provided Idempotency-Key.',
       },
     });
+  });
+
+  it('the in-memory locking provider words a lock it did not get in time as the log tests expect (reconcile.test.ts, webhook-trigger.test.ts)', async () => {
+    const locking = inMemoryLocking();
+    await locking.acquire('key');
+
+    await expect(locking.execute('key', () => Promise.resolve(), { timeout: 0.01 })).rejects.toThrow(
+      /^Timed-out acquiring lock\.$/,
+    );
+  });
+
+  it('refund-payment words a refund above the captured amount as the log test expects (refund-not-recorded.test.ts)', async () => {
+    const validateRefund = createWorkflow(
+      'validate-refund',
+      (input: Parameters<typeof coreFlows.validateRefundPaymentExceedsCapturedAmountStep>[0]) => {
+        coreFlows.validateRefundPaymentExceedsCapturedAmountStep(input);
+        return new WorkflowResponse(input);
+      },
+    );
+    const payment = {
+      id: 'pay_1',
+      amount: 1,
+      currency_code: 'eur',
+      provider_id: 'pp_1',
+      payment_collection_id: 'pay_col_1',
+    };
+
+    await expect(validateRefund(containerOf({})).run({ input: { payment, refundAmount: 2 } })).rejects.toThrow(
+      /^You are not allowed to refund more than the captured amount$/,
+    );
+    expect(stepIdsOf('refund-payment-workflow')).toContain('validate-refund-payment-exceeds-captured-amount');
+  });
+});
+
+describe('modules of Medusa that the tests load', () => {
+  it('MedusaModule.bootstrap makes one instance per declaration, so each test has its own locks (medusa-modules.ts)', async () => {
+    const [locking, other] = [inMemoryLocking(), inMemoryLocking()];
+    await locking.acquire('key');
+
+    await expect(locking.acquire('key')).rejects.toThrow('key');
+    await expect(other.acquire('key')).resolves.toBeUndefined();
   });
 });
 

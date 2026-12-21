@@ -105,12 +105,11 @@ describe('paypal.alert events of the reconciliation', () => {
 
     await reconcilePayPalPayments(container, ENV);
 
-    // Sessions are reconciled in parallel; their events interleave
-    const alerts = events.map(({ data }) => data);
+    const alertsInAnyOrder = events.map(({ data }) => data);
     const authorizationIds: unknown = expect.objectContaining({ authorization_id: 'AUTH1' });
     const paymentIds: unknown = expect.objectContaining({ payment_id: 'pay_1', order_id: 'order_1' });
-    expect(alerts).toHaveLength(2);
-    expect(alerts).toEqual(
+    expect(alertsInAnyOrder).toHaveLength(2);
+    expect(alertsInAnyOrder).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           kind: 'authorization-without-order',
@@ -278,7 +277,7 @@ describe('paypal.alert events of the reconciliation', () => {
     ]);
   });
 
-  it('emits Transaction Search captures of unknown sessions by session id, authorizations by transaction id', async () => {
+  it('emits Transaction Search captures of unknown sessions by session id, as the reconciliation of a session names them, authorizations by transaction id', async () => {
     const { container, events, fetchStub } = setup([], {});
     const transactions = [
       transactionOf('T0006', 'S', { paypal_reference_id: 'ORDER9' }),

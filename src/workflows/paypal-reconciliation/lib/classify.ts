@@ -184,7 +184,6 @@ const captureWithoutOrderTransactionFinding: FindingRule = ({
 const refundNotRecordedFinding: FindingRule = ({ payment, refundedAmount }) =>
   payment && refundedAmount > payment.refunded_amount + REFUND_TOLERANCE ? 'refund-not-recorded' : undefined;
 
-// PENDING already counts as refunded; only FAILED/CANCELLED leaves Medusa's booking uncovered
 const refundMissingAtPayPalFinding: FindingRule = ({ payment, refundedAmount }) =>
   payment && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE ? 'refund-missing-at-paypal' : undefined;
 
@@ -275,7 +274,7 @@ export function classify(session: SessionState, order: PayPalOrderState, now: Da
   return FINDING_RULES.flatMap((rule) => rule(classification) ?? []);
 }
 
-export type CanceledOrderVoidVerdict = 'void' | 'wait' | 'report';
+type CanceledOrderVoidVerdict = 'void' | 'wait' | 'report';
 
 function hasOnlyCreatedAuthorization(order: PayPalOrderState) {
   const { authorizations = [], captures = [] } = order.purchase_units?.[0]?.payments ?? {};

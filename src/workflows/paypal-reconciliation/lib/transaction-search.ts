@@ -74,7 +74,6 @@ async function searchWindow(logger: Logger, client: PayPalClient, start: Date, e
       if (isSearchNotPermitted(error)) {
         throw new NotPermitted(errorMessageOf(error), { cause: error });
       }
-      // A failed page does not hide the later ones; the next runs read it again
       logger.error(`[paypal] transaction-search failed for page ${page}: ${errorMessageOf(error)}`);
     }
   }
@@ -98,7 +97,6 @@ async function searchTransactions(container: MedusaContainer, client: PayPalClie
   return transactions;
 }
 
-// Never voids: Transaction Search lists the whole PayPal account, also payments of other shops or apps on it
 async function reportTransactionFinding(
   container: MedusaContainer,
   logger: Logger,
@@ -120,7 +118,6 @@ async function reportTransactionFinding(
   logger.error(
     `[paypal] ALERT transaction-search ${finding.kind} ${JSON.stringify({ custom_field: customField, transaction_id: transaction.transaction_id, ...reference, amount: transaction.transaction_amount })}`,
   );
-  // Captures by session, as the reconciliation of a session names them; authorizations by their own id
   await emitPayPalAlert(container, {
     kind: finding.kind,
     reference: isAuthorization ? transaction.transaction_id : customField,
@@ -138,7 +135,16 @@ function sessionOf(
   return sessionId === undefined ? byPayPalId.get(transaction.paypal_reference_id ?? '') : byId.get(sessionId);
 }
 
-// Sessions whose PayPal transactions changed in a way Medusa does not show yet
+function referencedPayPalIdsWithoutSessionId(transactions: TransactionInfo[]) {
+  return new Set(
+    transactions.flatMap((transaction) =>
+      sessionIdOf(transaction) === undefined && transaction.paypal_reference_id
+        ? [transaction.paypal_reference_id]
+        : [],
+    ),
+  );
+}
+
 export async function changedSessionsOf(
   container: MedusaContainer,
   client: PayPalClient,
@@ -148,14 +154,7 @@ export async function changedSessionsOf(
   const transactions = latestVersionsOf(await searchTransactions(container, client, now));
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
   const sessionIds = new Set(transactions.flatMap((transaction) => sessionIdOf(transaction) ?? []));
-  // Rows without a session id, such as refunds Medusa made, name the capture, authorization or order they belong to
-  const paypalIds = new Set(
-    transactions.flatMap((transaction) =>
-      sessionIdOf(transaction) === undefined && transaction.paypal_reference_id
-        ? [transaction.paypal_reference_id]
-        : [],
-    ),
-  );
+  const paypalIds = referencedPayPalIdsWithoutSessionId(transactions);
   let byId: Map<string, SessionState>;
   let byPayPalId: Map<string, SessionState>;
   try {

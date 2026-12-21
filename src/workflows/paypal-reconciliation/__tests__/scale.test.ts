@@ -9,6 +9,7 @@ const DAY_MS = 24 * HOUR_MS;
 // 50,000 PayPal orders a month: 300,000 captured payments in 180 days, one every 51.84 seconds
 const PAID = 300_000;
 const SPACING_MS = (180 * DAY_MS) / PAID;
+const ABANDONED_IN_LAST_7_DAYS = (7 * DAY_MS) / SPACING_MS;
 const CHANGED = 20;
 const LATENCY_MS = 5;
 
@@ -42,8 +43,7 @@ function shop() {
       payment_collection: capturedOrder,
     });
   }
-  // As many abandoned checkouts as orders; only those of the last 7 days still matter
-  for (let index = 0; index < (7 * DAY_MS) / SPACING_MS; index++) {
+  for (let index = 0; index < ABANDONED_IN_LAST_7_DAYS; index++) {
     rows.push({
       id: `payses_a${index}`,
       created_at: new Date(NOW.getTime() - (index + 0.25) * SPACING_MS),

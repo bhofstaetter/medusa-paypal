@@ -224,7 +224,6 @@ async function voidAuthorizationWithoutOrder(
   const kind = 'authorization-without-order';
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const references = referencesOf(session, order);
-  // completeCartWorkflow holds this lock while it turns the authorization into an order
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
   const locking = container.resolve<ILockingModule>(Modules.LOCKING);
   const voided = await withCompletionOfCollectionLocked({ query, locking }, session.payment_collection_id, async () => {
@@ -350,9 +349,7 @@ async function reconcileSession(run: ReconcileRun, session: SessionState) {
   );
 }
 
-// Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
-// Fewer than PayPal's limit would allow: the plugin runs at most this many chains of locked jobs in a process
-// (MAX_CHAINS in execute-once.ts), as with the Postgres locking provider each pins a connection of the pool
+// No more than MAX_CHAINS in execute-once.ts: with the Postgres locking provider each pins a connection of the pool
 const PARALLEL_SESSIONS = 2;
 
 async function forEachBounded<T>(items: T[], work: (item: T) => Promise<void>) {
@@ -415,7 +412,6 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
   }
 }
 
-// For a webhook whose change Medusa does not book: reconciles the sessions it names right away
 export async function reconcilePayPalSessionsOf(
   container: MedusaContainer,
   request: ReconcileRequest,

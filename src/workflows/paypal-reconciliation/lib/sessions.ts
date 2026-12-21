@@ -1,8 +1,19 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  CaptureDTO,
+  OrderDTO,
+  OrderDetailDTO,
+  OrderTransactionDTO,
+  PaymentCollectionDTO,
+  PaymentDTO,
+  PaymentSessionDTO,
+  RefundDTO,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { z } from '@medusajs/framework/zod';
 
 import { formatAmount, refundIdsOf } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow, Related } from '../../../shared/queried-money';
 import { isPaymentLinkCollection } from '../../payment-links';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import type { SessionState } from './types';
@@ -24,40 +35,69 @@ const asDate = (value: unknown) => (typeof value === 'string' || value instanceo
 const Moment = z.union([z.string(), z.number(), z.date()]);
 const Data = z.record(z.string(), z.unknown());
 
+const CaptureRow = z.object({ id: z.string(), created_at: z.unknown().optional() }) satisfies z.ZodType<
+  Pick<CaptureDTO, 'id'> & Partial<Related<Pick<CaptureDTO, 'created_at'>, unknown>>
+>;
+const RefundRow = z.object({
+  amount: QueriedMoney.nullish(),
+  idempotency_key: z.unknown().optional(),
+}) satisfies z.ZodType<
+  Nullish<QueriedRow<Pick<RefundDTO, 'amount'>>> & Related<Pick<RefundDTO, 'idempotency_key'>, unknown>
+>;
+const PaymentRow = z.object({
+  id: z.string(),
+  created_at: Moment,
+  currency_code: z.string(),
+  captured_at: z.unknown().optional(),
+  canceled_at: z.unknown().optional(),
+  data: Data.nullish(),
+  captures: z.array(CaptureRow).nullish(),
+  refunds: z.array(RefundRow).nullish(),
+}) satisfies z.ZodType<
+  Pick<PaymentDTO, 'id' | 'currency_code'> &
+    Related<Pick<PaymentDTO, 'created_at'>, z.infer<typeof Moment>> &
+    Related<Pick<PaymentDTO, 'captured_at' | 'canceled_at'>, unknown> &
+    Nullish<Pick<PaymentDTO, 'data'>> &
+    Nullish<Related<Pick<PaymentDTO, 'captures'>, z.infer<typeof CaptureRow>>> &
+    Nullish<Related<Pick<PaymentDTO, 'refunds'>, z.infer<typeof RefundRow>>>
+>;
+const OrderTransactionRow = z.object({
+  reference: z.unknown().optional(),
+  reference_id: z.unknown().optional(),
+}) satisfies z.ZodType<Partial<Related<Pick<OrderTransactionDTO, 'reference' | 'reference_id'>, unknown>>>;
+const OrderRow = z.object({
+  id: z.string().nullish(),
+  status: z.string().nullish(),
+  canceled_at: z.unknown().optional(),
+  transactions: z.array(OrderTransactionRow).nullish(),
+}) satisfies z.ZodType<
+  Nullish<QueriedRow<Pick<OrderDTO, 'id' | 'status'>>> &
+    Related<Pick<OrderDTO, 'canceled_at'>, unknown> &
+    Nullish<Related<Pick<OrderDTO, 'transactions'>, z.infer<typeof OrderTransactionRow>>>
+>;
+const CollectionRow = z.object({
+  id: z.string(),
+  metadata: Data.nullish(),
+  order: OrderRow.nullish(),
+}) satisfies z.ZodType<
+  Pick<PaymentCollectionDTO, 'id'> &
+    Nullish<Pick<PaymentCollectionDTO, 'metadata'>> & { order?: z.infer<typeof OrderRow> | null | undefined }
+>;
 const SessionRow = z.object({
   id: z.string(),
   created_at: Moment,
   data: Data,
-  payment: z
-    .object({
-      id: z.string(),
-      created_at: Moment,
-      currency_code: z.string(),
-      captured_at: z.unknown().optional(),
-      canceled_at: z.unknown().optional(),
-      data: Data.nullish(),
-      captures: z.array(z.object({ id: z.string(), created_at: z.unknown().optional() })).nullish(),
-      refunds: z.array(z.object({ amount: QueriedMoney.nullish(), idempotency_key: z.unknown().optional() })).nullish(),
-    })
-    .nullish(),
-  payment_collection: z.object({
-    id: z.string(),
-    metadata: Data.nullish(),
-    order: z
-      .object({
-        id: z.string().nullish(),
-        status: z.string().nullish(),
-        canceled_at: z.unknown().optional(),
-        transactions: z
-          .array(z.object({ reference: z.unknown().optional(), reference_id: z.unknown().optional() }))
-          .nullish(),
-      })
-      .nullish(),
-  }),
-});
+  payment: PaymentRow.nullish(),
+  payment_collection: CollectionRow,
+}) satisfies z.ZodType<
+  Pick<PaymentSessionDTO, 'id' | 'data'> &
+    Related<Pick<PaymentSessionDTO, 'created_at'>, z.infer<typeof Moment>> &
+    Nullish<Related<Pick<PaymentSessionDTO, 'payment'>, z.infer<typeof PaymentRow>>> &
+    Related<Required<Pick<PaymentSessionDTO, 'payment_collection'>>, z.infer<typeof CollectionRow>>
+>;
 
-type Payment = NonNullable<z.infer<typeof SessionRow>['payment']>;
-type Order = NonNullable<z.infer<typeof SessionRow>['payment_collection']['order']>;
+type Payment = z.infer<typeof PaymentRow>;
+type Order = z.infer<typeof OrderRow>;
 
 function refundedAmountOf(refunds: Payment['refunds'], currencyCode: string): number {
   return (refunds ?? []).reduce((total, refund) => total + Number(formatAmount(refund.amount ?? 0, currencyCode)), 0);
@@ -239,13 +279,17 @@ function sweepRangesOf(now: Date) {
   return ranges;
 }
 
-const CanceledOrderRows = z.array(
-  z.object({
-    payment_collections: z
-      .array(z.object({ payment_sessions: z.array(z.object({ id: z.string() }).nullable()).nullish() }).nullable())
-      .nullish(),
-  }),
-);
+const SessionRef = z.object({ id: z.string() }) satisfies z.ZodType<Pick<PaymentSessionDTO, 'id'>>;
+const CollectionSessionRefs = z.object({
+  payment_sessions: z.array(SessionRef.nullable()).nullish(),
+}) satisfies z.ZodType<
+  Nullish<Related<Pick<PaymentCollectionDTO, 'payment_sessions'>, z.infer<typeof SessionRef> | null>>
+>;
+const CanceledOrderRow = z.object({
+  payment_collections: z.array(CollectionSessionRefs.nullable()).nullish(),
+}) satisfies z.ZodType<
+  Nullish<Related<Pick<OrderDetailDTO, 'payment_collections'>, z.infer<typeof CollectionSessionRefs> | null>>
+>;
 
 async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const { data } = await query.graph({
@@ -253,7 +297,7 @@ async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'gr
     fields: ['payment_collections.payment_sessions.id'],
     filters: { canceled_at: since(now, CANCELED_ORDER_MS) },
   });
-  const orders = CanceledOrderRows.parse(data);
+  const orders = CanceledOrderRow.array().parse(data);
   const ids = orders.flatMap(({ payment_collections }) =>
     (payment_collections ?? []).flatMap((collection) =>
       (collection?.payment_sessions ?? []).flatMap((session) => (session ? [session.id] : [])),

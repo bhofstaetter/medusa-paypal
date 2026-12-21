@@ -1,6 +1,6 @@
 import { z } from '@medusajs/framework/zod';
 
-type PayPalMoney = { currency_code: string; value: string };
+import { PayPalAmount } from '../../../providers/paypal/client';
 
 type PayPalAuthorization = { id: string; status: string; create_time?: string; expiration_time?: string };
 
@@ -8,11 +8,11 @@ type PayPalCapture = {
   id: string;
   status: string;
   status_details?: { reason?: string };
-  amount?: PayPalMoney;
+  amount?: PayPalAmount;
   create_time?: string;
 };
 
-export type PayPalRefund = { id: string; status?: string; amount?: PayPalMoney; custom_id?: string };
+export type PayPalRefund = { id: string; status?: string; amount?: PayPalAmount; custom_id?: string };
 
 export type PayPalOrderState = {
   status: string;
@@ -20,8 +20,6 @@ export type PayPalOrderState = {
     payments?: { authorizations?: PayPalAuthorization[]; captures?: PayPalCapture[]; refunds?: PayPalRefund[] };
   }[];
 };
-
-const PayPalMoney = z.looseObject({ currency_code: z.string(), value: z.string() });
 
 const PayPalPayments = z.looseObject({
   authorizations: z
@@ -40,7 +38,7 @@ const PayPalPayments = z.looseObject({
         id: z.string(),
         status: z.string(),
         status_details: z.looseObject({ reason: z.string().exactOptional() }).exactOptional(),
-        amount: PayPalMoney.exactOptional(),
+        amount: PayPalAmount.exactOptional(),
         create_time: z.string().exactOptional(),
       }),
     )
@@ -50,7 +48,7 @@ const PayPalPayments = z.looseObject({
       z.looseObject({
         id: z.string(),
         status: z.string().exactOptional(),
-        amount: PayPalMoney.exactOptional(),
+        amount: PayPalAmount.exactOptional(),
         custom_id: z.string().exactOptional(),
       }),
     )
@@ -115,7 +113,7 @@ export type TransactionInfo = {
   transaction_event_code?: string;
   transaction_initiation_date?: string;
   transaction_updated_date?: string;
-  transaction_amount?: PayPalMoney;
+  transaction_amount?: PayPalAmount;
   transaction_status?: string;
   custom_field?: string;
 };
@@ -126,7 +124,7 @@ export const TransactionInfo = z.looseObject({
   transaction_event_code: z.string().exactOptional(),
   transaction_initiation_date: z.string().exactOptional(),
   transaction_updated_date: z.string().exactOptional(),
-  transaction_amount: PayPalMoney.exactOptional(),
+  transaction_amount: PayPalAmount.exactOptional(),
   transaction_status: z.string().exactOptional(),
   custom_field: z.string().exactOptional(),
 }) satisfies z.ZodType<TransactionInfo>;
