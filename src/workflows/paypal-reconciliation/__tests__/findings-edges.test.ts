@@ -18,8 +18,9 @@ import {
   setup,
   withOrder,
 } from '../_testing';
-import type { Payments } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
+
+type Payments = NonNullable<Parameters<typeof paypalOrder>[0]>;
 
 const capturedAt = HOURS_AGO(4).toISOString();
 const captured = paymentRow({ captured_at: capturedAt });

@@ -251,7 +251,7 @@ const DELETE = DELETE_LIMITS;
 const MONEY = MONEY_POST_LIMITS;
 const WEBHOOK = WEBHOOK_LIMITS;
 
-type Budget = { budgetMs: number };
+type Budget = Pick<typeof CALL_LIMITS, 'budgetMs'>;
 const budgetOf = (steps: Record<string, Budget>): Budget => ({
   budgetMs: Object.values(steps).reduce((total, { budgetMs }) => total + budgetMs, 0),
 });

@@ -224,7 +224,7 @@ export const canceledOrderSince = (hours: number, overrides: Row = {}) => ({
 });
 export const withCanceledOrder = canceledOrderSince(2);
 
-export type Payments = NonNullable<NonNullable<PayPalOrderState['purchase_units']>[number]['payments']>;
+type Payments = NonNullable<NonNullable<PayPalOrderState['purchase_units']>[number]['payments']>;
 
 // A recorded PayPal order of this status (unrecordable.ts for states the sandbox does not reach) with the given payments
 export const paypalOrder = (payments: Payments = {}, status = 'COMPLETED') => {

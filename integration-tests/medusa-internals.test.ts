@@ -38,7 +38,6 @@ medusaIntegrationTestRunner({
       expect(providers.map(({ id }) => id)).toContain('pp_paypal_paypal');
     });
 
-    // service.ts reads logger, event_bus and paymentSessionService from the module container of the payment module
     it('hands the providers a module container with the session service, which lists and updates as the provider calls it', async () => {
       const container = getContainer();
       const store = await seedStore(container);

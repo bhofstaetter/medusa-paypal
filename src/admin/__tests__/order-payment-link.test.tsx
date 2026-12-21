@@ -266,7 +266,6 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
 
     expect(await screen.findByText('PayPal hält die Autorisierung noch.')).toBeTruthy();
   });
-
   // The order page also reads keys outside ['orders'], see docs/reference.md A1
   it('lädt nach dem Aufgeben alle Abfragen der Bestellseite neu', async () => {
     stubBackend([authorized], undefined, stuckPayment);

@@ -183,7 +183,6 @@ export function sessionData(overrides: Record<string, unknown> = {}): Record<str
 
 export { errorBody } from './__tests__/unrecordable';
 
-// A recorded order of this status (unrecordable.ts for states the sandbox does not reach) carrying the given payments
 export function order(status: string, payments?: object) {
   const recorded = orderOf(status);
   const [unit] = recorded.purchase_units;

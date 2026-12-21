@@ -33,7 +33,6 @@ medusaIntegrationTestRunner({
       checkout.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = checkout.captureWith('COMPLETED');
       const { data: placed } = await completeCart(api, store, cartId);
       const orderId: string = placed.order.id;
-      // An open amount as an order edit leaves it; POST /admin/payment-collections is blocked by the plugin
       await createOrderPaymentCollectionWorkflow(getContainer()).run({ input: { order_id: orderId, amount: 20 } });
       const { data: link } = await api.post(
         '/admin/payment-links',
