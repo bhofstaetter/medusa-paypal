@@ -286,7 +286,11 @@ describe('retries', () => {
     vi.stubGlobal(
       'fetch',
       async (_url: string, init: RequestInit) =>
-        new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason))),
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation timed out.', 'TimeoutError')),
+          ),
+        ),
     );
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 20, retries: 0 });
 
@@ -305,7 +309,11 @@ function payPalAnsweringOnly(replies: Response[]) {
     'fetch',
     async (_url: string, init: RequestInit) =>
       replies.shift() ??
-      new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason))),
+      new Promise((_resolve, reject) =>
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('The operation timed out.', 'TimeoutError')),
+        ),
+      ),
   );
 }
 

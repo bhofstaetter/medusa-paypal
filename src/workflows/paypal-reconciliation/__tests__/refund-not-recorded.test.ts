@@ -114,7 +114,10 @@ describe('refund-not-recorded alert', () => {
   });
 
   it('logs the message of a workflow error Medusa rethrows as a plain object', async () => {
-    recording.run = () => Promise.reject({ message: 'Order with id order_1 has been canceled.', type: 'invalid_data' });
+    const rethrownStepError: unknown = { message: 'Order with id order_1 has been canceled.', type: 'invalid_data' };
+    recording.run = async () => {
+      throw rethrownStepError;
+    };
     const payment = paymentRow({ captured_at: HOURS_AGO(4).toISOString() });
     const { container, logs, fetchStub } = setup([sessionRow({ payment, ...withOrder })], {
       ORDER1: paypalOrder({ captures: [capture('PARTIALLY_REFUNDED', '10.00')], refunds: [refundAt('R1', '2.00')] }),

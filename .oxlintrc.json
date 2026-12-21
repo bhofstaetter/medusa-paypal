@@ -535,13 +535,6 @@
       "rules": {
         "eslint/eqeqeq": "off"
       }
-    },
-    // geparkt (4): typescript/prefer-promise-reject-errors
-    {
-      "files": ["src/providers/paypal/__tests__/*", "src/workflows/paypal-reconciliation/__tests__/*"],
-      "rules": {
-        "typescript/prefer-promise-reject-errors": "off"
-      }
     }
   ],
   // every rule of the Medusa plugin except no-non-serializable-step-return and no-workflow-call-without-container: they need

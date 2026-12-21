@@ -428,10 +428,13 @@ describe('reconcilePayPalPayments configuration and input', () => {
   });
 
   it('logs a failure that is not an Error as unknown', async () => {
+    const notAnError: unknown = 'boom';
     const { container, logs, fetchStub } = setup(
       [sessionRow({ payment: paymentRow() })],
       { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) },
-      () => Promise.reject('boom'),
+      async () => {
+        throw notAnError;
+      },
     );
     vi.stubGlobal('fetch', fetchStub);
 
