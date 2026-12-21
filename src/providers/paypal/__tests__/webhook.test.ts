@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   deletedSessionAlertOf,
-  orderIdOf,
+  orderIdOfEvent,
   reconcileRequestOf,
   webhookAlertLogOf,
   webhookAlertOf,
@@ -32,7 +32,7 @@ const [unit = {}] = order.purchase_units;
 const { amount: unitAmount, ...unitWithoutAmount } = unit;
 const AMOUNT = { currency_code: 'EUR', value: '10.50' };
 
-describe('orderIdOf', () => {
+describe('orderIdOfEvent', () => {
   it.each<[string, WebhookEvent, string | undefined]>([
     ['an approval names its own resource', approval(), 'ORDER1'],
     ['an approval without resource', withoutResource(approval()), undefined],
@@ -45,7 +45,7 @@ describe('orderIdOf', () => {
       undefined,
     ],
   ])('%s', (_name, event, orderId) => {
-    expect(orderIdOf(event)).toBe(orderId);
+    expect(orderIdOfEvent(event)).toBe(orderId);
   });
 });
 

@@ -62,7 +62,7 @@ import {
   deletedSessionAlertOf,
   failedWebhookLogOf,
   retriedWebhookLogOf,
-  orderIdOf,
+  orderIdOfEvent,
   PAYPAL_RECONCILE_EVENT,
   reconcileRequestOf,
   rejectedWebhookLogOf,
@@ -543,7 +543,7 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   private async settleDeletedSession(event: WebhookEvent, sessionId: string): Promise<WebhookActionResult> {
     const { orderId, declined } = this.deletedSessions.entryOf(sessionId) ?? {
-      orderId: orderIdOf(event),
+      orderId: orderIdOfEvent(event),
       declined: false,
     };
     const paypalHoldsMoney = orderId !== undefined && (await this.holdsMoneyAt(orderId));

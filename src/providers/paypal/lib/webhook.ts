@@ -29,7 +29,7 @@ export type WebhookEvent = {
   };
 };
 
-export function orderIdOf(event: WebhookEvent): string | undefined {
+export function orderIdOfEvent(event: WebhookEvent): string | undefined {
   const { resource } = event;
   return event.event_type === 'CHECKOUT.ORDER.APPROVED'
     ? resource?.id

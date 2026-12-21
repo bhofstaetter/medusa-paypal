@@ -147,9 +147,9 @@ function assertNotRecordedSeparately(refundId: string, data: Record<string, unkn
   }
 }
 
-type RefundRequest = { captureId: string; value: string; currencyCode: string };
+type PayPalRefundRequest = { captureId: string; value: string; currencyCode: string };
 
-function refusedRefundOf(error: PayPalApiError, { captureId, value, currencyCode }: RefundRequest): MedusaError {
+function refusedRefundOf(error: PayPalApiError, { captureId, value, currencyCode }: PayPalRefundRequest): MedusaError {
   const advice = error.hasIssue('REFUND_AMOUNT_EXCEEDED')
     ? `: the amount exceeds what is left to refund on capture ${captureId} at PayPal; refund at most the rest, with a new idempotency key if the request carried one`
     : '';
@@ -162,7 +162,7 @@ function refusedRefundOf(error: PayPalApiError, { captureId, value, currencyCode
 async function postRefund(
   client: PayPalClient,
   refundPath: string,
-  request: RefundRequest,
+  request: PayPalRefundRequest,
   options: Parameters<PayPalClient['request']>[3],
 ): Promise<PayPalRefundDetails> {
   try {

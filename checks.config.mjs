@@ -26,9 +26,6 @@ export default {
     // optional exports of an admin route page: node_modules/@medusajs/admin-vite-plugin/dist/index.js:1653-1654
     'handle',
     'loader',
-    // geparkt (2): eindeutige Exportnamen
-    'orderIdOf',
-    'RefundRequest',
   ],
   tsdocFiles: [
     // public API of package.json exports "./paypal-checkout" (index.ts re-exports from every file in lib/) and
