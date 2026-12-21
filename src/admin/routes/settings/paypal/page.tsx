@@ -51,67 +51,83 @@ const CheckRow = ({ label, check, children }: { label: string; check: Check; chi
   );
 };
 
-const PayPalStatusPage = () => {
+const StatusDetails = ({ data }: { data: z.infer<typeof statusSchema> }) => {
   const { t, i18n } = useTranslation('bhofstaetter-medusa-paypal.PayPalStatus');
+  const timeText = (iso: string) => new Date(iso).toLocaleString(i18n.language);
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-x-4 px-6 py-4">
+        <Text size="small" leading="compact" weight="plus">
+          {t('environment')}
+        </Text>
+        <Text size="small" leading="compact">
+          {settingText(data.settings['environment'])}
+        </Text>
+      </div>
+      <CheckRow label={t('credentials')} check={data.credentials} />
+      <CheckRow label={t('webhook')} check={data.webhook}>
+        {data.webhook.url ? <Detail>{t('webhookUrl', { url: data.webhook.url })}</Detail> : null}
+        {data.webhook.missing?.length ? (
+          <Detail>{t('missingEvents', { events: data.webhook.missing.join(', ') })}</Detail>
+        ) : null}
+      </CheckRow>
+      <CheckRow label={t('transactionSearch')} check={data.transaction_search} />
+      <CheckRow label={t('lastReconciliation')} check={data.last_reconciliation}>
+        {data.last_reconciliation.at ? (
+          <Detail>{t('lastRunAt', { at: timeText(data.last_reconciliation.at) })}</Detail>
+        ) : null}
+      </CheckRow>
+      <div className="flex flex-col gap-y-2 px-6 py-4">
+        <Heading level="h2">{t('settings')}</Heading>
+        <dl className="flex flex-col gap-y-1">
+          {Object.entries(data.settings).map(([key, value]) => (
+            <div key={key} className="flex justify-between gap-x-4">
+              <Text asChild size="small" leading="compact" className="text-ui-fg-subtle">
+                <dt>{key}</dt>
+              </Text>
+              <Text asChild size="small" leading="compact" className="break-all text-right">
+                <dd>{settingText(value)}</dd>
+              </Text>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="px-6 py-4">
+        <Detail>{t('checkedAt', { at: timeText(data.checked_at) })}</Detail>
+      </div>
+    </>
+  );
+};
+
+const PayPalStatus = () => {
+  const { t } = useTranslation('bhofstaetter-medusa-paypal.PayPalStatus');
   const { data, isError } = useQuery({
     queryKey: ['paypal-status'],
     queryFn: () => requestJson('/admin/paypal/status', statusSchema),
   });
-  const timeText = (iso: string) => new Date(iso).toLocaleString(i18n.language);
+
+  return (
+    <>
+      {isError ? (
+        <Text size="small" leading="compact" className="text-ui-fg-error px-6 py-4" role="alert">
+          {t('loadFailed')}
+        </Text>
+      ) : null}
+      {data ? <StatusDetails data={data} /> : null}
+    </>
+  );
+};
+
+const PayPalStatusPage = () => {
+  const { t } = useTranslation('bhofstaetter-medusa-paypal.PayPalStatus');
 
   return (
     <Container className="divide-y p-0">
       <div className="px-6 py-4">
         <Heading>{t('title')}</Heading>
       </div>
-      {isError ? (
-        <Text size="small" leading="compact" className="text-ui-fg-error px-6 py-4" role="alert">
-          {t('loadFailed')}
-        </Text>
-      ) : null}
-      {data ? (
-        <>
-          <div className="flex items-center justify-between gap-x-4 px-6 py-4">
-            <Text size="small" leading="compact" weight="plus">
-              {t('environment')}
-            </Text>
-            <Text size="small" leading="compact">
-              {settingText(data.settings['environment'])}
-            </Text>
-          </div>
-          <CheckRow label={t('credentials')} check={data.credentials} />
-          <CheckRow label={t('webhook')} check={data.webhook}>
-            {data.webhook.url ? <Detail>{t('webhookUrl', { url: data.webhook.url })}</Detail> : null}
-            {data.webhook.missing?.length ? (
-              <Detail>{t('missingEvents', { events: data.webhook.missing.join(', ') })}</Detail>
-            ) : null}
-          </CheckRow>
-          <CheckRow label={t('transactionSearch')} check={data.transaction_search} />
-          <CheckRow label={t('lastReconciliation')} check={data.last_reconciliation}>
-            {data.last_reconciliation.at ? (
-              <Detail>{t('lastRunAt', { at: timeText(data.last_reconciliation.at) })}</Detail>
-            ) : null}
-          </CheckRow>
-          <div className="flex flex-col gap-y-2 px-6 py-4">
-            <Heading level="h2">{t('settings')}</Heading>
-            <dl className="flex flex-col gap-y-1">
-              {Object.entries(data.settings).map(([key, value]) => (
-                <div key={key} className="flex justify-between gap-x-4">
-                  <Text asChild size="small" leading="compact" className="text-ui-fg-subtle">
-                    <dt>{key}</dt>
-                  </Text>
-                  <Text asChild size="small" leading="compact" className="break-all text-right">
-                    <dd>{settingText(value)}</dd>
-                  </Text>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div className="px-6 py-4">
-            <Detail>{t('checkedAt', { at: timeText(data.checked_at) })}</Detail>
-          </div>
-        </>
-      ) : null}
+      <PayPalStatus />
     </Container>
   );
 };

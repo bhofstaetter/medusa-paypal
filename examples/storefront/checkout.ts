@@ -104,21 +104,38 @@ async function payPalSessionOf(cartId: string) {
   );
 }
 
+// payment_requested_at: the backend asked PayPal for the money; the key counts, as in the backend (v0.3.0 set null)
+function paypalHoldsMoney(session: Awaited<ReturnType<typeof payPalSessionOf>>) {
+  return (
+    session?.status === 'pending' &&
+    (!PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data['status'])) ||
+      Object.hasOwn(session.data, 'payment_requested_at'))
+  );
+}
+
 async function rejectionOf(cartId: string, approvedPayPalOrderId: string) {
   const session = await payPalSessionOf(cartId);
   if (session && session.data['paypal_order_id'] !== approvedPayPalOrderId) return 'sessionReplaced';
   const paidInMedusa = session?.status === 'authorized' || session?.status === 'captured';
-  // payment_requested_at: the backend asked PayPal for the money; the key counts, as in the backend (v0.3.0 set null)
-  const paypalHoldsMoney =
-    session?.status === 'pending' &&
-    (!PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT.has(String(session.data['status'])) ||
-      Object.hasOwn(session.data, 'payment_requested_at'));
-  return paidInMedusa || paypalHoldsMoney ? 'paymentPending' : 'paymentFailed';
+  return paidInMedusa || paypalHoldsMoney(session) ? 'paymentPending' : 'paymentFailed';
 }
 
 async function unlessMoneyHeld<T extends string>(cartId: string, approvedPayPalOrderId: string, outcome: T) {
   const rejection = await rejectionOf(cartId, approvedPayPalOrderId);
   return rejection === 'paymentFailed' ? outcome : rejection;
+}
+
+async function rejectionOfFailedCompletion(error: unknown, cartId: string, approvedPayPalOrderId: string) {
+  const status = statusOf(error);
+  const message = messageOf(error);
+  if (status === 400 && message.startsWith(NOT_ENOUGH_STOCK_TEXT)) {
+    return unlessMoneyHeld(cartId, approvedPayPalOrderId, 'soldOut');
+  }
+  if (status === 400 && CART_CHANGED_TEXTS.some((text) => message.includes(text))) {
+    return unlessMoneyHeld(cartId, approvedPayPalOrderId, 'cartChanged');
+  }
+  if (status === 400 || status === 422) return rejectionOf(cartId, approvedPayPalOrderId);
+  throw error;
 }
 
 export const completePayPalCheckout = createServerFn({ method: 'POST' })
@@ -139,15 +156,6 @@ export const completePayPalCheckout = createServerFn({ method: 'POST' })
       });
       return completed.type === 'order' ? { orderId: completed.order.id } : rejectionOf(cart.id, data.paypalOrderId);
     } catch (error) {
-      const status = statusOf(error);
-      const message = messageOf(error);
-      if (status === 400 && message.startsWith(NOT_ENOUGH_STOCK_TEXT)) {
-        return unlessMoneyHeld(cart.id, data.paypalOrderId, 'soldOut');
-      }
-      if (status === 400 && CART_CHANGED_TEXTS.some((text) => message.includes(text))) {
-        return unlessMoneyHeld(cart.id, data.paypalOrderId, 'cartChanged');
-      }
-      if (status === 400 || status === 422) return rejectionOf(cart.id, data.paypalOrderId);
-      throw error;
+      return rejectionOfFailedCompletion(error, cart.id, data.paypalOrderId);
     }
   });

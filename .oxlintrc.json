@@ -341,10 +341,9 @@
       },
       "plugins": ["vitest"]
     },
-    // geparkt (31): eslint/complexity
+    // geparkt (28): eslint/complexity
     {
       "files": [
-        "examples/storefront/*",
         "src/providers/paypal/*",
         "src/providers/paypal/__tests__/recorder/*",
         "src/providers/paypal/lib/*",
@@ -352,24 +351,20 @@
         "src/workflows/paypal-checkout/lib/*",
         "src/workflows/paypal-notifications/__tests__/*",
         "src/workflows/paypal-reconciliation/*",
-        "src/workflows/paypal-reconciliation/lib/*",
-        "storefront/*"
+        "src/workflows/paypal-reconciliation/lib/*"
       ],
       "rules": {
         "eslint/complexity": "off"
       }
     },
-    // geparkt (11): eslint/max-lines-per-function
+    // geparkt (8): eslint/max-lines-per-function
     {
       "files": [
         "integration-tests/*",
-        "src/admin/routes/settings/paypal/*",
-        "src/admin/widgets/*",
         "src/providers/paypal/__tests__/recorder/*",
         "src/providers/paypal/lib/*",
         "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-reconciliation/lib/*",
-        "storefront/*"
+        "src/workflows/paypal-reconciliation/lib/*"
       ],
       "rules": {
         "eslint/max-lines-per-function": "off"
