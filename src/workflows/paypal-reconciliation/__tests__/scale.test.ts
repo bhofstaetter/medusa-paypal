@@ -24,7 +24,6 @@ function shop() {
   const rows: Row[] = [];
   for (let index = 0; index < PAID; index++) {
     const createdAt = new Date(NOW.getTime() - (index + 0.5) * SPACING_MS);
-    // Medusa's own capture row, not a PayPal payload
     const medusaCapture = { id: 'capt_1', created_at: createdAt, amount: 10 };
     rows.push({
       id: `payses_p${index}`,

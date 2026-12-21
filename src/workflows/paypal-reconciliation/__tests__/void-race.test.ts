@@ -1,7 +1,7 @@
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { ENV, NOW, authorization, graphOf, lockingOf, paymentRow, paypalOrder, sessionRow, setup } from '../_testing';
+import { ENV, NOW, authorization, graphOf, isLockHeld, paymentRow, paypalOrder, sessionRow, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 afterEach(() => {
@@ -13,22 +13,22 @@ const VOID_PATH = '/v2/payments/authorizations/AUTH1/void';
 function world(cart: { id: string } | null = { id: 'cart_1' }) {
   const row = sessionRow();
   const made = setup([row], { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) });
-  const lockKeys: string[] = [];
   const graph = graphOf([row]);
   // the collection of the session belongs to a cart, as for every authorization without order
   made.registrations[ContainerRegistrationKeys.QUERY] = {
     graph: async (query: Parameters<typeof graph>[0]) =>
       query.entity === 'payment_collection' ? { data: [{ cart }] } : graph(query),
   };
-  const locking = lockingOf();
-  made.registrations[Modules.LOCKING] = {
-    ...locking,
-    acquire: async (key: string) => {
-      if (!key.startsWith('paypal-reconciliation')) lockKeys.push(key);
-      return locking.acquire(key);
-    },
+  const lockKeys: string[] = [];
+  const fetchStub = async (url: string, init: RequestInit) => {
+    if (url.endsWith(VOID_PATH)) {
+      const keys = ['cart_1', 'paypal:payment-collection:pay_col_1'];
+      const held = await Promise.all(keys.map(async (key) => isLockHeld(made.locking, key)));
+      lockKeys.push(...keys.filter((_key, index) => held[index]));
+    }
+    return made.fetchStub(url, init);
   };
-  return { ...made, row, lockKeys };
+  return { ...made, fetchStub, row, lockKeys };
 }
 
 it('voids an authorization without an order under the lock of the cart completion', async () => {

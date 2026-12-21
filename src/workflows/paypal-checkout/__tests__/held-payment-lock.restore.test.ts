@@ -1,36 +1,28 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { describe, expect, it, vi } from 'vitest';
 
+import { inMemoryLocking, isLockHeld } from '../../paypal-reconciliation/_testing';
 import { restoreCollectionAmountOfCart } from '../index';
 import { queryOf, session } from './held-payment-fixtures';
 
+const UNDER_CART_LOCK = ' under lock cart_1';
+
 const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
   const events: string[] = [];
-  const graph = query.graph.bind(query);
-  const recorded = {
-    graph: async (args: { entity: string; fields: string[]; filters?: object }) => {
-      events.push(`read ${args.fields.join(',')}`);
-      return graph(args);
-    },
-  };
-  const locking = {
-    acquire: vi.fn<(key: string | string[]) => Promise<void>>((key) =>
-      Promise.resolve(void events.push(`lock ${String(key)}`)),
-    ),
-    release: () => {
-      events.push('release');
-      return Promise.resolve(true);
-    },
+  const locking = inMemoryLocking();
+  const lockState = async () => ((await isLockHeld(locking, 'cart_1')) ? UNDER_CART_LOCK : '');
+  const graph: RemoteQueryFunction['graph'] = async (queryOptions, options) => {
+    events.push(`read ${[queryOptions.fields].flat().join(',')}${await lockState()}`);
+    return query.graph(queryOptions, options);
   };
   const payment = {
-    updatePaymentCollections: vi.fn<(id: string, data: object) => Promise<unknown>>((id, data) => {
-      events.push(`update ${id} ${JSON.stringify(data)}`);
-      return Promise.resolve({});
+    updatePaymentCollections: vi.fn<(id: string, data: object) => Promise<unknown>>(async (id, data) => {
+      events.push(`update ${id} ${JSON.stringify(data)}${await lockState()}`);
+      return {};
     }),
   };
   const logger = { error: vi.fn<(message: string) => void>() };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph, which the function uses
-  const deps = { query: recorded as unknown as typeof query, locking, payment, logger };
+  const deps = { query: { graph }, locking, payment, logger };
   return { deps, events, locking, payment, logger };
 };
 
@@ -56,20 +48,19 @@ describe('restoreCollectionAmountOfCart', () => {
     ],
   });
   it('reads without the lock first, then reads again and writes raw_total under the cart lock', async () => {
-    const { deps, events, logger } = restoreDeps(raisedCart);
+    const { deps, events, locking, logger } = restoreDeps(raisedCart);
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
-    expect({ events, logged: logger.error.mock.calls }).toEqual({
+    expect({ events, logged: logger.error.mock.calls, heldAfter: await isLockHeld(locking, 'cart_1') }).toEqual({
       events: [
         `read ${PAYPAL_SESSIONS}`,
         `read ${AMOUNTS}`,
-        'lock cart_1',
-        `read ${AMOUNTS}`,
-        `update pay_col_1 ${JSON.stringify({ amount: raw('110') })}`,
-        'release',
+        `read ${AMOUNTS}${UNDER_CART_LOCK}`,
+        `update pay_col_1 ${JSON.stringify({ amount: raw('110') })}${UNDER_CART_LOCK}`,
       ],
       logged: [],
+      heldAfter: false,
     });
   });
 
@@ -137,11 +128,11 @@ describe('restoreCollectionAmountOfCart', () => {
     ['empty session entry next to a PayPal one', [null, session()], 1],
   ])('takes the lock for a %s only when a PayPal session is there', async (_name, sessions, locks) => {
     const cart = { ...raised, payment_collection: { ...raised.payment_collection, payment_sessions: sessions } };
-    const { deps, locking } = restoreDeps(queryOf({ cart: [cart] }));
+    const { deps, events } = restoreDeps(queryOf({ cart: [cart] }));
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
-    expect(locking.acquire.mock.calls).toHaveLength(locks);
+    expect(events.filter((event) => event.startsWith('read') && event.endsWith(UNDER_CART_LOCK))).toHaveLength(locks);
   });
 
   it.each([
@@ -164,7 +155,7 @@ describe('restoreCollectionAmountOfCart', () => {
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
     expect([
-      events.filter((event) => !event.startsWith('read')),
+      events.filter((event) => !event.startsWith('read') || event.endsWith(UNDER_CART_LOCK)),
       payment.updatePaymentCollections.mock.calls,
       logger.error.mock.calls,
     ]).toEqual([[], [], []]);
@@ -172,7 +163,7 @@ describe('restoreCollectionAmountOfCart', () => {
 
   it("gives up within Medusa's 2 s when the cart lock stays busy, writes nothing and logs it", async () => {
     const { deps, locking, payment, logger } = restoreDeps(raisedCart);
-    locking.acquire.mockRejectedValue(new Error('taken'));
+    await locking.acquire('cart_1', { ownerId: 'cart-workflow' });
     vi.useFakeTimers();
     const restored = restoreCollectionAmountOfCart(deps, 'cart_1');
     await vi.advanceTimersByTimeAsync(2500);
@@ -181,7 +172,11 @@ describe('restoreCollectionAmountOfCart', () => {
     await expect(restored).resolves.toBeUndefined();
     expect([payment.updatePaymentCollections.mock.calls, logger.error.mock.calls]).toEqual([
       [],
-      [['[paypal] payment collection amount of cart cart_1 not set back to the cart total: Error: taken']],
+      [
+        [
+          '[paypal] payment collection amount of cart cart_1 not set back to the cart total: Error: Failed to acquire lock for key "cart_1"',
+        ],
+      ],
     ]);
   });
 

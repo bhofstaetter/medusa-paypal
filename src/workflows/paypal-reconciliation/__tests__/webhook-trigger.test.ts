@@ -1,4 +1,4 @@
-import { MedusaError, Modules } from '@medusajs/framework/utils';
+import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordedReply, mockPayPal } from '../../../providers/paypal/_testing';
@@ -8,7 +8,6 @@ import {
   NOW,
   EMPTY_SEARCH,
   emptyHistory,
-  lockingOf,
   outcomesOf,
   searchRoute,
   setup,
@@ -65,16 +64,14 @@ describe('reconciliation on a webhook Medusa does not book', () => {
   it('skips a session the hourly run is reconciling right now', async () => {
     const world = setup([authorizedOutsideHourlyWindows()], {});
     const calls = mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
-    const locking = lockingOf();
-    world.registrations[Modules.LOCKING] = locking;
-    locking.held.add('paypal-reconciliation:payses_1');
+    await world.locking.acquire('paypal-reconciliation:payses_1');
 
     await reconcilePayPalSessionsOf(world.container, { session_ids: ['payses_1'], paypal_ids: [] }, ENV, NOW);
 
     expect(calls).toEqual([]);
     // a skip names its key and reason, so that an error of the lock is not mistaken for a busy session
     expect(world.logs).toEqual([
-      'warn [paypal] lock paypal-reconciliation:payses_1 not acquired: Error: Failed to acquire lock for key "paypal-reconciliation:payses_1"',
+      'warn [paypal] lock paypal-reconciliation:payses_1 not acquired: Error: Timed-out acquiring lock.',
     ]);
   });
 });

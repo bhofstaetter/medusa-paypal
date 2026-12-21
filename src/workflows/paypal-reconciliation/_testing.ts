@@ -1,6 +1,4 @@
-import { asFunction } from '@medusajs/framework/awilix';
-import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
-import { vi } from 'vitest';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 
 import {
   recordedBody,
@@ -10,8 +8,12 @@ import {
   orderOf,
   refundOf,
 } from '../../providers/paypal/_testing';
+import { containerOf } from '../payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
+import { eventBusOf, inMemoryLocking, type Event } from './__tests__/medusa-modules';
 import type { PayPalOrderState, SessionState } from './lib/types';
+
+export { inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
 
 export const NOW = new Date('2026-01-10T12:00:00Z');
 export const HOURS_AGO = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000);
@@ -162,7 +164,7 @@ const rowsAt = (row: Row | undefined, field: string) => {
 };
 
 type RemoteQuery = { entryPoint: string; variables: Record<string, unknown> };
-type BookingQuery = { entity: string; filters: Record<string, unknown> };
+type BookingQuery = Pick<GraphQuery, 'entity'> & { filters: Row };
 
 function medusaRowsOf(rows: Row[]) {
   const collections = () => rows.map((row) => rowAt(row, 'payment_collection'));
@@ -416,20 +418,6 @@ export const authorizedOutsideHourlyWindows = (overrides: Record<string, unknown
     ...overrides,
   });
 
-type Event = { name: string; data: unknown };
-
-const eventBusOf = (events: Event[], emitFailure: unknown) => ({
-  emit:
-    emitFailure === undefined
-      ? (emitted: Event | Event[]) => {
-          events.push(...[emitted].flat());
-          return Promise.resolve();
-        }
-      : vi.fn<(event: Event) => Promise<void>>().mockRejectedValue(emitFailure),
-  releaseGroupedEvents: () => Promise.resolve(),
-  clearGroupedEvents: () => Promise.resolve(),
-});
-
 export function setup(
   rows: Row[],
   orders: Record<string, object | number>,
@@ -442,6 +430,7 @@ export function setup(
   const logs: string[] = [];
   const canceled: string[] = [];
   const events: Event[] = [];
+  const locking = inMemoryLocking();
   const requests: { method: string; url: string; requestId: string | null }[] = [];
   const log = (level: string) => (message: string) => {
     logs.push(`${level} ${message}`);
@@ -460,7 +449,7 @@ export function setup(
       },
       refundPayment: booking.refundPayment,
     },
-    [Modules.LOCKING]: lockingOf(),
+    [Modules.LOCKING]: locking,
     [Modules.CACHING]: cacheOf(),
   };
   const fetchStub = (url: string, init: RequestInit) => {
@@ -479,14 +468,8 @@ export function setup(
       typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order)),
     );
   };
-  const container = createMedusaContainer();
-  for (const key of Object.keys(registrations)) {
-    container.register(
-      key,
-      asFunction(() => registrations[key]),
-    );
-  }
-  return { container, registrations, queries, logs, canceled, events, requests, fetchStub };
+  const container = containerOf(registrations);
+  return { container, registrations, locking, queries, logs, canceled, events, requests, fetchStub };
 }
 
 export const outcomesOf = (logs: string[]) =>

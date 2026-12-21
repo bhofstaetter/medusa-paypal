@@ -21,7 +21,8 @@ const refundAt = (id: string, value: string, status = 'COMPLETED') => ({
   amount: { currency_code: 'EUR', value },
 });
 
-// capturedInMedusa below a PayPal refund: Medusa refuses to record it (refund-payment.js, more than the captured amount)
+const CAPTURED_BELOW_REFUND = 1;
+
 function reconcileRefunds(refunds: PayPalRefund[], booked: object[] = [], capturedInMedusa = 10) {
   const captures = [{ id: 'capt_1', created_at: HOURS_AGO(4).toISOString(), amount: capturedInMedusa }];
   const payment = paymentRow({ captured_at: HOURS_AGO(4).toISOString(), captures, refunds: booked });
@@ -102,13 +103,13 @@ describe('refund-not-recorded alert', () => {
   });
 
   it('alerts when recording fails', async () => {
-    expect(await alertKindsAfterReconciling([refundAt('R1', '2.00')], [], 1)).toMatchObject([
+    expect(await alertKindsAfterReconciling([refundAt('R1', '2.00')], [], CAPTURED_BELOW_REFUND)).toMatchObject([
       { kind: 'refund-not-recorded', amount: { value: '2.00' } },
     ]);
   });
 
   it('logs the message of a workflow error Medusa rethrows as a plain object', async () => {
-    const { container, logs } = reconcileRefunds([refundAt('R1', '2.00')], [], 1);
+    const { container, logs } = reconcileRefunds([refundAt('R1', '2.00')], [], CAPTURED_BELOW_REFUND);
 
     await reconcilePayPalPayments(container, ENV);
 

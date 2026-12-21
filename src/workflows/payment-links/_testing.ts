@@ -1,9 +1,13 @@
-import { asValue } from '@medusajs/framework/awilix';
+import { asFunction } from '@medusajs/framework/awilix';
 import { createMedusaContainer } from '@medusajs/framework/utils';
 
 export function containerOf(registrations: Record<string, unknown>) {
   const container = createMedusaContainer();
-  for (const [key, value] of Object.entries(registrations)) container.register(key, asValue(value));
+  for (const key of Object.keys(registrations))
+    container.register(
+      key,
+      asFunction(() => registrations[key]),
+    );
   return container;
 }
 

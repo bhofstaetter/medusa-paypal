@@ -1,4 +1,4 @@
-import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { configRegistrationOf } from '../../paypal-checkout/_testing';
@@ -8,7 +8,6 @@ import {
   NOW,
   authorization,
   capture,
-  lockingOf,
   outcomesOf,
   paymentRow,
   paypalOrder,
@@ -253,18 +252,18 @@ describe('reconcilePayPalPayments', () => {
   });
 
   it('skips the run while the previous one still holds the lock, and reads nothing', async () => {
-    const { container, registrations, logs, queries, requests, fetchStub } = setup([sessionRow()], {});
+    const { container, locking, logs, queries, requests, fetchStub } = setup([sessionRow()], {});
     vi.stubGlobal('fetch', fetchStub);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
-    const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
     await locking.acquire('paypal-reconciliation');
 
-    await reconcilePayPalPayments(container, ENV);
+    const run = reconcilePayPalPayments(container, ENV);
+    await vi.advanceTimersByTimeAsync(1000);
+    await run;
 
     expect({ logs, queries, requests }).toEqual({
       logs: [
-        'warn [paypal] lock paypal-reconciliation not acquired: Error: Failed to acquire lock for key "paypal-reconciliation"',
-        'warn [paypal] reconciliation skipped: the previous run is still going (Failed to acquire lock for key "paypal-reconciliation")',
+        'warn [paypal] lock paypal-reconciliation not acquired: Error: Timed-out acquiring lock.',
+        'warn [paypal] reconciliation skipped: the previous run is still going (Timed-out acquiring lock.)',
       ],
       queries: [],
       requests: [],
@@ -272,10 +271,14 @@ describe('reconcilePayPalPayments', () => {
   });
 
   it('releases the lock after the run, also after a failure', async () => {
-    const { container, registrations, fetchStub } = setup([sessionRow()], { ORDER1: paypalOrder({}) });
+    const { container, registrations, locking, fetchStub } = setup([sessionRow()], { ORDER1: paypalOrder({}) });
     vi.stubGlobal('fetch', fetchStub);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
-    const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
+    const executed: (string | string[])[] = [];
+    const execute = locking.execute.bind(locking);
+    locking.execute = async (keys, job, args) => {
+      executed.push(keys);
+      return execute(keys, job, args);
+    };
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers a graph function
     const graph = registrations[ContainerRegistrationKeys.QUERY] as { graph: () => Promise<unknown> };
     graph.graph = () => Promise.reject(new MedusaError(MedusaError.Types.DB_ERROR, 'database down'));
@@ -283,10 +286,8 @@ describe('reconcilePayPalPayments', () => {
     await expect(reconcilePayPalPayments(container, ENV)).rejects.toThrow('database down');
 
     // execute, not acquire: on Postgres a row of an acquire that a restart left would stop every later run
-    expect({ keys: locking.executed, held: [...locking.held] }).toEqual({
-      keys: ['paypal-reconciliation'],
-      held: [],
-    });
+    await expect(locking.acquire('paypal-reconciliation')).resolves.toBeUndefined();
+    expect(executed).toEqual(['paypal-reconciliation']);
   });
 
   // With the Postgres locking provider every running execute pins a connection of the pool (knex default max 10) for its
@@ -294,7 +295,7 @@ describe('reconcilePayPalPayments', () => {
   // 2 chains of sessions (execute-once.ts)
   it('runs at most 3 locked jobs at once while the run and several webhooks reconcile sessions', async () => {
     const ids = ['payses_1', 'payses_2', 'payses_3', 'payses_4', 'payses_5', 'payses_6'];
-    const { container, registrations, fetchStub } = setup(
+    const { container, locking, fetchStub } = setup(
       ids.map((id) => sessionRow({ id })),
       { ORDER1: paypalOrder({}) },
     );
@@ -303,16 +304,14 @@ describe('reconcilePayPalPayments', () => {
       await vi.advanceTimersByTimeAsync(20);
       return fetchStub(url, init);
     });
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
-    const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
     const execute = locking.execute.bind(locking);
     let running = 0;
     let most = 0;
-    locking.execute = async (key, job) => {
+    locking.execute = async (keys, job, args) => {
       running++;
       most = Math.max(most, running);
       try {
-        return await execute(key, job);
+        return await execute(keys, job, args);
       } finally {
         running--;
       }
@@ -326,11 +325,9 @@ describe('reconcilePayPalPayments', () => {
   });
 
   it('says so when a lock of the run is lost or not released after the run', async () => {
-    const { container, registrations, logs, fetchStub } = setup([], {});
+    const { container, locking, logs, fetchStub } = setup([], {});
     vi.stubGlobal('fetch', fetchStub);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
-    const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
-    locking.execute = async (_key, job) => {
+    locking.execute = async (_keys, job) => {
       await job();
       return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'lease lost'));
     };
