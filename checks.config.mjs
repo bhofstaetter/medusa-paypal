@@ -8,11 +8,7 @@
  * }}
  */
 export default {
-  tokenLimitIgnored: [
-    // geparkt (2): Dateigröße
-    /^integration-tests\/checkout\.test\.ts$/,
-    /^integration-tests\/payment-link\.test\.ts$/,
-  ],
+  tokenLimitIgnored: [],
   conventionExportNames: [
     // flags of a Medusa route file: node_modules/@medusajs/framework/dist/http/routes-loader.js:22,28
     'AUTHENTICATE',

@@ -101,7 +101,7 @@ medusaIntegrationTestRunner({
       expect({ before, after: await rows() }).toStrictEqual({ before: [session.id], after: [] });
     });
 
-    it('books the transactions of an order in the table order_transaction (checkout.test.ts refuses bookings there)', async () => {
+    it('books the transactions of an order in the table order_transaction (checkout.refunds.test.ts refuses bookings there)', async () => {
       const container = getContainer();
       const store = await seedStore(container);
       const paypal = fakePayPal();

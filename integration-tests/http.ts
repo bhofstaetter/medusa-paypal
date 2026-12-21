@@ -42,6 +42,7 @@ export const medusaErrorBody = z.looseObject({
 export const completionBody = z.looseObject({ type: z.string() });
 export const orderBody = z.looseObject({ order: idOnly });
 export const cartBody = z.looseObject({ cart: idOnly });
+export const collectionId = z.looseObject({ payment_collection: idOnly });
 export const paymentCollectionBody = z.looseObject({
   payment_collection: z.looseObject({ id: z.string(), payment_sessions: z.array(sessionBody) }),
 });
