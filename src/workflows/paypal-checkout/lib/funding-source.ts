@@ -1,47 +1,28 @@
 import type {
-  BigNumberInput,
   ILockingModule,
   IPaymentModuleService,
   Logger,
+  PaymentSessionDTO,
   RemoteQueryFunction,
 } from '@medusajs/framework/types';
 import { z } from '@medusajs/framework/zod';
 
 import { errorMessageOf } from '../../../providers/paypal/client';
-import { QueriedMoney } from '../../../shared/queried-money';
+import type { QueriedRow } from '../../../shared/queried-money';
 import { executeLocked } from './execute-locked';
+import { PaymentSession } from './payment-matches-cart';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
-type Session = {
-  id: string;
-  provider_id: string;
-  status: string;
-  amount: BigNumberInput;
-  currency_code: string;
-  data?: Record<string, unknown> | null;
-};
-const CartSessionsRow = z
+const SessionToUpdate = PaymentSession.extend({ status: z.string() }) satisfies z.ZodType<
+  QueriedRow<Pick<PaymentSessionDTO, 'status'>>
+>;
+const CartSessionsToUpdate = z
   .object({
-    payment_collection: z
-      .object({
-        payment_sessions: z
-          .array(
-            z
-              .object({
-                id: z.string(),
-                provider_id: z.string(),
-                status: z.string(),
-                amount: QueriedMoney,
-                currency_code: z.string(),
-                data: z.record(z.string(), z.unknown()).nullish(),
-              })
-              .nullable(),
-          )
-          .nullish(),
-      })
-      .nullish(),
+    payment_collection: z.object({ payment_sessions: z.array(SessionToUpdate.nullable()).nullish() }).nullish(),
   })
   .optional();
+
+type Session = z.infer<typeof SessionToUpdate>;
 
 type Deps = { payment: IPaymentModuleService; logger: Pick<Logger, 'warn'> };
 
@@ -117,7 +98,7 @@ export async function recordCartFundingSource(
           ],
           filters: { id: cartId },
         });
-        await record(deps, CartSessionsRow.parse(data[0])?.payment_collection?.payment_sessions, fundingSource);
+        await record(deps, CartSessionsToUpdate.parse(data[0])?.payment_collection?.payment_sessions, fundingSource);
       },
       { timeout: LOCK_TIMEOUT_SECONDS },
     );

@@ -98,19 +98,19 @@ const filesOf = (kind: 'steps' | 'workflows') =>
           .map((file) => ({ domain, path: join(folder, file), source: readFileSync(join(folder, file), 'utf8') }))
       : [];
   });
+const workflowNameOf = (exported: unknown): string[] => {
+  const name: unknown =
+    typeof exported === 'function' && 'getName' in exported && typeof exported.getName === 'function'
+      ? Reflect.apply(exported.getName, exported, [])
+      : undefined;
+  return typeof name === 'string' ? [name] : [];
+};
 const CART_AND_PAYMENT_WORKFLOWS = [
   ...new Set(
     filesOf('workflows')
       .filter(({ domain, source }) => SCANNED_DOMAINS.has(domain) || CART_OR_PAYMENT_COLLECTION.test(source))
       .flatMap(({ path }) => Object.values(ModuleExports.parse(nodeRequire(path))))
-      .flatMap((exported) => {
-        // an exported workflow is a function with getName(); ids, steps and helpers are not
-        const name: unknown =
-          typeof exported === 'function' && 'getName' in exported && typeof exported.getName === 'function'
-            ? Reflect.apply(exported.getName, exported, [])
-            : undefined;
-        return typeof name === 'string' ? [name] : [];
-      }),
+      .flatMap(workflowNameOf),
   ),
 ];
 // Every step file of the cart, line item, payment session and payment folders, so a step that only names Modules.PAYMENT
@@ -178,8 +178,7 @@ const workflowsRunning = (seeds: string[]) => {
     ([id, workflow]) => [id, JSON.stringify(workflow.flow_)] as const,
   );
   const found = new Set(seeds);
-  // a nested workflow shows up as <id>-as-step, so follow the ids until nothing new turns up; a bare id may be a step of
-  // the same name (update-cart-promotions), so only the seeds match bare
+  // Medusa names a nested workflow <id>-as-step; a bare id may be a step of the same name (update-cart-promotions)
   for (let grew = true; grew;) {
     grew = false;
     for (const [id, flow] of flows) {
@@ -260,7 +259,6 @@ describe('locked workflows follow Medusa', () => {
     ).toEqual([]);
   });
 
-  // a workflow elsewhere that runs a cart or payment collection step without naming the module itself
   it('rejects every workflow that runs a core-flows step writing a cart or a payment collection, except the open ones', () => {
     const withStep = [...registeredWorkflows()]
       .filter(([, workflow]) =>
@@ -268,8 +266,7 @@ describe('locked workflows follow Medusa', () => {
         CART_OR_PAYMENT_COLLECTION_STEPS.some((step) => JSON.stringify(workflow.flow_).includes(`"${step}"`)),
       )
       .map(([id]) => id);
-    // a parent that runs such a workflow as a nested step writes the same cart or collection
-    const running = workflowsRunning(withStep);
+    const writersWithTheirParents = workflowsRunning(withStep);
 
     expect(CART_OR_PAYMENT_COLLECTION_STEPS).toEqual(
       expect.arrayContaining([
@@ -281,9 +278,13 @@ describe('locked workflows follow Medusa', () => {
         'delete-payment-sessions',
       ]),
     );
-    expect(running).toEqual(expect.arrayContaining(['update-cart', 'complete-cart', 'create-payment-sessions']));
+    expect(writersWithTheirParents).toEqual(
+      expect.arrayContaining(['update-cart', 'complete-cart', 'create-payment-sessions']),
+    );
     expect(
-      running.filter((id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
+      writersWithTheirParents.filter(
+        (id) => !OPEN_ON_PURPOSE.has(id) && !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id),
+      ),
     ).toEqual([]);
   });
 

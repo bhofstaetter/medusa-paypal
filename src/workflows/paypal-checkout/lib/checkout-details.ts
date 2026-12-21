@@ -24,7 +24,7 @@ const CartOfCollection = z.object({
   discount_total: QueriedMoney,
 });
 
-const CollectionCartRow = z.object({ cart: z.unknown().optional() }).optional();
+const CollectionWithCart = z.object({ cart: z.unknown().optional() }).optional();
 
 const CART_FIELDS = [
   'shipping_address.*',
@@ -47,7 +47,7 @@ async function findCartOfCollection(query: Pick<RemoteQueryFunction, 'graph'>, p
     fields: CART_FIELDS.map((field) => `cart.${field}`),
     filters: { id: paymentCollectionId },
   });
-  const cart = CollectionCartRow.parse(data[0])?.cart;
+  const cart = CollectionWithCart.parse(data[0])?.cart;
   return cart ? CartOfCollection.parse(cart) : undefined;
 }
 

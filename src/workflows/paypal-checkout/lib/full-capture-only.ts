@@ -1,15 +1,17 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type { CaptureDTO, PaymentDTO, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { QueriedMoney } from '../../../shared/queried-money';
+import type { Nullish, QueriedRow } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
+const CapturedAmount = z.object({ amount: QueriedMoney }) satisfies z.ZodType<QueriedRow<Pick<CaptureDTO, 'amount'>>>;
 const PaymentToCapture = z.object({
   provider_id: z.string().nullish(),
   amount: QueriedMoney,
-  captures: z.array(z.object({ amount: QueriedMoney }).nullable()).nullish(),
-});
+  captures: z.array(CapturedAmount.nullable()).nullish(),
+}) satisfies z.ZodType<Nullish<Pick<PaymentDTO, 'provider_id'>> & QueriedRow<Pick<PaymentDTO, 'amount'>>>;
 
 async function findPaymentToCapture(
   query: Pick<RemoteQueryFunction, 'graph'>,

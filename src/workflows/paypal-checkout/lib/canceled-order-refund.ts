@@ -1,4 +1,4 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type { OrderDTO, OrderTransactionDTO, RefundDTO, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, OrderStatus, PaymentEvents } from '@medusajs/framework/utils';
 import { WorkflowResponse, createWorkflow, transform, when } from '@medusajs/framework/workflows-sdk';
 import { z } from '@medusajs/framework/zod';
@@ -11,22 +11,26 @@ import {
 } from '@medusajs/medusa/core-flows';
 import type { RefundPaymentWorkflowInput } from '@medusajs/medusa/core-flows';
 
+import type { Nullish } from '../../../shared/queried-money';
+
 const PaymentOrderStatus = z
   .object({ payment_collection: z.object({ order: z.object({ status: z.unknown().optional() }).nullish() }) })
   .optional();
 
+const EarlierRefund = z.object({ id: z.string(), idempotency_key: z.string().nullish() }) satisfies z.ZodType<
+  Pick<RefundDTO, 'id' | 'idempotency_key'>
+>;
+const OrderTransaction = z.object({
+  reference: z.string().nullish(),
+  reference_id: z.string().nullish(),
+}) satisfies z.ZodType<Nullish<Pick<OrderTransactionDTO, 'reference' | 'reference_id'>>>;
+const RefundedOrder = z.object({
+  id: z.string().optional(),
+  transactions: z.array(OrderTransaction.nullable()).nullish(),
+}) satisfies z.ZodType<Partial<Pick<OrderDTO, 'id'>>>;
 const PaymentBeforeRefund = z.object({
-  refunds: z.array(z.object({ id: z.string(), idempotency_key: z.string().nullish() }).nullable()),
-  payment_collection: z.object({
-    order: z
-      .object({
-        id: z.string().optional(),
-        transactions: z
-          .array(z.object({ reference: z.string().nullish(), reference_id: z.string().nullish() }).nullable())
-          .nullish(),
-      })
-      .nullish(),
-  }),
+  refunds: z.array(EarlierRefund.nullable()),
+  payment_collection: z.object({ order: RefundedOrder.nullish() }),
 });
 
 export async function isOrderOfPaymentCanceled(query: Pick<RemoteQueryFunction, 'graph'>, paymentId: string) {
@@ -67,13 +71,13 @@ export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
         }),
     );
     const payment = refundPaymentStep(input);
-    const transactions = transform({ input, queried, payment }, (data) => {
-      const before = PaymentBeforeRefund.parse(data.queried.data);
-      const orderId = before.payment_collection.order?.id;
+    const before = transform({ queried }, (data) => PaymentBeforeRefund.parse(data.queried.data));
+    const transactions = transform({ input, before, payment }, (data) => {
+      const orderId = data.before.payment_collection.order?.id;
       if (orderId === undefined) {
         return [];
       }
-      const earlierRefundIds = new Set(before.refunds.map((refund) => refund?.id));
+      const earlierRefundIds = new Set(data.before.refunds.map((refund) => refund?.id));
       return (data.payment.refunds ?? [])
         .filter(
           (refund) =>
@@ -90,11 +94,10 @@ export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
     });
     addOrderTransactionStep(transactions);
     // as refundPaymentWorkflow (refund-payment.js 2.24.1:155): a replay is a run whose refund was already booked in the order
-    const refundedNow = transform({ input, queried }, (data) => {
-      const before = PaymentBeforeRefund.parse(data.queried.data);
+    const refundedNow = transform({ input, before }, (data) => {
       const key = data.input.idempotency_key;
-      const earlier = before.refunds.find((refund) => key !== undefined && refund?.idempotency_key === key);
-      const booked = (before.payment_collection.order?.transactions ?? []).some(
+      const earlier = data.before.refunds.find((refund) => key !== undefined && refund?.idempotency_key === key);
+      const booked = (data.before.payment_collection.order?.transactions ?? []).some(
         (trx) => trx?.reference === 'refund' && trx.reference_id === earlier?.id,
       );
       return earlier === undefined || !booked;

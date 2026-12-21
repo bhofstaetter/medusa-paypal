@@ -1,33 +1,32 @@
-import type { ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  ILockingModule,
+  PaymentCollectionDTO,
+  PaymentSessionDTO,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { PaymentCollectionStatus, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
+import type { Nullish, QueriedRow } from '../../../shared/queried-money';
 import { completionLockKeyOf } from './completion-lock';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
-const OrderCollectionsRow = z
-  .object({
-    payment_collections: z
-      .array(
-        z
-          .object({
-            id: z.string().nullish(),
-            status: z.string(),
-            payment_sessions: z
-              .array(
-                z
-                  .object({ id: z.string().nullish(), provider_id: z.string().nullish(), status: z.string() })
-                  .nullable(),
-              )
-              .nullish(),
-          })
-          .nullable(),
-      )
-      .nullish(),
-  })
-  .optional();
+
+const CollectionSession = z.object({
+  id: z.string().nullish(),
+  provider_id: z.string().nullish(),
+  status: z.string(),
+}) satisfies z.ZodType<
+  Nullish<Pick<PaymentSessionDTO, 'id' | 'provider_id'>> & QueriedRow<Pick<PaymentSessionDTO, 'status'>>
+>;
+const OpenCollection = z.object({
+  id: z.string().nullish(),
+  status: z.string(),
+  payment_sessions: z.array(CollectionSession.nullable()).nullish(),
+}) satisfies z.ZodType<Nullish<Pick<PaymentCollectionDTO, 'id'>> & QueriedRow<Pick<PaymentCollectionDTO, 'status'>>>;
+const OrderCollectionsRow = z.object({ payment_collections: z.array(OpenCollection.nullable()).nullish() }).optional();
 
 const OPEN_COLLECTION_STATUSES = new Set<string>([PaymentCollectionStatus.NOT_PAID, PaymentCollectionStatus.AWAITING]);
 const SETTLED_SESSION_STATUSES = new Set<string>([PaymentSessionStatus.AUTHORIZED, PaymentSessionStatus.CAPTURED]);
