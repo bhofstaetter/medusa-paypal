@@ -9,7 +9,7 @@ export const OrderItemRow = z
   .object({
     id: z.string(),
     title: z.string().nullish(),
-    quantity: z.number().nullish(),
+    quantity: QueriedMoney.nullish(),
     total: QueriedMoney.nullish(),
   })
   .nullable() satisfies z.ZodType<
@@ -27,7 +27,7 @@ export function paymentLinkItemsOf(
           {
             id: item.id,
             title: item.title ?? '',
-            quantity: item.quantity ?? 0,
+            quantity: new BigNumber(item.quantity ?? 0).numeric,
             total: new BigNumber(item.total ?? 0).numeric,
           },
         ]
