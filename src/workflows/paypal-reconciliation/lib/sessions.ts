@@ -105,6 +105,49 @@ function paypalIdsOf(...sources: (Record<string, unknown> | undefined)[]): strin
   return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id !== ''))];
 }
 
+type Row = z.infer<typeof SessionRow>;
+
+function isOrderCanceled(order: Row['payment_collection']['order']) {
+  return order?.status === 'canceled' || (order?.canceled_at ?? null) !== null;
+}
+
+function orderStateOf(order: Row['payment_collection']['order']) {
+  return {
+    order_id: order?.id ?? null,
+    order_canceled: isOrderCanceled(order),
+    order_status: order?.status ?? null,
+    order_canceled_at: asDate(order?.canceled_at),
+    order_capture_ids: captureTransactionIdsOf(order?.transactions),
+  };
+}
+
+function sessionStateOf(row: Row): SessionState {
+  const orderId = row.data['paypal_order_id'];
+  const paymentData = row.payment?.data ?? undefined;
+  return {
+    id: row.id,
+    created_at: new Date(row.created_at),
+    paypal_order_id: typeof orderId === 'string' && orderId !== '' ? orderId : null,
+    payment_collection_id: row.payment_collection.id,
+    paypal_ids: paypalIdsOf(row.data, paymentData),
+    ...orderStateOf(row.payment_collection.order),
+    payment_link: isPaymentLinkCollection(row.payment_collection.metadata),
+    payment: row.payment
+      ? {
+          id: row.payment.id,
+          created_at: new Date(row.payment.created_at),
+          currency_code: row.payment.currency_code,
+          captured_at: asDate(row.payment.captured_at),
+          canceled_at: asDate(row.payment.canceled_at),
+          capture_rows: captureRowsOf(row.payment.captures),
+          refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
+          refund_keys: refundKeysOf(row.payment.refunds),
+          refund_ids: refundIdsOf(paymentData),
+        }
+      : null,
+  };
+}
+
 async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, filters: SessionFilters) {
   const { data } = await query.graph({
     entity: 'payment_session',
@@ -132,40 +175,7 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
     ],
     filters: { provider_id: PAYPAL_PROVIDER_ID, ...filters },
   });
-  return SessionRow.array()
-    .parse(data)
-    .map((row): SessionState => {
-      const orderId = row.data['paypal_order_id'];
-      const paymentData = row.payment?.data ?? undefined;
-      return {
-        id: row.id,
-        created_at: new Date(row.created_at),
-        paypal_order_id: typeof orderId === 'string' && orderId !== '' ? orderId : null,
-        payment_collection_id: row.payment_collection.id,
-        paypal_ids: paypalIdsOf(row.data, paymentData),
-        order_id: row.payment_collection.order?.id ?? null,
-        order_canceled:
-          row.payment_collection.order?.status === 'canceled' ||
-          (row.payment_collection.order?.canceled_at ?? null) !== null,
-        order_status: row.payment_collection.order?.status ?? null,
-        order_canceled_at: asDate(row.payment_collection.order?.canceled_at),
-        order_capture_ids: captureTransactionIdsOf(row.payment_collection.order?.transactions),
-        payment_link: isPaymentLinkCollection(row.payment_collection.metadata),
-        payment: row.payment
-          ? {
-              id: row.payment.id,
-              created_at: new Date(row.payment.created_at),
-              currency_code: row.payment.currency_code,
-              captured_at: asDate(row.payment.captured_at),
-              canceled_at: asDate(row.payment.canceled_at),
-              capture_rows: captureRowsOf(row.payment.captures),
-              refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
-              refund_keys: refundKeysOf(row.payment.refunds),
-              refund_ids: refundIdsOf(paymentData),
-            }
-          : null,
-      };
-    });
+  return SessionRow.array().parse(data).map(sessionStateOf);
 }
 
 export async function findPayPalSession(query: Pick<RemoteQueryFunction, 'graph'>, id: string) {

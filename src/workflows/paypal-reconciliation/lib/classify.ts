@@ -52,21 +52,48 @@ export function refundsToRecordOf(session: SessionState, order: PayPalOrderState
   return candidateTotal <= unrecorded + REFUND_TOLERANCE ? candidates : [];
 }
 
-export function classify(session: SessionState, order: PayPalOrderState, now: Date): FindingKind[] {
-  const {
-    activeAuthorization,
-    deadAuthorization,
-    holdingCapture,
-    settledCapture,
-    paidCapture,
-    pendingPayment,
-    refundedAmount,
-  } = paypalFactsOf(order);
+function medusaPaymentStateOf(session: SessionState) {
   const { payment } = session;
   const hasOrder = session.order_id !== null;
   const canceled = (payment?.canceled_at ?? null) !== null;
   const captured = (payment?.captured_at ?? null) !== null;
   const medusaAuthorized = payment !== null && !captured && !canceled;
+  return { payment, hasOrder, canceled, captured, medusaAuthorized };
+}
+
+function unrefundedCaptureOf(
+  settledCapture: ReturnType<typeof paypalFactsOf>['settledCapture'],
+  payment: SessionState['payment'],
+) {
+  return (
+    settledCapture !== undefined &&
+    settledCapture.status !== 'REFUNDED' &&
+    settledCapture.amount !== undefined &&
+    Number(settledCapture.amount.value) > (payment?.refunded_amount ?? 0) + REFUND_TOLERANCE
+  );
+}
+
+function captureRowWithoutTransactionOf(session: SessionState, ageOf: (since: Date) => number) {
+  return session.payment?.capture_rows.find(
+    ({ id, created_at }) =>
+      !session.order_capture_ids.includes(id) && created_at !== null && ageOf(created_at) > HEAL_AFTER_MS,
+  );
+}
+
+function authorizationExpiresAtOf(
+  activeAuthorization: ReturnType<typeof paypalFactsOf>['activeAuthorization'],
+  authorizedSince: Date,
+) {
+  return activeAuthorization?.expiration_time
+    ? new Date(activeAuthorization.expiration_time)
+    : new Date(authorizedSince.getTime() + AUTHORIZATION_HONOR_MS);
+}
+
+function classificationOf(session: SessionState, order: PayPalOrderState, now: Date) {
+  const facts = paypalFactsOf(order);
+  const { activeAuthorization, deadAuthorization, settledCapture } = facts;
+  const medusa = medusaPaymentStateOf(session);
+  const { payment, medusaAuthorized } = medusa;
   const authorizationLost = deadAuthorization || order.status === 'VOIDED';
   const lostAtPayPal =
     medusaAuthorized && !session.order_canceled && !activeAuthorization && !settledCapture && authorizationLost;
@@ -74,60 +101,125 @@ export function classify(session: SessionState, order: PayPalOrderState, now: Da
   const sinceOf = (event: { create_time?: string } | undefined) =>
     new Date(event?.create_time ?? payment?.created_at ?? session.created_at);
   const authorizedSince = sinceOf(activeAuthorization);
+  return {
+    ...facts,
+    ...medusa,
+    session,
+    now,
+    lostAtPayPal,
+    ageOf,
+    sinceOf,
+    authorizedSince,
+    unrefundedCapture: unrefundedCaptureOf(settledCapture, payment),
+    createdAuthorization: activeAuthorization?.status === 'CREATED' ? activeAuthorization : undefined,
+    captureRowWithoutTransaction: captureRowWithoutTransactionOf(session, ageOf),
+    expiresAt: authorizationExpiresAtOf(activeAuthorization, authorizedSince),
+  };
+}
 
-  const unrefundedCapture =
-    settledCapture !== undefined &&
-    settledCapture.status !== 'REFUNDED' &&
-    settledCapture.amount !== undefined &&
-    Number(settledCapture.amount.value) > (payment?.refunded_amount ?? 0) + REFUND_TOLERANCE;
+type Classification = ReturnType<typeof classificationOf>;
+type FindingRule = (classification: Classification) => FindingKind | undefined;
 
-  const findings: FindingKind[] = [];
-  const createdAuthorization = activeAuthorization?.status === 'CREATED' ? activeAuthorization : undefined;
-  if (!hasOrder && !captured && createdAuthorization && !holdingCapture && ageOf(authorizedSince) > HEAL_AFTER_MS) {
-    findings.push('authorization-without-order');
-  }
-  if (!hasOrder && !canceled && paidCapture && ageOf(sinceOf(paidCapture)) > HEAL_AFTER_MS) {
-    findings.push('capture-without-order');
-  }
-  if (!hasOrder && !canceled && !paidCapture && pendingPayment && ageOf(sinceOf(pendingPayment)) > HEAL_AFTER_MS) {
-    findings.push('payment-pending-without-order');
-  }
+const authorizationWithoutOrderFinding: FindingRule = ({
+  hasOrder,
+  captured,
+  createdAuthorization,
+  holdingCapture,
+  ageOf,
+  authorizedSince,
+}) =>
+  !hasOrder && !captured && createdAuthorization && !holdingCapture && ageOf(authorizedSince) > HEAL_AFTER_MS
+    ? 'authorization-without-order'
+    : undefined;
+
+const captureWithoutOrderFinding: FindingRule = ({ hasOrder, canceled, paidCapture, ageOf, sinceOf }) =>
+  !hasOrder && !canceled && paidCapture && ageOf(sinceOf(paidCapture)) > HEAL_AFTER_MS
+    ? 'capture-without-order'
+    : undefined;
+
+const paymentPendingWithoutOrderFinding: FindingRule = ({
+  hasOrder,
+  canceled,
+  paidCapture,
+  pendingPayment,
+  ageOf,
+  sinceOf,
+}) =>
+  !hasOrder && !canceled && !paidCapture && pendingPayment && ageOf(sinceOf(pendingPayment)) > HEAL_AFTER_MS
+    ? 'payment-pending-without-order'
+    : undefined;
+
+const paymentNotRecordedFinding: FindingRule = ({
+  hasOrder,
+  payment,
+  paidCapture,
+  createdAuthorization,
+  ageOf,
+  sinceOf,
+}) => {
   const paypalHoldsMoney = paidCapture ?? createdAuthorization;
-  if (hasOrder && payment === null && paypalHoldsMoney && ageOf(sinceOf(paypalHoldsMoney)) > HEAL_AFTER_MS) {
-    findings.push('payment-not-recorded');
-  }
-  if (captured && !settledCapture) {
-    findings.push('capture-missing-at-paypal');
-  }
-  if (hasOrder && medusaAuthorized && settledCapture) {
-    findings.push('capture-not-recorded');
-  }
-  const captureRowWithoutTransaction = payment?.capture_rows.find(
-    ({ id, created_at }) =>
-      !session.order_capture_ids.includes(id) && created_at !== null && ageOf(created_at) > HEAL_AFTER_MS,
-  );
-  if (hasOrder && !session.order_canceled && !canceled && captured && paidCapture && captureRowWithoutTransaction) {
-    findings.push('capture-without-order-transaction');
-  }
-  if (payment && refundedAmount > payment.refunded_amount + REFUND_TOLERANCE) {
-    findings.push('refund-not-recorded');
-  }
-  // PENDING already counts as refunded; only FAILED/CANCELLED leaves Medusa's booking uncovered
-  if (payment && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE) {
-    findings.push('refund-missing-at-paypal');
-  }
-  if (session.order_canceled && unrefundedCapture) {
-    findings.push('canceled-order-not-refunded');
-  }
+  return hasOrder && payment === null && paypalHoldsMoney && ageOf(sinceOf(paypalHoldsMoney)) > HEAL_AFTER_MS
+    ? 'payment-not-recorded'
+    : undefined;
+};
+
+const captureMissingAtPayPalFinding: FindingRule = ({ captured, settledCapture }) =>
+  captured && !settledCapture ? 'capture-missing-at-paypal' : undefined;
+
+const captureNotRecordedFinding: FindingRule = ({ hasOrder, medusaAuthorized, settledCapture }) =>
+  hasOrder && medusaAuthorized && settledCapture ? 'capture-not-recorded' : undefined;
+
+const captureWithoutOrderTransactionFinding: FindingRule = ({
+  hasOrder,
+  session,
+  canceled,
+  captured,
+  paidCapture,
+  captureRowWithoutTransaction,
+}) =>
+  hasOrder && !session.order_canceled && !canceled && captured && paidCapture && captureRowWithoutTransaction
+    ? 'capture-without-order-transaction'
+    : undefined;
+
+const refundNotRecordedFinding: FindingRule = ({ payment, refundedAmount }) =>
+  payment && refundedAmount > payment.refunded_amount + REFUND_TOLERANCE ? 'refund-not-recorded' : undefined;
+
+// PENDING already counts as refunded; only FAILED/CANCELLED leaves Medusa's booking uncovered
+const refundMissingAtPayPalFinding: FindingRule = ({ payment, refundedAmount }) =>
+  payment && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE ? 'refund-missing-at-paypal' : undefined;
+
+const canceledOrderNotRefundedFinding: FindingRule = ({ session, unrefundedCapture }) =>
+  session.order_canceled && unrefundedCapture ? 'canceled-order-not-refunded' : undefined;
+
+const authorizationLostAtPayPalFinding: FindingRule = ({ lostAtPayPal, session }) => {
   if (lostAtPayPal) {
-    findings.push(session.payment_link ? 'authorization-lost-at-paypal-payment-link' : 'authorization-lost-at-paypal');
+    return session.payment_link ? 'authorization-lost-at-paypal-payment-link' : 'authorization-lost-at-paypal';
   }
-  if (canceled && holdingCapture) {
-    findings.push('capture-after-cancel');
-  }
-  if (session.order_canceled && medusaAuthorized && activeAuthorization && !holdingCapture && !settledCapture) {
-    findings.push('canceled-order-authorization-open');
-  }
+  return undefined;
+};
+
+const captureAfterCancelFinding: FindingRule = ({ canceled, holdingCapture }) =>
+  canceled && holdingCapture ? 'capture-after-cancel' : undefined;
+
+const canceledOrderAuthorizationOpenFinding: FindingRule = ({
+  session,
+  medusaAuthorized,
+  activeAuthorization,
+  holdingCapture,
+  settledCapture,
+}) =>
+  session.order_canceled && medusaAuthorized && activeAuthorization && !holdingCapture && !settledCapture
+    ? 'canceled-order-authorization-open'
+    : undefined;
+
+const authorizationUncapturedFinding: FindingRule = ({
+  medusaAuthorized,
+  session,
+  holdingCapture,
+  lostAtPayPal,
+  ageOf,
+  authorizedSince,
+}) => {
   if (
     medusaAuthorized &&
     !session.order_canceled &&
@@ -135,11 +227,19 @@ export function classify(session: SessionState, order: PayPalOrderState, now: Da
     !lostAtPayPal &&
     ageOf(authorizedSince) > UNCAPTURED_AFTER_MS
   ) {
-    findings.push(session.payment_link ? 'authorization-uncaptured-payment-link' : 'authorization-uncaptured');
+    return session.payment_link ? 'authorization-uncaptured-payment-link' : 'authorization-uncaptured';
   }
-  const expiresAt = activeAuthorization?.expiration_time
-    ? new Date(activeAuthorization.expiration_time)
-    : new Date(authorizedSince.getTime() + AUTHORIZATION_HONOR_MS);
+  return undefined;
+};
+
+const authorizationExpiringFinding: FindingRule = ({
+  medusaAuthorized,
+  session,
+  holdingCapture,
+  lostAtPayPal,
+  expiresAt,
+  now,
+}) => {
   if (
     medusaAuthorized &&
     !session.order_canceled &&
@@ -147,12 +247,40 @@ export function classify(session: SessionState, order: PayPalOrderState, now: Da
     !lostAtPayPal &&
     expiresAt.getTime() - now.getTime() < EXPIRING_WITHIN_MS
   ) {
-    findings.push(session.payment_link ? 'authorization-expiring-payment-link' : 'authorization-expiring');
+    return session.payment_link ? 'authorization-expiring-payment-link' : 'authorization-expiring';
   }
-  return findings;
+  return undefined;
+};
+
+const FINDING_RULES: FindingRule[] = [
+  authorizationWithoutOrderFinding,
+  captureWithoutOrderFinding,
+  paymentPendingWithoutOrderFinding,
+  paymentNotRecordedFinding,
+  captureMissingAtPayPalFinding,
+  captureNotRecordedFinding,
+  captureWithoutOrderTransactionFinding,
+  refundNotRecordedFinding,
+  refundMissingAtPayPalFinding,
+  canceledOrderNotRefundedFinding,
+  authorizationLostAtPayPalFinding,
+  captureAfterCancelFinding,
+  canceledOrderAuthorizationOpenFinding,
+  authorizationUncapturedFinding,
+  authorizationExpiringFinding,
+];
+
+export function classify(session: SessionState, order: PayPalOrderState, now: Date): FindingKind[] {
+  const classification = classificationOf(session, order, now);
+  return FINDING_RULES.flatMap((rule) => rule(classification) ?? []);
 }
 
 export type CanceledOrderVoidVerdict = 'void' | 'wait' | 'report';
+
+function hasOnlyCreatedAuthorization(order: PayPalOrderState) {
+  const { authorizations = [], captures = [] } = order.purchase_units?.[0]?.payments ?? {};
+  return captures.length === 0 && authorizations.length === 1 && authorizations[0]?.status === 'CREATED';
+}
 
 export function canceledOrderVoidVerdictOf(
   session: SessionState,
@@ -160,15 +288,12 @@ export function canceledOrderVoidVerdictOf(
   now: Date,
 ): CanceledOrderVoidVerdict {
   const { payment, order_canceled_at: canceledAt } = session;
-  const { authorizations = [], captures = [] } = order.purchase_units?.[0]?.payments ?? {};
   const voidable =
     session.order_status === 'canceled' &&
     canceledAt !== null &&
     payment?.captured_at === null &&
     payment.canceled_at === null &&
-    captures.length === 0 &&
-    authorizations.length === 1 &&
-    authorizations[0]?.status === 'CREATED';
+    hasOnlyCreatedAuthorization(order);
   if (!voidable) {
     return 'report';
   }

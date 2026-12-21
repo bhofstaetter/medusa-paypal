@@ -341,7 +341,7 @@
       },
       "plugins": ["vitest"]
     },
-    // geparkt (28): eslint/complexity
+    // geparkt (23): eslint/complexity
     {
       "files": [
         "src/providers/paypal/*",
@@ -349,7 +349,6 @@
         "src/providers/paypal/lib/*",
         "src/workflows/payment-links/lib/*",
         "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-notifications/__tests__/*",
         "src/workflows/paypal-reconciliation/*",
         "src/workflows/paypal-reconciliation/lib/*"
       ],
@@ -357,14 +356,13 @@
         "eslint/complexity": "off"
       }
     },
-    // geparkt (8): eslint/max-lines-per-function
+    // geparkt (6): eslint/max-lines-per-function
     {
       "files": [
         "integration-tests/*",
         "src/providers/paypal/__tests__/recorder/*",
         "src/providers/paypal/lib/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-reconciliation/lib/*"
+        "src/workflows/paypal-checkout/lib/*"
       ],
       "rules": {
         "eslint/max-lines-per-function": "off"

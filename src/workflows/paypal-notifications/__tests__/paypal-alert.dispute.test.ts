@@ -9,16 +9,17 @@ describe('dispute alert', () => {
       'ops@example.com',
       'de',
     );
+    const text = mail?.data?.['text'];
 
-    expect(mail?.data?.['text']).toEqual(expect.stringContaining('Käufer hat bei PayPal einen Streitfall eröffnet'));
-    expect(mail?.data?.['text']).toEqual(expect.stringContaining('nicht versenden'));
-    expect(mail?.data?.['text']).toEqual(
+    expect(text).toEqual(expect.stringContaining('Käufer hat bei PayPal einen Streitfall eröffnet'));
+    expect(text).toEqual(expect.stringContaining('nicht versenden'));
+    expect(text).toEqual(
       expect.stringContaining(
         'Die Bestellung bis zur Klärung weder stornieren (das erstattet) noch im Admin erstatten; den Fall in PayPal führen und die Bestellung mit einer Notiz kennzeichnen.',
       ),
     );
-    expect(mail?.data?.['text']).toEqual(expect.stringContaining('fristgerecht'));
-    expect(mail?.data?.['text']).toEqual(expect.stringContaining('Versandnachweis'));
-    expect(mail?.data?.['text']).toEqual(expect.stringContaining('capture_id: CAP1'));
+    expect(text).toEqual(expect.stringContaining('fristgerecht'));
+    expect(text).toEqual(expect.stringContaining('Versandnachweis'));
+    expect(text).toEqual(expect.stringContaining('capture_id: CAP1'));
   });
 });
