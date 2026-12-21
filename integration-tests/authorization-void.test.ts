@@ -31,6 +31,7 @@ import {
   startPayPalSession,
 } from './helpers';
 import { apiOf, completionBody } from './http';
+import { advisoryLocksByKeyOf, advisoryLocksOf } from './lock-holders';
 
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
@@ -110,26 +111,30 @@ medusaIntegrationTestRunner({
       });
     });
 
-    function lockRecorder(keys: string[]) {
+    async function lockRecorder(keys: string[]) {
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
+      const advisoryLocks = await advisoryLocksByKeyOf(getContainer(), keys);
       // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
       const acquire = vi.spyOn(locking, 'acquire');
-      const isHeld = (key: string) =>
+      const isRefused = (key: string) =>
         locking.acquire(key, { ownerId: PROBE }).then(
           async () => !(await locking.release(key, { ownerId: PROBE })),
           () => true,
         );
       return {
         held: async () => {
-          const held = await Promise.all(keys.map(isHeld));
-          return keys.filter((_key, index) => held[index]);
+          const heldAdvisoryLocks = await advisoryLocksOf(getContainer());
+          const refused = await Promise.all(keys.map(isRefused));
+          return keys.filter(
+            (key, index) => refused[index] || advisoryLocks.get(key)?.some((lock) => heldAdvisoryLocks.includes(lock)),
+          );
         },
         acquired: () => acquire.mock.calls.flatMap(([key, args]) => (args?.ownerId === PROBE ? [] : [key])),
       };
     }
 
     async function voidUnderRecordedLocks(paypal: ReturnType<typeof fakePayPal>, keys: string[]) {
-      const locks = lockRecorder(keys);
+      const locks = await lockRecorder(keys);
       const heldAtVoids: string[][] = [];
       authorizeAtPayPal(paypal, 3, async () => void heldAtVoids.push(await locks.held()));
       await reconcile(getContainer());

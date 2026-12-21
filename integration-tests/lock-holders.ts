@@ -1,6 +1,7 @@
 import type { ILockingModule, MedusaContainer } from '@medusajs/framework/types';
-import { Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
+import { z } from '@medusajs/framework/zod';
 
 import {
   acquirePaymentLinkLockStep,
@@ -57,4 +58,24 @@ export async function holdRefundLock(container: MedusaContainer, paymentId: stri
     gate.resolve();
     await run;
   };
+}
+
+const advisoryLockIds = z.object({ rows: z.array(z.object({ id: z.string() })) });
+
+export async function advisoryLocksOf(container: MedusaContainer) {
+  const result: unknown = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).raw(
+    `SELECT classid || ':' || objid AS id FROM pg_locks
+      WHERE locktype = 'advisory' AND granted
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+  );
+  return advisoryLockIds.parse(result).rows.map(({ id }) => id);
+}
+
+export function advisoryLocksByKeyOf(container: MedusaContainer, keys: string[]) {
+  const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+  return keys.reduce(
+    async (earlierKeys, key) =>
+      new Map(await earlierKeys).set(key, await locking.execute(key, () => advisoryLocksOf(container))),
+    Promise.resolve(new Map<string, string[]>()),
+  );
 }
