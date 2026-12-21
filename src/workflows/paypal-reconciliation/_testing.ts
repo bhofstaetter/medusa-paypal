@@ -318,9 +318,6 @@ export function paymentRow(overrides: Row = {}): Row {
 }
 
 export const withOrder = { payment_collection: { id: 'pay_col_1', order: { id: 'order_1' } } };
-export const withCapturedOrder = {
-  payment_collection: { order: { id: 'order_1', transactions: [{ reference: 'capture', reference_id: 'capt_1' }] } },
-};
 export const canceledOrderSince = (hours: number, overrides: Row = {}) => ({
   payment_collection: {
     order: { id: 'order_1', status: 'canceled', canceled_at: HOURS_AGO(hours).toISOString(), ...overrides },
