@@ -90,8 +90,6 @@ describe('startPayPalPayment', () => {
     await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
   });
 
-  // The guard answers before the delete; the provider answers when a capture lands between the guard and the delete
-  // (integration-tests/checkout.test.ts pins both codes over HTTP)
   it.each(['paypal_payment_held', 'payment_session_already_paid'])(
     'returns paymentHeld when the backend refuses a new session with 400 %s',
     async (code) => {
@@ -226,8 +224,6 @@ describe('completePayPalCheckout', () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('cartChanged');
   });
 
-  // The backend never clears the mark: after a capture whose answer was lost, every 400 keeps saying "do not pay again"
-  // while the session stays pending
   it('reports paymentPending for a cart-changed 400 while the session carries the payment mark', async () => {
     cartAnswers({
       cart: {

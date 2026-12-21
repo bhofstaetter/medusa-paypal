@@ -151,7 +151,6 @@ export function lockingOf() {
   const held = new Set<string>();
   const executed: string[] = [];
   return {
-    // a key that is held is refused at once, as a lock whose timeout is over
     execute: async (key: string, job: () => Promise<unknown>) => {
       executed.push(key);
       if (held.has(key)) {
@@ -225,7 +224,7 @@ export const canceledOrderSince = (hours: number, overrides: Row = {}) => ({
 });
 export const withCanceledOrder = canceledOrderSince(2);
 
-type Payments = NonNullable<NonNullable<PayPalOrderState['purchase_units']>[number]['payments']>;
+export type Payments = NonNullable<NonNullable<PayPalOrderState['purchase_units']>[number]['payments']>;
 
 // A recorded PayPal order of this status (unrecordable.ts for states the sandbox does not reach) with the given payments
 export const paypalOrder = (payments: Payments = {}, status = 'COMPLETED') => {
@@ -307,9 +306,10 @@ export function setup(
       return Promise.resolve(new Response(JSON.stringify(recordedBody('order-created', 'token'))));
     }
     const order = Object.entries(orders).find(([id]) => url.endsWith(`/v2/checkout/orders/${id}`))?.[1];
-    // The only POST is the void of an authorization, answered as recorded in void-authorization
-    if (init.method === 'POST') {
-      return Promise.resolve(new Response(null, { status: recordedReply('void-authorization', 'void').status }));
+    const isVoidAuthorization = init.method === 'POST';
+    if (isVoidAuthorization) {
+      const voidReply = recordedReply('void-authorization', 'void');
+      return Promise.resolve(new Response(null, { status: voidReply.status }));
     }
     return Promise.resolve(
       typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order)),

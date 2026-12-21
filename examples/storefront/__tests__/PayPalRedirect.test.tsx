@@ -105,7 +105,6 @@ describe('PayPalRedirect', () => {
   });
 });
 
-// Stryker turns the effect's [] into a constant non-empty list; both keep one listener across renders, as this shows
 it('keeps one pageshow listener across renders', () => {
   cleanup();
   vi.stubGlobal('location', { assign, reload });

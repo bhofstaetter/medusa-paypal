@@ -73,7 +73,6 @@ module.exports = defineConfig({
                     webhook_id: process.env.PAYPAL_WEBHOOK_ID,
                     environment: process.env.PAYPAL_ENVIRONMENT,
                     auto_capture: flagOf('PAYPAL_AUTO_CAPTURE', process.env.PAYPAL_AUTO_CAPTURE) ?? true,
-                    // Optional, see docs/setup.md#provider-options; for example PAYPAL_DISABLE_FUNDING=paylater,credit
                     disable_funding: process.env.PAYPAL_DISABLE_FUNDING
                       ? process.env.PAYPAL_DISABLE_FUNDING.split(',')
                       : undefined,

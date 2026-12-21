@@ -96,7 +96,6 @@ describe('classifyTransactions captures', () => {
   });
 
   it('ignores a capture without status', () => {
-    // PayPal always sends a status; the plugin must still not name such a row
     expect(classifyTransactions([withoutField(captureTransactionOf('S'), 'transaction_status')], NONE, NOW)).toEqual(
       [],
     );

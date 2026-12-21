@@ -18,6 +18,7 @@ import {
   setup,
   withOrder,
 } from '../_testing';
+import type { Payments } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 const capturedAt = HOURS_AGO(4).toISOString();
@@ -25,9 +26,9 @@ const captured = paymentRow({ captured_at: capturedAt });
 const canceled = paymentRow({ canceled_at: capturedAt });
 const old = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: HOURS_AGO(60).toISOString(), ...overrides });
-// Deliberately partial: an authorization PayPal sent without its times
-const undated = (status: string) => {
-  const recorded: ReturnType<typeof authorization> & { expiration_time?: string } = authorization(status);
+const authorizationWithoutTimes = (status: string) => {
+  const recorded: ReturnType<typeof authorization> &
+    Pick<NonNullable<Payments['authorizations']>[number], 'expiration_time'> = authorization(status);
   const { create_time: _created, expiration_time: _expires, ...rest } = recorded;
   return rest;
 };
@@ -50,13 +51,13 @@ const CASES: [name: string, row: Record<string, unknown>, order: object, outcome
   [
     'h: stays quiet at exactly two days',
     sessionRow({ payment: paymentRow({ created_at: HOURS_AGO(48).toISOString() }), ...withOrder }),
-    paypalOrder({ authorizations: [undated('CREATED')] }),
+    paypalOrder({ authorizations: [authorizationWithoutTimes('CREATED')] }),
     [],
   ],
   [
     'h: warns just after two days measured from the payment',
     sessionRow({ payment: paymentRow({ created_at: HOURS_AGO(49).toISOString() }), ...withOrder }),
-    paypalOrder({ authorizations: [undated('CREATED')] }),
+    paypalOrder({ authorizations: [authorizationWithoutTimes('CREATED')] }),
     ['warn'],
   ],
   [
