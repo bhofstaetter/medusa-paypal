@@ -178,12 +178,19 @@ export function findPayPalSessionsByPayPalIds(query: Pick<RemoteQueryFunction, '
 function isInOldWindows({ created_at, payment, order_id }: SessionState, now: Date) {
   const age = now.getTime() - created_at.getTime();
   const lookback = payment === null && order_id === null ? UNPAID_LOOKBACK_MS : LOOKBACK_MS;
+  return (
+    age <= PAID_LOOKBACK_MS &&
+    (age <= lookback || (payment?.captured_at ?? null) !== null || wasCanceledRecently(payment, now))
+  );
+}
+
+function wasCanceledRecently(payment: SessionState['payment'], now: Date) {
   // A late capture on an abandoned payment must still be found
-  const canceledRecently =
+  return (
     payment?.canceled_at !== null &&
     payment?.canceled_at !== undefined &&
-    now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS;
-  return age <= PAID_LOOKBACK_MS && (age <= lookback || (payment?.captured_at ?? null) !== null || canceledRecently);
+    now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS
+  );
 }
 
 function sweepRangesOf(now: Date) {

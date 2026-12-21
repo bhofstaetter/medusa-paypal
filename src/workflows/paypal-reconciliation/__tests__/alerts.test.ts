@@ -173,7 +173,7 @@ describe('paypal.alert events of the reconciliation', () => {
       string,
       string,
       Parameters<typeof sessionRow>[0],
-      NonNullable<Parameters<typeof paypalOrder>[0]>['refunds'],
+      NonNullable<NonNullable<Parameters<typeof paypalOrder>[0]>['refunds']>,
       string,
     ]
   >([
