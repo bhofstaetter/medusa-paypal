@@ -397,6 +397,18 @@ describe('Transaction Search answers that do not have the shape reconciliation r
     expect(paths(calls)).toEqual([searchRoute(1), searchRoute(2), historyRoute(1)]);
   });
 
+  it.each([
+    ['without transaction details', ['transaction_details']],
+    ['with a row without transaction info', ['transaction_details', 0, 'transaction_info']],
+  ])('reads a page %s as PayPal sends it, without an error', async (_name, path) => {
+    const calls = unchecked({ [searchRoute(1)]: { body: brokenAt(recordedSearchPage([transaction()]), path, null) } });
+
+    const logs = await run([]);
+
+    expect(logs).toEqual([]);
+    expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1)]);
+  });
+
   it('logs the page and looks up nothing when a row has no transaction id', async () => {
     const rowId = ['transaction_details', 0, 'transaction_info', 'transaction_id'];
     const calls = unchecked({ [searchRoute(1)]: { body: brokenAt(recordedSearchPage([transaction()]), rowId) } });

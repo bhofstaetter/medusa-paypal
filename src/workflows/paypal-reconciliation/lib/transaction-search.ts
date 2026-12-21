@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { PayPalApiError, PayPalClient, errorMessageOf, pathId } from '../../../providers/paypal/client';
 import { emitPayPalAlert } from '../../paypal-checkout';
 import { findPayPalSessionsByIds, findPayPalSessionsByPayPalIds } from './sessions';
-import { classifyTransactions, isExplainedBy, latestVersionsOf, sessionIdOf } from './transactions';
+import { classifyTransactions, isAlreadyBookedInMedusa, latestVersionsOf, sessionIdOf } from './transactions';
 import { AuthorizationStatus, SearchPage } from './types';
 import type { SessionState, TransactionFinding, TransactionInfo } from './types';
 
@@ -180,7 +180,7 @@ export async function changedSessionsOf(
   const changed = new Map<string, SessionState>();
   for (const transaction of transactions) {
     const session = sessionOf(transaction, byId, byPayPalId);
-    if (session && !isExplainedBy(transaction, session)) {
+    if (session && !isAlreadyBookedInMedusa(transaction, session)) {
       changed.set(session.id, session);
     }
   }

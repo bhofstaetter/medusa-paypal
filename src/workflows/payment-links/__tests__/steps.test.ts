@@ -160,10 +160,10 @@ describe('reusablePaymentLinkSessionStep', () => {
     await expect(run([session()])).resolves.toBeNull();
   });
 
-  it('fails instead of handing out a new session when the PayPal order has no status', async () => {
+  it('does not reuse an order whose status PayPal does not send', async () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: brokenAt(recordedOrder('CREATED'), ['status']) } });
 
-    await expect(run([session()])).rejects.toThrow('PayPal get order failed: 200 INVALID_RESPONSE_BODY');
+    await expect(run([session()])).resolves.toBeNull();
   });
 
   it('does not reuse a session that no longer covers the open amount', async () => {

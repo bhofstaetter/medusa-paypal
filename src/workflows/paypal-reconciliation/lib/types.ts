@@ -138,12 +138,12 @@ export type TransactionFinding = {
 };
 
 export const SearchPage = z.looseObject({
-  transaction_details: z.array(z.looseObject({ transaction_info: TransactionInfo.optional() })).optional(),
-  total_pages: z.union([z.number(), z.string()]).optional(),
+  transaction_details: z.array(z.looseObject({ transaction_info: TransactionInfo.nullish() })).nullish(),
+  total_pages: z.union([z.number(), z.string()]).nullish(),
 });
 export const AuthorizationStatus = z.looseObject({ status: z.string().optional() });
 
 export const Webhook = z.looseObject({
-  url: z.string().optional(),
-  event_types: z.array(z.looseObject({ name: z.string() })).optional(),
+  url: z.unknown().optional(),
+  event_types: z.array(z.looseObject({ name: z.unknown().optional() })).optional(),
 });

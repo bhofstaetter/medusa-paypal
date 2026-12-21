@@ -86,19 +86,25 @@ type Authorization = NonNullable<
   NonNullable<NonNullable<z.output<typeof AbandonableOrder>['purchase_units']>[number]['payments']>['authorizations']
 >[number];
 
-function refusalOfAuthorization(authorization: Authorization, now: Date): string | undefined {
-  if (holdsNoMoney(authorization, now)) {
+const unclearStatusRefusalOf = (status: string | undefined) =>
+  `The status of the authorization at PayPal (${status}) is unclear.`;
+
+function refusalOfAuthorization({ status, expiration_time }: Authorization, now: Date): string | undefined {
+  if (status === undefined) {
+    return unclearStatusRefusalOf(status);
+  }
+  if (holdsNoMoney({ status, expiration_time }, now)) {
     return undefined;
   }
-  if (authorization.status === 'CREATED' && Date.parse(authorization.expiration_time ?? '') <= now.getTime()) {
+  if (status === 'CREATED' && Date.parse(expiration_time ?? '') <= now.getTime()) {
     return 'The authorization has expired, but because of possible clock skew it counts as dead only one hour after expiry; try again in an hour.';
   }
-  if (CAPTURED_AUTHORIZATIONS.has(authorization.status)) {
+  if (CAPTURED_AUTHORIZATIONS.has(status)) {
     return 'The authorization has already been (partially) captured at PayPal.';
   }
-  return LIVE_AUTHORIZATIONS.has(authorization.status)
-    ? `The authorization is still valid at PayPal (status ${authorization.status}) and can still be captured. Please trigger the capture.`
-    : `The status of the authorization at PayPal (${authorization.status}) is unclear.`;
+  return LIVE_AUTHORIZATIONS.has(status)
+    ? `The authorization is still valid at PayPal (status ${status}) and can still be captured. Please trigger the capture.`
+    : unclearStatusRefusalOf(status);
 }
 
 export function lostAuthorizationRefusalOf(order: z.output<typeof AbandonableOrder>, now: Date): string | undefined {

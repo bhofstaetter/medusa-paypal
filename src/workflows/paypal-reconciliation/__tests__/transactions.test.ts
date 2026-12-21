@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { transactionOf as recordedTransactionOf } from '../../../providers/paypal/_testing';
 import { paymentStateOf, sessionStateOf } from '../_testing';
 import { HEAL_AFTER_MS } from '../lib/classify';
-import { classifyTransactions, isExplainedBy, latestVersionsOf, sessionIdOf } from '../lib/transactions';
+import { classifyTransactions, isAlreadyBookedInMedusa, latestVersionsOf, sessionIdOf } from '../lib/transactions';
 import type { SessionState, TransactionInfo } from '../lib/types';
 
 const NOW = new Date('2026-01-10T12:00:00Z');
@@ -133,7 +133,7 @@ describe('latestVersionsOf', () => {
   });
 });
 
-describe('isExplainedBy', () => {
+describe('isAlreadyBookedInMedusa', () => {
   const capturedRows = { capture_rows: [{ id: 'capt_1', created_at: agoMs(HEAL_AFTER_MS * 2) }] };
   const captured = sessionStateOf({ order_capture_ids: ['capt_1'], payment: paymentStateOf(capturedRows) });
   const authorized = sessionStateOf({ payment: paymentStateOf({ captured_at: null }) });
@@ -193,7 +193,7 @@ describe('isExplainedBy', () => {
     ['a currency conversion', ['T0200', 'S'], withoutOrder, true],
     ['a reversal', ['T1106', 'S'], captured, false],
   ])('%s', (_name, [code, status], session, explained) => {
-    expect(isExplainedBy(transactionOf(code, status), session)).toBe(explained);
+    expect(isAlreadyBookedInMedusa(transactionOf(code, status), session)).toBe(explained);
   });
 
   // each base row is explained for its session while it has its event code
@@ -201,6 +201,8 @@ describe('isExplainedBy', () => {
     ['a transaction without event code', 'T1300', captured],
     ['a transaction without event code booked like a refund', 'T1107', recorded],
   ])('does not explain %s', (_name, code, session) => {
-    expect(isExplainedBy(withoutField(transactionOf(code, 'S'), 'transaction_event_code'), session)).toBe(false);
+    expect(isAlreadyBookedInMedusa(withoutField(transactionOf(code, 'S'), 'transaction_event_code'), session)).toBe(
+      false,
+    );
   });
 });

@@ -18,7 +18,7 @@ async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: st
   }
   try {
     const order = await client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, {
-      schema: OrderStatus,
+      schema: OrderStatus.partial(),
     });
     return order.status;
   } catch (error) {

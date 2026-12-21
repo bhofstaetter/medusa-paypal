@@ -15,8 +15,6 @@ import { reconcilePayPalPayments } from '../index';
 import { AuthorizationStatus, PayPalOrderState, SearchPage, Webhook } from '../lib/types';
 import { webhookSubscriptionOf } from '../lib/webhook-subscription';
 
-const INVALID = { httpStatus: 200, paypalIssues: ['INVALID_RESPONSE_BODY'] };
-
 describe('reconciliation with a PayPal answer that does not have the shape it reads', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -49,13 +47,24 @@ describe('reconciliation with a PayPal answer that does not have the shape it re
     });
   });
 
-  it('fails the webhook lookup when an event type has no name', async () => {
+  it('counts an event type without name as not sent', async () => {
     const webhook = brokenAt(recordedBody('webhook-lookup', 'get webhook'), ['event_types', 0, 'name']);
     mockPayPal({ 'GET /v1/notifications/webhooks/WH1': { body: webhook } }, { specChecked: false });
 
-    await expect(webhookSubscriptionOf(new PayPalClient('id', 'secret', 'sandbox'), 'WH1')).rejects.toMatchObject(
-      INVALID,
-    );
+    await expect(webhookSubscriptionOf(new PayPalClient('id', 'secret', 'sandbox'), 'WH1')).resolves.toEqual({
+      url: 'https://example.com/paypal-webhook',
+      missing: ['CHECKOUT.ORDER.APPROVED'],
+    });
+  });
+
+  it.each([null, 1, undefined])('passes on the webhook url %s as PayPal sends it', async (url) => {
+    const webhook = brokenAt(recordedBody('webhook-lookup', 'get webhook'), ['url'], url);
+    mockPayPal({ 'GET /v1/notifications/webhooks/WH1': { body: webhook } }, { specChecked: false });
+
+    await expect(webhookSubscriptionOf(new PayPalClient('id', 'secret', 'sandbox'), 'WH1')).resolves.toEqual({
+      url,
+      missing: [],
+    });
   });
 });
 

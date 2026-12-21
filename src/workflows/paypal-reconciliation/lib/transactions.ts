@@ -55,17 +55,19 @@ function isVoidBooked(payment: SessionState['payment']) {
   return payment === null || payment.canceled_at !== null;
 }
 
-// Refunds Medusa made are in the payment data; refunds made in PayPal and booked by the plugin are in the refund keys
-function isRefundBooked(transaction: TransactionInfo, payment: SessionState['payment']) {
-  return (
-    (payment?.refund_ids.includes(transaction.transaction_id) ||
-      payment?.refund_keys.some((key) => recordedRefundIdOf(key) === transaction.transaction_id)) ??
-    false
-  );
+function isRefundMadeByMedusa(transaction: TransactionInfo, payment: SessionState['payment']) {
+  return payment?.refund_ids.includes(transaction.transaction_id);
 }
 
-// True when Medusa already shows what the transaction says, so that reading the PayPal order can find nothing new
-export function isExplainedBy(transaction: TransactionInfo, session: SessionState): boolean {
+function isRefundBookedByPlugin(transaction: TransactionInfo, payment: SessionState['payment']) {
+  return payment?.refund_keys.some((key) => recordedRefundIdOf(key) === transaction.transaction_id);
+}
+
+function isRefundBooked(transaction: TransactionInfo, payment: SessionState['payment']) {
+  return (isRefundMadeByMedusa(transaction, payment) || isRefundBookedByPlugin(transaction, payment)) ?? false;
+}
+
+export function isAlreadyBookedInMedusa(transaction: TransactionInfo, session: SessionState): boolean {
   const code = transaction.transaction_event_code ?? '';
   const status = transaction.transaction_status;
   if (CONVERSION_EVENT_CODE.test(code)) {

@@ -24,7 +24,6 @@ const MISSING_KIND = 'webhook-events-missing';
 // Once a day, in the run of this UTC hour
 const CHECK_HOUR = 0;
 
-// The webhook's URL and the required events it does not send; shared by the daily check and the admin status page
 export async function webhookSubscriptionOf(client: PayPalClient, webhookId: string) {
   const { url, event_types = [] } = await client.request(
     'get webhook',

@@ -287,7 +287,7 @@ describe('abandonTargetOf of a stuck payment whose authorization is gone', () =>
 });
 
 describe('abandonTargetOf with a PayPal answer that does not have the shape it reads', () => {
-  it('refuses as unanswered when the authorization has no status', async () => {
+  it('refuses with an unclear status when the authorization has no status', async () => {
     const authorizationStatus = ['purchase_units', 0, 'payments', 'authorizations', 0, 'status'];
     mockPayPal({
       'GET /v2/checkout/orders/ORDER1': {
@@ -297,7 +297,7 @@ describe('abandonTargetOf with a PayPal answer that does not have the shape it r
     const paypal = new PayPalClient('id', 'secret', 'sandbox');
 
     await expect(abandonTargetOf(queryOfLink(hangingCollection()), paypal, 'paycol_1')).rejects.toThrow(
-      'PayPal did not answer the check',
+      'The status of the authorization at PayPal (undefined) is unclear. Nothing was changed.',
     );
   });
 });

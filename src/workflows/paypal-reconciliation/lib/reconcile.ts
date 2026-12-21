@@ -43,14 +43,13 @@ function holdingOrSettledCaptureOf(order: PayPalOrderState) {
   return holdingCapture ?? settledCapture;
 }
 
-function authorizationReferenceOf(order: PayPalOrderState) {
+function activeOrLastListedAuthorizationIdOf(order: PayPalOrderState) {
   const { activeAuthorization } = paypalFactsOf(order);
-  // An alert about a lost authorization has no active one left: name the last one PayPal lists
   return activeAuthorization?.id ?? order.purchase_units?.[0]?.payments?.authorizations?.at(-1)?.id ?? null;
 }
 
 function referencesOf(session: SessionState, order: PayPalOrderState) {
-  const authorizationId = authorizationReferenceOf(order);
+  const authorizationId = activeOrLastListedAuthorizationIdOf(order);
   const capture = holdingOrSettledCaptureOf(order);
   return {
     session_id: session.id,
