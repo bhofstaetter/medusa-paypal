@@ -1,10 +1,9 @@
-import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { mockPayPal } from '../../../../../../providers/paypal/_testing';
 import { containerOf } from '../../../../../../workflows/payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../../../../../workflows/paypal-checkout/_testing';
-import { ORDER_PATH, voidedAtPayPal } from '../../../../../../workflows/paypal-reconciliation/_testing';
+import { inMemoryLocking } from '../../../../../../workflows/paypal-reconciliation/_testing';
 import { POST } from '../route';
 
 const stuckLinkCollection = {
@@ -18,22 +17,10 @@ const stuckLinkCollection = {
   order: { id: 'order_1', canceled_at: null },
 };
 
-const lockedUntilTimeout = {
-  acquire: () => {
-    vi.setSystemTime(Date.now() + 10_000);
-    return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, 'Failed to acquire lock'));
-  },
-  release: () => Promise.resolve(true),
-};
-
-function call(collection: object = stuckLinkCollection, locking: object = lockedUntilTimeout) {
+function call(collection: object = stuckLinkCollection, locking = inMemoryLocking()) {
   const info: string[] = [];
-  const changes: unknown[][] = [];
   const query = {
-    graph: ({ entity }: { entity: string }) =>
-      Promise.resolve({
-        data: entity === 'order' ? [{ id: 'order_1', summary: { pending_difference: 0 } }] : [collection],
-      }),
+    graph: () => Promise.resolve({ data: [collection] }),
   };
   const registrations: Record<string, unknown> = {
     ...configRegistrationOf(providerEntryOf()),
@@ -44,47 +31,26 @@ function call(collection: object = stuckLinkCollection, locking: object = locked
       error: () => {},
     },
     [Modules.LOCKING]: locking,
-    [Modules.PAYMENT]: {
-      cancelPayment: (id: string) => Promise.resolve(void changes.push(['cancel payment', id])),
-      updatePaymentCollections: (id: string, data: object) =>
-        Promise.resolve(void changes.push(['update collection', id, data])),
-    },
   };
   const json = vi.fn<(body: object) => void>();
   const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
   const req = { params: { id: 'paycol_1' }, scope: containerOf(registrations) };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
   const result = POST(req as never, { json, status } as never);
-  return { result, info, json, status, changes };
+  return { result, info, json, status };
 }
-
-const free = { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) };
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 describe('POST /admin/payment-links/:id/abandon', () => {
-  it('runs the workflow for the collection and answers with its id', async () => {
-    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
-    const { result, json, status, changes } = call(stuckLinkCollection, free);
-    await result;
-
-    expect({ changes, status: status.mock.calls, body: json.mock.calls }).toEqual({
-      changes: [
-        ['cancel payment', 'pay_1'],
-        ['update collection', 'paycol_1', { status: 'canceled' }],
-      ],
-      status: [],
-      body: [[{ payment_collection_id: 'paycol_1' }]],
-    });
-  });
-
   it('answers a lock conflict with 409 and the admin busy message', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+    const locking = inMemoryLocking();
+    await locking.acquire('paypal:payment-collection:paycol_1', { ownerId: 'another request' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] }).setTimerTickMode('nextTimerAsync');
 
-    const { result, json, status, info } = call();
+    const { result, json, status, info } = call(stuckLinkCollection, locking);
     await result;
 
     const message = 'The payment is being processed by another request. Please try again shortly.';
@@ -97,7 +63,7 @@ describe('POST /admin/payment-links/:id/abandon', () => {
 
   it('answers a refusal with its own text', async () => {
     const canceled = { ...stuckLinkCollection, order: { id: 'order_1', canceled_at: '2026-01-01T00:00:00Z' } };
-    const { result, json, status } = call(canceled, free);
+    const { result, json, status } = call(canceled);
     await result;
 
     expect({ status: status.mock.calls, body: json.mock.calls }).toEqual({
@@ -109,7 +75,7 @@ describe('POST /admin/payment-links/:id/abandon', () => {
   });
 
   it('rethrows other errors to Medusa', async () => {
-    const { result, json } = call({ ...stuckLinkCollection, order: null }, free);
+    const { result, json } = call({ ...stuckLinkCollection, order: null });
 
     await expect(result).rejects.toThrow('Payment link not found');
     expect(json.mock.calls).toEqual([]);

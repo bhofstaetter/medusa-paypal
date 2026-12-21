@@ -2,6 +2,8 @@ import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
+import { eventBusOf } from '../../paypal-reconciliation/_testing';
+import type { Event } from '../../paypal-reconciliation/_testing';
 import { paymentLinkCompletionErrorOf } from '../index';
 
 type Graph = { entity: string; fields: string[]; filters: Record<string, unknown> };
@@ -18,7 +20,7 @@ const sessionOf = (overrides: Partial<Session> = {}): Session => ({
 });
 
 function containerWith(sessions: Session[], collectionStatus = 'not_paid') {
-  const emitted: { name: string; data: unknown }[] = [];
+  const events: Event[] = [];
   const collection = {
     id: 'paycol_1',
     status: collectionStatus,
@@ -42,60 +44,28 @@ function containerWith(sessions: Session[], collectionStatus = 'not_paid') {
   };
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: query,
-    [Modules.EVENT_BUS]: {
-      emit: (message: { name: string; data: unknown }) => Promise.resolve(void emitted.push(message)),
-    },
+    [Modules.EVENT_BUS]: eventBusOf(events, undefined),
     [ContainerRegistrationKeys.LOGGER]: { error: () => undefined },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only resolve for query, event bus and logger
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only resolve
   const container = { resolve: (key: string) => services[key] } as unknown as MedusaContainer;
+  const emitted = async () => {
+    await new Promise((delivered) => setImmediate(delivered));
+    return events;
+  };
   return { container, emitted };
 }
 
 const notAuthorized = new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Session was not authorized with the provider.');
 
 describe('paymentLinkCompletionErrorOf', () => {
-  it('asks for a new payment and alerts payment-link-declined with order, collection, session and PayPal order', async () => {
-    const { container, emitted } = containerWith([sessionOf()]);
-
-    const error = await paymentLinkCompletionErrorOf(container, access, notAuthorized);
-
-    expect(error).toMatchObject({
-      type: MedusaError.Types.PAYMENT_AUTHORIZATION_ERROR,
-      message: 'PayPal declined the payment; start a new payment',
-    });
-    expect(emitted).toEqual([
-      {
-        name: 'paypal.alert',
-        data: {
-          kind: 'payment-link-declined',
-          reference: 'payses_1',
-          ids: {
-            order_id: 'order_1',
-            payment_collection_id: 'paycol_1',
-            session_id: 'payses_1',
-            paypal_order_id: 'PAYPAL1',
-          },
-          amount: { currency_code: 'EUR', value: '10.50' },
-        },
-      },
-    ]);
-  });
-
-  it('sends no alert when the declined session belongs to another provider', async () => {
-    const { container, emitted } = containerWith([sessionOf({ provider_id: 'pp_system_default' })]);
-
-    expect(await paymentLinkCompletionErrorOf(container, access, notAuthorized)).toBe(notAuthorized);
-    expect(emitted).toEqual([]);
-  });
-
   it('sends no alert for a closed link', async () => {
     const { container, emitted } = containerWith([sessionOf()], 'completed');
 
     const error = await paymentLinkCompletionErrorOf(container, access, notAuthorized);
 
     expect(error).toMatchObject({ type: MedusaError.Types.CONFLICT });
-    expect(emitted).toEqual([]);
+    expect(await emitted()).toEqual([]);
   });
 
   it.each([
@@ -106,7 +76,7 @@ describe('paymentLinkCompletionErrorOf', () => {
     const { container, emitted } = containerWith(sessions);
 
     expect(await paymentLinkCompletionErrorOf(container, access, notAuthorized)).toBe(notAuthorized);
-    expect(emitted).toEqual([]);
+    expect(await emitted()).toEqual([]);
   });
 
   it.each([

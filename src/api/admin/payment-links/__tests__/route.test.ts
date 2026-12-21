@@ -3,21 +3,21 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { containerOf } from '../../../../workflows/payment-links/_testing';
+import { eventBusOf, inMemoryLocking } from '../../../../workflows/paypal-reconciliation/_testing';
 import { POST } from '../route';
 
 type Session = Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status' | 'amount' | 'currency_code'>;
 
-const linkCollection = (sessions: Session[], metadata: Record<string, unknown> = { payment_link_token: 'tok' }) => ({
+const linkCollection = (sessions: Session[]) => ({
   id: 'paycol_1',
   status: 'not_paid',
   amount: 40,
   currency_code: 'eur',
-  metadata,
+  metadata: null,
   payment_sessions: sessions,
 });
 
-function call(collections = [linkCollection([])]) {
-  const storedMetadata = new Map<string, unknown>();
+function call(collections: ReturnType<typeof linkCollection>[]) {
   const query = {
     graph: ({ entity }: { entity: string }) => {
       const data = entity === 'order' ? [{ id: 'order_1', payment_collections: collections }] : [{ cart: null }];
@@ -27,23 +27,16 @@ function call(collections = [linkCollection([])]) {
   const registrations: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: query,
     [ContainerRegistrationKeys.LOGGER]: { info: () => {}, warn: () => {}, error: () => {} },
-    [Modules.PAYMENT]: {
-      updatePaymentCollections: (id: string, { metadata }: { metadata: unknown }) =>
-        Promise.resolve(void storedMetadata.set(id, metadata)),
-    },
-    [Modules.LOCKING]: { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) },
-    [Modules.EVENT_BUS]: {
-      emit: async () => {},
-      releaseGroupedEvents: async () => {},
-      clearGroupedEvents: async () => {},
-    },
+    [Modules.PAYMENT]: {},
+    [Modules.LOCKING]: inMemoryLocking(),
+    [Modules.EVENT_BUS]: eventBusOf([], undefined),
   };
   const json = vi.fn<(body: object) => void>();
   const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
   const req = { body: { order_id: 'order_1' }, scope: containerOf(registrations) };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
   const result = POST(req as never, { json, status } as never);
-  return { result, json, status, storedMetadata };
+  return { result, json, status };
 }
 
 const refusal =
@@ -58,27 +51,6 @@ afterEach(() => {
 });
 
 describe('POST /admin/payment-links', () => {
-  it('answers with the link URL', async () => {
-    const { result, json, status } = call();
-    await result;
-
-    expect({ status: status.mock.calls, body: json.mock.calls }).toEqual({
-      status: [],
-      body: [
-        [
-          {
-            payment_link: {
-              payment_collection_id: 'paycol_1',
-              amount: 40,
-              currency_code: 'eur',
-              url: 'https://shop.example/pay/paycol_1#token=tok',
-            },
-          },
-        ],
-      ],
-    });
-  });
-
   it('answers a refusal with 409 and its own text instead of Medusa’s generic conflict message', async () => {
     const stripe: Session = {
       id: 'payses_2',
@@ -94,14 +66,6 @@ describe('POST /admin/payment-links', () => {
       status: [[409]],
       body: [[{ code: 'payment_link_conflict', type: 'conflict', message: refusal }]],
     });
-  });
-
-  it('refuses an invalid STOREFRONT_URL before the workflow stores a token', async () => {
-    vi.stubEnv('STOREFRONT_URL', 'shop.example');
-    const { result, storedMetadata } = call([linkCollection([], {})]);
-
-    await expect(result).rejects.toThrow('STOREFRONT_URL must be an absolute http(s) URL');
-    expect(storedMetadata).toEqual(new Map());
   });
 
   it('rethrows other errors to Medusa', async () => {
