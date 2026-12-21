@@ -17,6 +17,7 @@ import {
   emptyHistory,
   historyRoute,
   NOW,
+  ORDER_PATH,
   outcomesOf,
   paymentRow,
   searchRoute,
@@ -36,7 +37,6 @@ const SESSION = 'payses_1';
 // Outside every window that reads sessions without Transaction Search: older than 30 days, not in this hour of the week
 const OLD_HOURS = 100 * 24 + 5;
 const OLD = HOURS_AGO(OLD_HOURS).toISOString();
-const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
 
 const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown> = {}) => ({
   transaction_info: {

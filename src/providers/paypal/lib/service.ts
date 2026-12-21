@@ -339,13 +339,11 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
     const order = await getOrder(this.client, requireString(input.data, 'paypal_order_id'));
-    // Buyer data only on request (option retrieve_fields), in a key of its own so it cannot replace the plugin's fields
     const extra = this.retrievedFields.size > 0 ? pickedOf(order, this.retrievedFields) : undefined;
     return { data: { ...paymentDataOf(order, input.data ?? {}), ...(extra !== undefined && { paypal_order: extra }) } };
   }
 
   async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
-    // Errors propagate: a guessed status could misreport money PayPal holds
     return { status: paymentStatusOf(await getOrder(this.client, requireString(input.data, 'paypal_order_id'))) };
   }
 

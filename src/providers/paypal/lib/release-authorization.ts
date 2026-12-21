@@ -26,8 +26,6 @@ export async function releaseAuthorization(
       error: errorMessageOf(error),
     });
   };
-  // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order. A read error
-  // needs no terminal code: Medusa's delete-payment-sessions workflow fails when a session is left over
   const order = await getOrder(client, orderId).catch((error: unknown) => {
     if (isUnknownToPayPal(error)) {
       return undefined;

@@ -27,7 +27,6 @@ export async function createOrder(
           experience_context: {
             shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
             ...(brand_name && { brand_name }),
-            // PAY_NOW: the storefront places the order on the buyer's return, with no review step in between
             ...(return_url && { return_url, cancel_url, user_action: 'PAY_NOW' }),
           },
         },
@@ -60,7 +59,6 @@ export async function createOrder(
       authorization_id: null,
       capture_id: null,
       ...(disable_funding && { disable_funding }),
-      // Only with a return URL: without one PayPal's page leaves the buyer no way back to the shop
       ...(return_url && secureApproveUrl && { approve_url: secureApproveUrl }),
     },
   };

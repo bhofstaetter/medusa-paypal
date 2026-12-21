@@ -243,8 +243,8 @@ export const capture = (status: string, value?: string, hoursAgo?: number) => ({
 // A refund Medusa sent (custom_id medusa-refund.<key>), as recorded; reconciliation alerts it but never books it itself
 export const refund = (value: string) => ({ ...refundOf(), id: 'REF1', amount: { currency_code: 'EUR', value } });
 
-export const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
-export const OUTSIDE_HOURLY_WINDOWS = HOURS_AGO(OUTSIDE_HOURLY_WINDOWS_HOURS).toISOString();
+const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
+const OUTSIDE_HOURLY_WINDOWS = HOURS_AGO(OUTSIDE_HOURLY_WINDOWS_HOURS).toISOString();
 export const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
 export const voidedAtPayPal = {
   body: paypalOrder({ authorizations: [authorization('VOIDED', OUTSIDE_HOURLY_WINDOWS_HOURS)] }),

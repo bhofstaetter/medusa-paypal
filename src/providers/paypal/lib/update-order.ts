@@ -22,7 +22,6 @@ export async function updateOrderAmount(client: PayPalClient, input: UpdatePayme
   const details = checkoutDetailsOf(data);
   const lines = details && orderLinesOf(details, currencyCode, value);
   const hasItems = ((await getOrder(client, orderId)).purchase_units?.[0]?.items?.length ?? 0) > 0;
-  // PayPal refuses a new amount that its items do not add up to (ITEM_TOTAL_REQUIRED) and replace/remove on absent items
   const unit = "/purchase_units/@reference_id=='default'";
   const itemsOp = lines
     ? { op: 'replace', path: `${unit}/items`, value: lines.items }
