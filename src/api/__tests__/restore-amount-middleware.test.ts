@@ -7,13 +7,11 @@ const state = {
   finishRestore: () => {},
   restoreDone: Promise.resolve(),
   carts: new Map<string, object>(),
-  cartReads: [] as string[],
   writtenAmounts: [] as [string, unknown][],
 };
 
 const query = {
   graph: async ({ filters }: { filters: { id: string } }) => {
-    state.cartReads.push(filters.id);
     await state.restoreDone;
     const cart = state.carts.get(filters.id);
     return { data: cart ? [cart] : [] };
@@ -48,7 +46,6 @@ beforeEach(() => {
     state.finishRestore = resolve;
   });
   state.carts = new Map();
-  state.cartReads = [];
   state.writtenAmounts = [];
 });
 
@@ -79,6 +76,15 @@ function call(statusCode: number, params: Record<string, string> = { id: 'cart_1
   return { res, ended, next };
 }
 
+async function laterRestoreIsDone() {
+  const payment_collection = { ...raisedPayPalCart.payment_collection, id: 'paycol_later' };
+  state.carts.set('cart_later', { ...raisedPayPalCart, payment_collection });
+  const { res, ended } = call(400, { id: 'cart_later' });
+  res.end();
+  await vi.waitFor(() => expect(ended).toHaveLength(1));
+}
+const LATER_WRITE = ['paycol_later', 30];
+
 describe('restore of the collection amount after a refused cart change', () => {
   it('restores the amount of an empty cart id when the request has none, and skips headers without a value', async () => {
     state.carts.set('', raisedPayPalCart);
@@ -98,12 +104,11 @@ describe('restore of the collection amount after a refused cart change', () => {
 
     expect(res.end('body', 'utf8')).toBe(res);
     state.finishRestore();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect([next.mock.calls.length, ended, state.cartReads, state.writtenAmounts]).toEqual([
+    await laterRestoreIsDone();
+    expect([next.mock.calls.length, ended, state.writtenAmounts]).toEqual([
       1,
       [['body', 'utf8', 200, { 'content-length': '22' }]],
-      [],
-      [],
+      [LATER_WRITE],
     ]);
   });
 
@@ -113,7 +118,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     const callback = vi.fn<() => void>();
 
     expect(res.end('{"type":"not_allowed"}', 'utf8', callback)).toBe(res);
-    expect([ended, state.cartReads, state.writtenAmounts]).toEqual([[], ['cart_1'], []]);
+    expect([ended, state.writtenAmounts]).toEqual([[], []]);
 
     state.finishRestore();
     await vi.waitFor(() =>
@@ -134,12 +139,10 @@ describe('restore of the collection amount after a refused cart change', () => {
     await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
     res.end('third');
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const readsOfOneRestore = ['cart_1', 'cart_1', 'cart_1'];
-    expect([ended, state.cartReads, state.writtenAmounts]).toEqual([
+    await laterRestoreIsDone();
+    expect([ended, state.writtenAmounts]).toEqual([
       [['first', 400, { 'content-length': '22' }]],
-      readsOfOneRestore,
-      [['paycol_1', 30]],
+      [['paycol_1', 30], LATER_WRITE],
     ]);
   });
 

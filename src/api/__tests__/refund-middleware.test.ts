@@ -1,9 +1,10 @@
+import type { ILockingModule } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { containerOf, projectedRow } from '../../workflows/payment-links/_testing';
 import type { Row } from '../../workflows/payment-links/_testing';
-import { eventBusOf } from '../../workflows/paypal-reconciliation/_testing';
+import { eventBusOf, inMemoryLocking } from '../../workflows/paypal-reconciliation/_testing';
 
 type GraphQuery = { entity: string; fields: string[]; filters: { id: string } };
 const state = {
@@ -15,7 +16,8 @@ const state = {
   releaseError: undefined as Error | undefined,
   acquireError: undefined as Error | undefined,
   warnings: [] as string[],
-  payment: undefined as Row | undefined,
+  payments: [] as Row[],
+  lockedKeys: [] as (string | string[])[],
 };
 
 const paymentRowOf = (payment: Row): Row => ({
@@ -30,9 +32,8 @@ const paymentRowOf = (payment: Row): Row => ({
 const query = {
   graph: ({ entity, fields, filters }: GraphQuery) => {
     state.queries.push({ entity, fields, filters });
-    const payment = state.payment && paymentRowOf(state.payment);
-    const found = entity === 'payment' && payment?.['id'] === filters.id;
-    return Promise.resolve({ data: found ? [projectedRow(payment, fields)] : [] });
+    const found = state.payments.map(paymentRowOf).filter(({ id }) => entity === 'payment' && id === filters.id);
+    return Promise.resolve({ data: found.map((payment) => projectedRow(payment, fields)) });
   },
 };
 const paymentModule = {
@@ -48,18 +49,19 @@ const orderModule = {
     Promise.resolve(transactions.map((transaction) => ({ id: 'ordtrx_1', ...transaction }))),
 };
 const eventBus = eventBusOf([], undefined);
-const locking = {
-  execute: async <T>(_key: string, job: () => Promise<T>) => {
+let realLocking = inMemoryLocking();
+const locking: Pick<ILockingModule, 'execute'> = {
+  execute: async (keys, job, args) => {
     if (state.acquireError) throw state.acquireError;
-    state.events.push('acquire');
-    const outcome = await job().then(
-      (result) => ({ result }),
-      (error: unknown) => ({ error }),
-    );
-    state.events.push('release');
-    if (state.releaseError) throw state.releaseError;
-    if ('error' in outcome) throw outcome.error;
-    return outcome.result;
+    state.lockedKeys.push(keys);
+    const jobInLock = () => {
+      state.events.push('acquire');
+      return job();
+    };
+    return realLocking.execute(keys, jobInLock, args).finally(() => {
+      state.events.push('release');
+      if (state.releaseError) throw state.releaseError;
+    });
   },
 };
 
@@ -144,7 +146,9 @@ beforeEach(async () => {
   state.releaseError = undefined;
   state.acquireError = undefined;
   state.warnings = [];
-  state.payment = { provider_id: 'pp_paypal_paypal' };
+  state.payments = [{ provider_id: 'pp_paypal_paypal' }];
+  state.lockedKeys = [];
+  realLocking = inMemoryLocking();
 });
 
 const paymentReadOf = (id: string, ...fields: string[]): GraphQuery => ({ entity: 'payment', fields, filters: { id } });
@@ -175,6 +179,7 @@ describe('POST /admin/payments/:id/refund', () => {
     await result;
 
     expect(state.queries).toEqual([providerReadOf('pay_1'), orderStatusReadOf('pay_1')]);
+    expect(state.lockedKeys).toEqual(['payment-refund:pay_1']);
     expect(state.events).toEqual(['acquire', 'next', 'answer 200', 'release']);
     expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
     expect(state.refunds).toEqual([]);
@@ -200,7 +205,7 @@ describe('POST /admin/payments/:id/refund', () => {
   });
 
   it('looks up and refunds the payment with an empty id when the route has no id param', async () => {
-    state.payment = { id: '', provider_id: 'pp_paypal_paypal' };
+    state.payments = [{ id: '', provider_id: 'pp_paypal_paypal' }];
     state.canceled = true;
     const { result, sent, next } = call(answerWithJson, false, {});
     await result;
@@ -212,6 +217,7 @@ describe('POST /admin/payments/:id/refund', () => {
       earlierRefundsReadOf(''),
       paymentReadOf('', 'id', 'amount'),
     ]);
+    expect(state.lockedKeys).toEqual(['payment-refund:']);
     expect(state.events).toEqual(['acquire', 'answer 200', 'release']);
     expect(state.refunds).toEqual([{ id: 'ref_new', payment_id: '', created_by: 'user_1', amount: 5, note: 'n' }]);
     expect(sent).toEqual([[200, { payment: { id: '', amount: 10 } }]]);
@@ -268,25 +274,26 @@ describe('POST /admin/payments/:id/refund', () => {
   });
 
   it.each([
-    ['a payment of another provider', { provider_id: 'pp_system_default' }],
-    ['an unknown payment', undefined],
-  ])("leaves the refund of %s to Medusa's route without the lock", async (_name, payment) => {
-    state.payment = payment;
+    ['a payment of another provider', [{ provider_id: 'pp_system_default' }]],
+    ['an unknown payment', []],
+  ])("leaves the refund of %s to Medusa's route without the lock", async (_name, payments) => {
+    state.payments = payments;
     state.canceled = true;
     const { result, sent } = call();
     await result;
     await vi.waitFor(() => expect(sent).toHaveLength(1));
 
+    expect(state.lockedKeys).toEqual([]);
     expect(state.events).toEqual(['next', 'answer 200']);
-    expect(state.queries).toEqual([providerReadOf('pay_1')]);
     expect(state.refunds).toEqual([]);
   });
 
-  it('refuses a third refund while two run, without the lock, and takes refunds again when one ended', async () => {
+  it('refuses a third refund while two of other payments run, without the lock, and takes refunds again when one ended', async () => {
+    state.payments.push({ id: 'pay_2', provider_id: 'pp_paypal_paypal' });
     const held: Res[] = [];
     const hold = (res: Res) => held.push(res);
     const first = call(hold);
-    const second = call(hold);
+    const second = call(hold, false, { id: 'pay_2' });
     await vi.waitFor(() => expect(held).toHaveLength(2));
 
     const third = call();
@@ -303,6 +310,7 @@ describe('POST /admin/payments/:id/refund', () => {
         },
       ],
     ]);
+    expect(state.lockedKeys).toEqual(['payment-refund:pay_1', 'payment-refund:pay_2']);
     expect(state.events).toEqual(['acquire', 'acquire', 'next', 'next', 'answer 409']);
 
     held.forEach(answerWithJson);

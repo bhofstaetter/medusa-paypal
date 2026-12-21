@@ -111,8 +111,7 @@ describe('reconcilePayPalPaymentsJob', () => {
       expect(logs).toStrictEqual(['warn [paypal] could not store the last reconciliation run: redis down']);
     });
 
-    // medusa-config.ts may leave out the caching module; resolving it then throws
-    it('keeps the job’s own error and releases its lock when the caching module is not registered', async () => {
+    it('keeps the job’s own error and releases its lock when the caching module, which medusa-config.ts may leave out, is not registered', async () => {
       vi.useFakeTimers({ now: NOW });
       const { container, registrations, locking, logs } = setup([], {});
       // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module

@@ -117,7 +117,6 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
     payment: req.scope.resolve(Modules.PAYMENT),
     logger: req.scope.resolve(ContainerRegistrationKeys.LOGGER),
   };
-  // the error handler that answers a refusal sees other req.params
   const cartId = req.params['id'] ?? '';
   const end = res.end.bind(res);
   let held = false;

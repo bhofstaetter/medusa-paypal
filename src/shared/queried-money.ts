@@ -15,25 +15,28 @@ function isNumeric(value: unknown): boolean {
   }
 }
 
-const BigNumberJSOfAnotherCopy = z.object({ _isBigNumber: z.literal(true) });
+const BigNumberJSInstance = z.custom<BigNumberJS>((value) => value instanceof BIGNUMBER_JS_CLASS);
 
-function isBigNumberJS(value: unknown): value is BigNumberJS {
-  return value instanceof BIGNUMBER_JS_CLASS || (BigNumberJSOfAnotherCopy.safeParse(value).success && isNumeric(value));
-}
+const BigNumberJSOfAnotherCopy = z
+  .custom<unknown>((value) => z.object({ _isBigNumber: z.literal(true) }).safeParse(value).success && isNumeric(value))
+  .transform((value) => MathBN.convert(String(value)));
 
-const BigNumberJSInstance = z.custom<BigNumberJS>(isBigNumberJS);
+const BigNumberInstance = z.custom<IBigNumber>((value) => value instanceof BigNumber);
 
-const BigNumberOfAnotherCopy = z.object({ bigNumber: BigNumberJSInstance });
+const MarkedAsBigNumber = z.object({ bigNumber: z.union([BigNumberJSInstance, BigNumberJSOfAnotherCopy]) });
 
-function isBigNumber(value: unknown): value is IBigNumber {
-  return value instanceof BigNumber || (BigNumberOfAnotherCopy.safeParse(value).success && isNumeric(value));
-}
+const BigNumberOfAnotherCopy = z
+  .custom<unknown>((value) => MarkedAsBigNumber.safeParse(value).success && isNumeric(value))
+  .transform((value): unknown => new BigNumber({ value: String(value) }))
+  .pipe(BigNumberInstance);
 
 export const QueriedMoney: z.ZodType<BigNumberInput> = z.union([
   z.number(),
   z.string().refine(isNumeric),
-  z.custom<IBigNumber>(isBigNumber),
+  BigNumberInstance,
+  BigNumberOfAnotherCopy,
   BigNumberJSInstance,
+  BigNumberJSOfAnotherCopy,
   z.looseObject({ value: z.union([z.string(), z.number()]) }),
 ]);
 

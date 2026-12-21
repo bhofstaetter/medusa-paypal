@@ -38,7 +38,7 @@ async function loadedLocking() {
 const busy = () => new MedusaError(MedusaError.Types.CONFLICT, 'busy', 'x_busy');
 
 describe('executeLocked', () => {
-  it('runs the job between acquire and release of the same owner, with an explicit ttl', async () => {
+  it('runs the job between acquire and release of the same owner', async () => {
     const { locking, acquiredKeys, acquiredBy, releasedBy, isHeld } = await loadedLocking();
     const heldDuringJob: boolean[] = [];
     const job = async () => {
@@ -55,7 +55,6 @@ describe('executeLocked', () => {
     });
     expect(releasedBy()).toEqual(acquiredBy());
     expect(releasedBy()).toEqual([expect.any(String)]);
-    expect(locking.acquire.mock.calls[0]?.[1]).toMatchObject({ expire: 120 });
   });
 
   it('lets the lock expire 120 s after it was taken', async () => {

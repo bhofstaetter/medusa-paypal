@@ -26,7 +26,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import defineMiddlewares, { RefundRequest } from '../api/middlewares';
 import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/call-budgets';
 import { containerOf } from '../workflows/payment-links/_testing';
-import { inMemoryLocking } from '../workflows/paypal-reconciliation/_testing';
+import { eventBusOf, inMemoryLocking } from '../workflows/paypal-reconciliation/_testing';
 
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
@@ -165,8 +165,6 @@ describe('workflow hooks and step ids of Medusa', () => {
   });
 
   it('locks the cart id for 10 s in create-payment-sessions while it deletes the old sessions (middlewares.ts, call-budgets.ts)', () => {
-    // The payment session route takes no lock of its own for a cart's collection; without this one a new session could
-    // delete the old one while PayPal captures it (core-flows 2.24.1 added it, hence peer >= 2.24.1)
     expect(sourceOf('payment-collection/workflows/create-payment-session.js')).toMatch(
       /entity: "cart_payment_collection",[\s\S]*key: cartPaymentCollections\[0\]\?\.cart_id,[\s\S]*acquireLockStep\)\(\{\s*key: lock\.key,\s*ownerId: lock\.ownerId,\s*timeout: 5,\s*ttl: 10,\s*\}\);[\s\S]*deletePaymentSessionsWorkflow\.runAsStep\([\s\S]*releaseLockStep\)\(\{\s*key: lock\.key,/,
     );
@@ -195,7 +193,6 @@ describe('workflow hooks and step ids of Medusa', () => {
     expect(Math.max(CALL_LIMITS.budgetMs, MONEY_POST_LIMITS.budgetMs, WEBHOOK_LIMITS.budgetMs)).toBeLessThan(120_000);
   });
 
-  // cancelPayment (service.ts) leaves the authorization of a failed payment creation open for the retry or the webhook
   it('cancels a payment with its id as idempotency_key, and the failed creation of one without a key', () => {
     const payment = createRequire(join(medusaRoot, 'package.json')).resolve('@medusajs/payment');
     const source = readFileSync(join(dirname(payment), 'services/payment-module.js'), 'utf8');
@@ -205,12 +202,14 @@ describe('workflow hooks and step ids of Medusa', () => {
     expect(source).toMatch(
       /async cancelPayment\(paymentId, sharedContext\) \{[\s\S]{0,200}?cancelPayment\(payment\.provider_id, \{\s*data: payment\.data,\s*context: \{\s*idempotency_key: payment\.id,\s*\},/,
     );
-    // ...context comes after the key: no caller in core-flows may pass an idempotency_key of its own
-    const calls = readdirSync(coreFlowsRoot, { recursive: true, encoding: 'utf8' })
+    const callsThatAuthorizeASession = readdirSync(coreFlowsRoot, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.js'))
       .flatMap((file) => Array.from(sourceOf(file).matchAll(/authorizePaymentSessionStep\)\(\{([^}]*)\}/g)));
-    expect(calls.length).toBeGreaterThanOrEqual(6);
-    expect(calls.filter(([, args]) => args?.includes('idempotency_key'))).toEqual([]);
+    const callsWhoseContextOverridesTheKey = callsThatAuthorizeASession.filter(([, args]) =>
+      args?.includes('idempotency_key'),
+    );
+    expect(callsThatAuthorizeASession.length).toBeGreaterThanOrEqual(6);
+    expect(callsWhoseContextOverridesTheKey).toEqual([]);
   });
 
   it('cancelPaymentStep swallows the error of the provider (only a note: alertVoidFailed alerts before it and does not rely on this)', async () => {
@@ -299,6 +298,13 @@ describe('errors of Medusa', () => {
     );
   });
 
+  it('the in-memory locking provider words a lock that is taken as the log tests expect (completion-lock.test.ts, funding-source.test.ts, held-payment-lock.assert.test.ts, held-payment-lock.restore.test.ts)', async () => {
+    const locking = inMemoryLocking();
+    await locking.acquire('key');
+
+    await expect(locking.acquire('key')).rejects.toThrow(/^Failed to acquire lock for key "key"$/);
+  });
+
   it('refund-payment words a refund above the captured amount as the log test expects (checkout.refunds.from-paypal.test.ts)', async () => {
     const validateRefund = createWorkflow(
       'validate-refund',
@@ -323,6 +329,16 @@ describe('errors of Medusa', () => {
 });
 
 describe('modules of Medusa that the tests load', () => {
+  it('the logger writes each entry as one JSON line with level and message to the global console, also the line the local event bus logs per event (providers/paypal/_testing.ts)', async () => {
+    const logged = loggerOutputOfTest();
+
+    await eventBusOf([], undefined).emit({ name: 'paypal.alert', data: {} });
+
+    await vi.waitFor(() =>
+      expect(logged).toStrictEqual([{ level: 'info', message: 'Processing paypal.alert which has 1 subscribers' }]),
+    );
+  });
+
   it('MedusaModule.bootstrap makes one instance per declaration, so each test has its own locks (medusa-modules.ts)', async () => {
     const [locking, other] = [inMemoryLocking(), inMemoryLocking()];
     await locking.acquire('key');

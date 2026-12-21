@@ -13,13 +13,11 @@ import {
   stringContaining,
   stringMatching,
 } from '../_testing';
+import { authorized, getOrder } from './order-fixtures';
 import { recordedBody, recordedReply } from './recorded';
 import { authorizationOf, captureOf } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
-
-const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
-const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 
 const voidRoute = (reply: { status?: number; body?: unknown }) => ({
   'POST /v2/payments/authorizations/AUTH1/void': reply,

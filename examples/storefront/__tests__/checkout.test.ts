@@ -134,6 +134,40 @@ describe('completePayPalCheckout', () => {
     expect(completeRequests()).toEqual([{ route: COMPLETE, body: {} }]);
   });
 
+  it('reports the placed order whatever the fields it does not read hold', async () => {
+    completeAnswers({ type: 'order', order: { id: 'order_1', total: null, items: 'none' }, error: 'ignored' });
+
+    await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toEqual({ orderId: 'order_1' });
+  });
+
+  it.each([
+    ['APPROVED', 'paymentFailed'],
+    ['COMPLETED', 'paymentPending'],
+  ])(
+    'asks the session, here %s at PayPal, when Medusa answers 200 with the cart instead of an order',
+    async (status, outcome) => {
+      const session = {
+        provider_id: 'pp_paypal_paypal',
+        status: 'pending',
+        data: { paypal_order_id: 'PP-1', status },
+      };
+      cartAnswers({ cart: { id: 'cart_1', completed_at: null, payment_collection: { payment_sessions: [session] } } });
+      const error = { message: 'declined', name: 'Error', type: 'payment_authorization_error' };
+      completeAnswers({ type: 'cart', cart: null, error });
+
+      await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe(outcome);
+    },
+  );
+
+  it.each([[{ type: 'order', order: {} }], [{ order: { id: 'order_1' } }]])(
+    'throws for the unreadable completion %j instead of reporting an order',
+    async (completion) => {
+      completeAnswers(completion);
+
+      await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).rejects.toThrow('invalid');
+    },
+  );
+
   it('completes nothing when the approved PayPal order, any token of a return URL, is not the one of the session', async () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-OTHER' } })).resolves.toBe('sessionReplaced');
     expect(completeRequests()).toEqual([]);

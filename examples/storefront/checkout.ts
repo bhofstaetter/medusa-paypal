@@ -1,4 +1,3 @@
-import type Medusa from '@medusajs/js-sdk';
 import { notFound } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { getCookie } from '@tanstack/react-start/server';
@@ -15,8 +14,10 @@ const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
 const PAYMENT_HELD_CODES = new Set<unknown>(['paypal_payment_held', 'payment_session_already_paid']);
 const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];
 
-// Typed from the SDK, not from ./medusa: TanStack Start refuses the server-only module in the client build otherwise
-type CompletedCart = Awaited<ReturnType<Medusa['store']['cart']['complete']>>;
+const completedCartSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('order'), order: z.object({ id: z.string() }) }),
+  z.object({ type: z.literal('cart') }),
+]);
 
 const paypalSessionDataSchema = z.object({
   paypal_order_id: z.string().min(1),
@@ -137,11 +138,12 @@ async function rejectionOfFailedCompletion(error: unknown, cartId: string, appro
   throw error;
 }
 
-function completeCartWithFundingSource(cartId: string, fundingSource: string | undefined) {
-  return medusa().client.fetch<CompletedCart>(`/store/carts/${cartId}/complete`, {
+async function completeCartWithFundingSource(cartId: string, fundingSource: string | undefined) {
+  const completed = await medusa().client.fetch<unknown>(`/store/carts/${cartId}/complete`, {
     method: 'POST',
     body: { paypal_funding_source: fundingSource },
   });
+  return completedCartSchema.parse(completed);
 }
 
 export const completePayPalCheckout = createServerFn({ method: 'POST' })

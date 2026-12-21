@@ -79,13 +79,14 @@ describe('the lock steps of a payment link', () => {
   });
 
   it('answers payment_link_busy when the lock stays taken, whatever text the provider throws', async () => {
-    // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:66
-    const taken = new Error('"paycol_1" is already locked.');
+    const postgresLockTakenError = new Error('"paycol_1" is already locked.');
 
-    await expect(run({ ...loggedLocking().real, acquire: () => Promise.reject(taken) })).rejects.toMatchObject({
+    await expect(
+      run({ ...loggedLocking().real, acquire: () => Promise.reject(postgresLockTakenError) }),
+    ).rejects.toMatchObject({
       type: 'conflict',
       code: 'payment_link_busy',
-      cause: taken,
+      cause: postgresLockTakenError,
     });
   });
 

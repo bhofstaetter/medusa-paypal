@@ -123,7 +123,6 @@ const PaymentLinkActions = ({ orderId, isError, stuckPayment, open }: PaymentLin
       requestJson(`/admin/payment-links/${paymentCollectionId}/abandon`, z.object({}).loose(), { method: 'POST' }),
     onSuccess: async () => {
       toast.success(t('abandoned'));
-      // docs/reference.md A1: the order page reads keys the dashboard does not export, importing its hooks would bundle a second copy
       await queryClient.invalidateQueries();
     },
     onError: (error) => toast.error(error.message),

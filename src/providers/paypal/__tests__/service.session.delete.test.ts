@@ -45,8 +45,7 @@ describe('deletePayment', () => {
     expect(calls.length).toBeGreaterThan(0);
   });
 
-  // Not PAYMENT_SESSION_ALREADY_PAID: Medusa's delete step skips this error and the workflow fails on the leftover session (integration-tests/checkout.held-session.test.ts)
-  it('fails the deletion of a marked session with the error of PayPal when it cannot read the order', async () => {
+  it("fails the deletion of a marked session with the error of PayPal, not PAYMENT_SESSION_ALREADY_PAID, when it cannot read the order: Medusa's delete step skips it and the workflow fails on the leftover session", async () => {
     mockPayPal(getOrder({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
     const { service, logged } = createService();
 
