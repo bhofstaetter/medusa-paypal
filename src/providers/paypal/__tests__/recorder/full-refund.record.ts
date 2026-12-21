@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
 import { medusaRefundCustomIdOf } from '../../lib/refunds';
-import type { PayPalOrder } from '../../lib/types';
+import { PayPalOrder } from '../../lib/types';
 import { recordScenario, sandboxService, settled } from './record';
 
 // intent AUTHORIZE: the whole captured amount is refunded in one refund, then PayPal's answer to a second refund
@@ -17,16 +18,18 @@ it('full-refund', async () => {
     );
     await approve(id);
     const orderPath = `/v2/checkout/orders/${id}`;
-    const getOrder = () => client.request<PayPalOrder>('get order', 'GET', orderPath);
+    const getOrder = () => client.request('get order', 'GET', orderPath, { schema: PayPalOrder });
     const authorized = await step('authorize', () =>
-      client.request<PayPalOrder>('authorize order', 'POST', `${orderPath}/authorize`, {
+      client.request('authorize order', 'POST', `${orderPath}/authorize`, {
+        schema: PayPalOrder,
         requestId: `${session_id}-authorize`,
         representation: true,
       }),
     );
     const authorizationId = authorized.purchase_units?.[0]?.payments?.authorizations?.[0]?.id ?? '';
     const captured = await step('capture', () =>
-      client.request<{ id: string }>('capture', 'POST', `/v2/payments/authorizations/${authorizationId}/capture`, {
+      client.request('capture', 'POST', `/v2/payments/authorizations/${authorizationId}/capture`, {
+        schema: z.looseObject({ id: z.string() }),
         body: { final_capture: true },
         requestId: `${session_id}-capture`,
         representation: true,
@@ -39,6 +42,7 @@ it('full-refund', async () => {
       return step(name, () =>
         settled(
           client.request('refund', 'POST', `/v2/payments/captures/${captured.id}/refund`, {
+            schema: z.unknown(),
             body: {
               amount: { value: '10.50', currency_code: 'EUR' },
               custom_id: medusaRefundCustomIdOf(idempotencyKey),
@@ -51,7 +55,7 @@ it('full-refund', async () => {
     };
     await refund('refund in full', 'ref_1');
     await step('get capture refunded', () =>
-      client.request('get capture', 'GET', `/v2/payments/captures/${captured.id}`),
+      client.request('get capture', 'GET', `/v2/payments/captures/${captured.id}`, { schema: z.unknown() }),
     );
     await step('get order refunded', getOrder);
     await refund('refund again', 'ref_2');

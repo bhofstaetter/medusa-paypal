@@ -1,3 +1,4 @@
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
 import { recordScenario, settled } from './record';
@@ -11,11 +12,18 @@ it('webhook-lookup', async () => {
   await recordScenario('webhook-lookup', async ({ client, step }) => {
     await step(
       'get webhook',
-      () => client.request('get webhook', 'GET', `/v1/notifications/webhooks/${requiredEnv('PAYPAL_WEBHOOK_ID')}`),
+      () =>
+        client.request('get webhook', 'GET', `/v1/notifications/webhooks/${requiredEnv('PAYPAL_WEBHOOK_ID')}`, {
+          schema: z.unknown(),
+        }),
       { keep: withExampleUrl },
     );
     await step('get webhook unknown', () =>
-      settled(client.request('get webhook', 'GET', '/v1/notifications/webhooks/0UNKNOWN0WEBHOOK0ID0000000')),
+      settled(
+        client.request('get webhook', 'GET', '/v1/notifications/webhooks/0UNKNOWN0WEBHOOK0ID0000000', {
+          schema: z.unknown(),
+        }),
+      ),
     );
   });
 });

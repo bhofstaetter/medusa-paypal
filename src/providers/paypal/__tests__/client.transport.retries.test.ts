@@ -1,3 +1,4 @@
+import { z } from '@medusajs/framework/zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { authorizedPayments, createService, objectContaining, order, sessionData } from '../_testing';
@@ -20,7 +21,10 @@ describe('retries', () => {
   it.each([
     [
       'a POST without request id',
-      () => new PayPalClient('id', 'secret', 'sandbox').request('create order', 'POST', '/v2/checkout/orders', {}),
+      () =>
+        new PayPalClient('id', 'secret', 'sandbox').request('create order', 'POST', '/v2/checkout/orders', {
+          schema: z.unknown(),
+        }),
     ],
     ['a PATCH', () => createService().service.updatePayment(priceChange)],
   ])('does not repeat %s after a server error', async (name, send) => {
@@ -41,7 +45,7 @@ describe('retries', () => {
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 1000, retries: 0 });
 
     const result = await client
-      .request('get order', 'GET', '/v2/checkout/orders/ORDER1')
+      .request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() })
       .catch((error: unknown) => error);
 
     expect({ result, requests: apiRequests().length }).toEqual({
@@ -64,7 +68,7 @@ describe('retries', () => {
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 20, retries: 0 });
 
     const result = await client
-      .request('get order', 'GET', '/v2/checkout/orders/ORDER1')
+      .request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() })
       .catch((error: unknown) => error);
 
     expect(result).toMatchObject({ message: 'PayPal authentication failed: 0 NETWORK_ERROR' });
@@ -99,7 +103,7 @@ describe('call budget', () => {
     const started = Date.now();
 
     const result = await budgeted()
-      .request('get order', 'GET', '/v2/checkout/orders/ORDER1')
+      .request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() })
       .catch((error: unknown) => error);
 
     expect({ result, withinBudget: Date.now() - started < BUDGET_MS + 400 }).toEqual({
@@ -130,7 +134,9 @@ describe('call budget', () => {
     const { apiRequests } = stubPayPal({ api: [json(errorBody('SERVICE_UNAVAILABLE'), 503, { 'Retry-After': '1' })] });
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 30_000, retries: 2, budgetMs });
 
-    const result = client.request('get order', 'GET', '/v2/checkout/orders/ORDER1').catch((error: unknown) => error);
+    const result = client
+      .request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() })
+      .catch((error: unknown) => error);
     await vi.runAllTimersAsync();
 
     expect({ result: await result, requests: apiRequests().length }).toEqual({
@@ -149,7 +155,10 @@ describe('call budget', () => {
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 30_000, retries: 2, budgetMs: 1000 });
 
     const result = client
-      .request('authorize order', 'POST', '/v2/checkout/orders/ORDER1/capture', { requestId: 'payses_1-capture-order' })
+      .request('authorize order', 'POST', '/v2/checkout/orders/ORDER1/capture', {
+        schema: z.unknown(),
+        requestId: 'payses_1-capture-order',
+      })
       .catch((error: unknown) => error);
     await vi.runAllTimersAsync();
 
@@ -170,7 +179,9 @@ describe('call budget', () => {
     });
     const client = new PayPalClient('id', 'secret', 'sandbox', { timeoutMs: 30_000, retries: 2, budgetMs: 1000 });
 
-    const result = client.request('get order', 'GET', '/v2/checkout/orders/ORDER1').catch((error: unknown) => error);
+    const result = client
+      .request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() })
+      .catch((error: unknown) => error);
     await vi.runAllTimersAsync();
 
     expect({ result: await result, tokens: tokenRequests().length }).toEqual({

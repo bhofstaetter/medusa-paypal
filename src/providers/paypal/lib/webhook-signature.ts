@@ -1,4 +1,5 @@
 import type { PayPalClient } from './paypal-client';
+import { Verification } from './response-schemas';
 
 const SIGNATURE_HEADERS = {
   auth_algo: 'paypal-auth-algo',
@@ -39,11 +40,11 @@ export async function checkWebhookSignature(
     ([field, value]) => `${JSON.stringify(field)}:${JSON.stringify(value)}`,
   );
   const body = `{${members.join(',')},"webhook_event":${rawBody}}`;
-  const result = await client.request<{ verification_status?: string }>(
+  const result = await client.request(
     'verify webhook signature',
     'POST',
     '/v1/notifications/verify-webhook-signature',
-    { body, retry: true },
+    { schema: Verification, body, retry: true },
   );
   return result.verification_status === 'SUCCESS' ? 'authentic' : 'rejected';
 }

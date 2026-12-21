@@ -1,8 +1,7 @@
 import type { CartDTO, PaymentCollectionDTO, PaymentDTO } from '@medusajs/framework/types';
 import { z } from '@medusajs/framework/zod';
 
-import { holdsNoMoney } from '../../../providers/paypal/client';
-import type { PayPalOrder } from '../../../providers/paypal/client';
+import { AbandonableOrder, holdsNoMoney } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
 import type { Nullish, QueriedRow } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
@@ -80,7 +79,7 @@ export function stuckPaymentOf(collection: AbandonableCollection, orderCanceled:
 }
 
 type Authorization = NonNullable<
-  NonNullable<NonNullable<PayPalOrder['purchase_units']>[number]['payments']>['authorizations']
+  NonNullable<NonNullable<z.output<typeof AbandonableOrder>['purchase_units']>[number]['payments']>['authorizations']
 >[number];
 
 function refusalOfAuthorization(authorization: Authorization, now: Date): string | undefined {
@@ -98,7 +97,7 @@ function refusalOfAuthorization(authorization: Authorization, now: Date): string
     : `The status of the authorization at PayPal (${authorization.status}) is unclear.`;
 }
 
-export function lostAuthorizationRefusalOf(order: PayPalOrder, now: Date): string | undefined {
+export function lostAuthorizationRefusalOf(order: z.output<typeof AbandonableOrder>, now: Date): string | undefined {
   const payments = order.purchase_units?.[0]?.payments;
   if (payments?.captures?.length) {
     return 'PayPal has captured money for this payment or started a capture (a pending or declined one counts too); nothing is canceled until that is resolved.';

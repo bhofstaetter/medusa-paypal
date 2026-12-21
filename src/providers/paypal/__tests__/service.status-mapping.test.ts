@@ -12,6 +12,7 @@ import {
   stringContaining,
 } from '../_testing';
 import { heldPaymentOf } from '../lib/orders';
+import { PayPalOrder } from '../lib/types';
 import { recordedBody, recordedReply } from './recorded';
 import { captureOf, orderOf } from './unrecordable';
 
@@ -355,7 +356,7 @@ describe('missing session data', () => {
 
 type Payments = Parameters<typeof order>[1];
 
-const orderWith = (payments: Payments) => order('COMPLETED', payments);
+const orderWith = (payments: Payments) => PayPalOrder.parse(order('COMPLETED', payments));
 const capture = (status: string) => captureOf(status);
 
 describe('heldPaymentOf', () => {

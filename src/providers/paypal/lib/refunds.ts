@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
-import type { PayPalAmount } from './types';
+import { PayPalAmount, PayPalLinks } from './types';
 
 const MEDUSA_REFUND_MARKER = 'medusa-refund';
 const MEDUSA_REFUND_PREFIX = `${MEDUSA_REFUND_MARKER}.`;
@@ -16,23 +17,30 @@ export function medusaRefundCustomIdOf(idempotencyKey: string): string {
   return fits ? plain : `${MEDUSA_REFUND_PREFIX}${createHash('sha256').update(idempotencyKey).digest('hex')}`;
 }
 
-export function isMedusaRefund(refund: { custom_id?: string }): boolean {
+type CustomId = Pick<PayPalRefundDetails, 'custom_id'>;
+export const DisputableCapture = z.looseObject({
+  status: z.string().optional(),
+  status_details: z.looseObject({ reason: z.string().optional() }).optional(),
+});
+type DisputableCapture = z.output<typeof DisputableCapture>;
+
+export function isMedusaRefund(refund: CustomId): boolean {
   return refund.custom_id === MEDUSA_REFUND_MARKER || refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX) === true;
 }
 
 // PayPal keeps a capture PENDING with one of these reasons while the buyer disputes it
 const DISPUTE_REASONS = new Set(['BUYER_COMPLAINT', 'CHARGEBACK']);
 
-export const isDisputedCapture = (capture: { status?: string; status_details?: { reason?: string } }) =>
+export const isDisputedCapture = (capture: DisputableCapture) =>
   capture.status === 'PENDING' && DISPUTE_REASONS.has(capture.status_details?.reason ?? '');
 
 // While a capture is disputed PayPal lists the money it holds back as a PENDING refund Medusa did not make; it is not a refund
 export const isDisputeHold = (
-  refund: { status?: string; custom_id?: string },
-  captures: { status?: string; status_details?: { reason?: string } }[],
+  refund: Pick<PayPalRefundDetails, 'status' | 'custom_id'>,
+  captures: DisputableCapture[],
 ) => refund.status === 'PENDING' && !isMedusaRefund(refund) && captures.some(isDisputedCapture);
 
-export function medusaRefundKeyOf(refund: { custom_id?: string }): string | undefined {
+export function medusaRefundKeyOf(refund: CustomId): string | undefined {
   return refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX)
     ? refund.custom_id.slice(MEDUSA_REFUND_PREFIX.length)
     : undefined;
@@ -64,20 +72,23 @@ export function bookedRefundValuesOf(data: Record<string, unknown> | undefined):
   return Object.fromEntries(entries.filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
 }
 
-export type PayPalRefundDetails = {
-  id: string;
-  status?: string;
-  amount?: PayPalAmount;
-  custom_id?: string;
-  seller_payable_breakdown?: unknown;
-  links?: { href: string; rel: string }[];
-};
+export const PayPalRefundDetails = z.looseObject({
+  id: z.string(),
+  status: z.string().optional(),
+  amount: PayPalAmount.optional(),
+  custom_id: z.string().optional(),
+  seller_payable_breakdown: z.unknown().optional(),
+  links: PayPalLinks.optional(),
+});
+export type PayPalRefundDetails = z.output<typeof PayPalRefundDetails>;
 
-const refusal = (refund: PayPalRefundDetails, reason: string) =>
+type RecordableRefund = Pick<PayPalRefundDetails, 'id' | 'status' | 'amount' | 'links'>;
+
+const refusal = (refund: Pick<PayPalRefundDetails, 'id'>, reason: string) =>
   new MedusaError(MedusaError.Types.NOT_ALLOWED, `PayPal refund ${refund.id} cannot be recorded in Medusa: ${reason}`);
 
 export function assertRecordable(
-  refund: PayPalRefundDetails,
+  refund: RecordableRefund,
   expected: {
     captureId: string;
     value: string;

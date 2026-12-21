@@ -3,8 +3,8 @@ import { BigNumber, MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { CHECK_LIMITS } from '../../../providers/paypal/call-budgets';
-import { PayPalApiError, pathId } from '../../../providers/paypal/client';
-import type { PayPalClient, PayPalOrder } from '../../../providers/paypal/client';
+import { AbandonableOrder, PayPalApiError, pathId } from '../../../providers/paypal/client';
+import type { PayPalClient } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
 import type { Nullish, QueriedRow } from '../../../shared/queried-money';
 import { AbandonableCollectionRow, lostAuthorizationRefusalOf, stuckPaymentOf } from './abandon';
@@ -63,16 +63,14 @@ const OrderWithCollections = z
   })
   .optional();
 
-async function freshPayPalOrderOf(client: PayPal | undefined, paypalOrderId: string): Promise<PayPalOrder> {
+async function freshPayPalOrderOf(client: PayPal | undefined, paypalOrderId: string) {
   if (!client) {
     throw paymentLinkRefusal(`PayPal is not set up, the payment cannot be checked. ${NOTHING_CHANGED}`);
   }
   try {
-    return await client.request<PayPalOrder>(
-      'get order',
-      'GET',
-      `/v2/checkout/orders/${pathId('order', paypalOrderId)}`,
-    );
+    return await client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', paypalOrderId)}`, {
+      schema: AbandonableOrder,
+    });
   } catch (error) {
     const unknown = error instanceof PayPalApiError && error.httpStatus === 404;
     throw paymentLinkRefusal(

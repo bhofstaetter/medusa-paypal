@@ -1,5 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { configModuleOf, providerEntryOf } from '../_testing';
@@ -47,7 +48,9 @@ describe('payPalClientOf', () => {
     const requests = stubPayPal();
     const configModule = configModuleOf(providerEntryOf({ client_id: 'cid', client_secret: 'csecret', environment }));
 
-    await payPalClientOf(containerOf(configModule))?.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
+    await payPalClientOf(containerOf(configModule))?.request('get order', 'GET', '/v2/checkout/orders/ORDER1', {
+      schema: z.unknown(),
+    });
 
     expect(requests).toEqual([
       { url: `${baseUrl}/v1/oauth2/token`, authorization: `Basic ${btoa('cid:csecret')}` },
@@ -61,8 +64,8 @@ describe('payPalClientOf', () => {
     const limits = { timeoutMs: 5000, retries: 0 };
 
     const client = payPalClientOf(container);
-    await client?.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
-    await payPalClientOf(container)?.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
+    await client?.request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() });
+    await payPalClientOf(container)?.request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() });
 
     expect(payPalClientOf(container)).toBe(client);
     expect(payPalClientOf(container, limits)).toBe(payPalClientOf(container, limits));

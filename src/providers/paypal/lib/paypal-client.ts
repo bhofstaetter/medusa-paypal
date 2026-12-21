@@ -1,5 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
+import { Token } from './response-schemas';
 import type { PayPalEnvironment } from './types';
 
 const BASE_URLS: Record<PayPalEnvironment, string> = {
@@ -10,8 +12,17 @@ const BASE_URLS: Record<PayPalEnvironment, string> = {
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+
 // OAuth errors (token endpoint) name themselves in error, REST errors in name and details
-type ErrorBody = { name?: string; error?: string; debug_id?: string; details?: { issue?: string }[] };
+const ErrorBody = z
+  .looseObject({
+    name: lenient(z.string()),
+    error: lenient(z.string()),
+    debug_id: lenient(z.string()),
+    details: lenient(z.array(z.looseObject({ issue: lenient(z.string()) }))),
+  })
+  .catch({});
 
 type ErrorDetails = { debugId?: string | undefined; retryAfterMs?: number | undefined };
 
@@ -85,11 +96,16 @@ export class PayPalClient {
     this.baseUrl = BASE_URLS[environment];
   }
 
-  async request<T>(operation: string, method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  async request<S extends z.ZodType>(
+    operation: string,
+    method: string,
+    path: string,
+    { schema, ...options }: RequestOptions & { schema: S },
+  ): Promise<z.output<S>> {
     const idempotent =
       method === 'GET' || options.retry === true || (method === 'POST' && options.requestId !== undefined);
     const call = { ...options, deadline: Date.now() + (this.limits.budgetMs ?? Infinity) };
-    return this.requestWithRetries<T>({ operation, method, path, call, idempotent }, 0);
+    return this.requestWithRetries({ operation, method, path, call, idempotent }, schema, 0);
   }
 
   // Proves the credentials now: a cached token would outlive a revoked secret by hours
@@ -98,10 +114,14 @@ export class PayPalClient {
     await this.accessToken(Date.now() + (this.limits.budgetMs ?? Infinity));
   }
 
-  private async requestWithRetries<T>(retried: Retried, attempt: number): Promise<T> {
-    const { operation, method, path, call, idempotent } = retried;
+  private async requestWithRetries<S extends z.ZodType>(
+    retried: Retried,
+    schema: S,
+    attempt: number,
+  ): Promise<z.output<S>> {
+    const { call, idempotent } = retried;
     try {
-      return await this.requestOnce<T>(operation, method, path, call);
+      return await this.requestOnce(retried, schema);
     } catch (error) {
       if (!idempotent || attempt >= this.limits.retries || !(error instanceof PayPalApiError) || !isRetryable(error)) {
         throw error;
@@ -111,23 +131,26 @@ export class PayPalClient {
         throw error;
       }
       await sleep(waitMs);
-      return this.requestWithRetries<T>(retried, attempt + 1);
+      return this.requestWithRetries(retried, schema, attempt + 1);
     }
   }
 
-  private async requestOnce<T>(operation: string, method: string, path: string, call: Call): Promise<T> {
+  private async requestOnce<S extends z.ZodType>(retried: Retried, schema: S): Promise<z.output<S>> {
     try {
-      return await this.sendAuthorized<T>(operation, method, path, call);
+      return await this.sendAuthorized(retried, schema);
     } catch (error) {
-      if (error instanceof PayPalApiError && error.httpStatus === 401 && call.deadline > Date.now()) {
+      if (error instanceof PayPalApiError && error.httpStatus === 401 && retried.call.deadline > Date.now()) {
         this.token = undefined;
-        return this.sendAuthorized<T>(operation, method, path, call);
+        return this.sendAuthorized(retried, schema);
       }
       throw error;
     }
   }
 
-  private async sendAuthorized<T>(operation: string, method: string, path: string, call: Call): Promise<T> {
+  private async sendAuthorized<S extends z.ZodType>(
+    { operation, method, path, call }: Retried,
+    schema: S,
+  ): Promise<z.output<S>> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${await this.accessToken(call.deadline)}`,
       'Content-Type': 'application/json',
@@ -136,7 +159,7 @@ export class PayPalClient {
     };
     const body = typeof call.body === 'string' ? call.body : JSON.stringify(call.body);
     const response = await this.send(operation, `${this.baseUrl}${path}`, { method, headers, body }, call.deadline);
-    return parseBody<T>(operation, response);
+    return checkedBody(operation, response, schema, await parseBody(operation, response));
   }
 
   private async accessToken(deadline: number): Promise<string> {
@@ -154,11 +177,9 @@ export class PayPalClient {
       },
       deadline,
     );
-    const { access_token, expires_in } = await parseBody<{ access_token: string; expires_in: number }>(
-      'authentication',
-      response,
-    );
-    this.token = { value: access_token, expiresAt: Date.now() + expires_in * 1000 - TOKEN_EXPIRY_MARGIN_MS };
+    const body = await parseBody('authentication', response);
+    const { access_token, expires_in } = checkedBody('authentication', response, Token, body);
+    this.token = { value: access_token, expiresAt: Date.now() + Number(expires_in) * 1000 - TOKEN_EXPIRY_MARGIN_MS };
     return access_token;
   }
 
@@ -171,7 +192,7 @@ export class PayPalClient {
       throw new PayPalApiError(operation, 0, ['NETWORK_ERROR']);
     });
     if (!response.ok) {
-      const error = await parseBody<ErrorBody>(operation, response);
+      const error = ErrorBody.parse(await parseBody(operation, response));
       const issues = error.details?.flatMap((detail) => (detail.issue ? [detail.issue] : [])) ?? [];
       throw new PayPalApiError(
         operation,
@@ -201,14 +222,24 @@ function retryAfterMsOf(response: Response): number | undefined {
   return Number.isFinite(seconds) && response.headers.has('Retry-After') ? seconds * 1000 : undefined;
 }
 
-async function parseBody<T>(operation: string, response: Response): Promise<T> {
+const detailsOf = (response: Response) => ({
+  debugId: response.headers.get('PayPal-Debug-Id') ?? undefined,
+  retryAfterMs: retryAfterMsOf(response),
+});
+
+async function parseBody(operation: string, response: Response): Promise<unknown> {
   const text = await response.text();
   try {
     return JSON.parse(text === '' ? '{}' : text);
   } catch {
-    throw new PayPalApiError(operation, response.status, ['INVALID_JSON_RESPONSE'], {
-      debugId: response.headers.get('PayPal-Debug-Id') ?? undefined,
-      retryAfterMs: retryAfterMsOf(response),
-    });
+    throw new PayPalApiError(operation, response.status, ['INVALID_JSON_RESPONSE'], detailsOf(response));
   }
+}
+
+function checkedBody<S extends z.ZodType>(operation: string, response: Response, schema: S, body: unknown) {
+  const checked = schema.safeParse(body);
+  if (!checked.success) {
+    throw new PayPalApiError(operation, response.status, ['INVALID_RESPONSE_BODY'], detailsOf(response));
+  }
+  return checked.data;
 }

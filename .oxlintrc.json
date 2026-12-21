@@ -325,14 +325,6 @@
         "eslint/no-restricted-globals": "off"
       }
     },
-    // paypal-client.ts parseBody<T>: the generic request<T>() of 17 callers asserts PayPal's answer; ending it needs a response schema per call
-    // geparkt (1): typescript/no-unsafe-return
-    {
-      "files": ["src/providers/paypal/lib/*"],
-      "rules": {
-        "typescript/no-unsafe-return": "off"
-      }
-    },
     // geparkt (23): eslint/complexity
     {
       "files": [

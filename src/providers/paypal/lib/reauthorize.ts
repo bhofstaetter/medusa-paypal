@@ -3,15 +3,15 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { expiredError } from './orders';
 import { PayPalApiError, pathId } from './paypal-client';
 import type { PayPalClient } from './paypal-client';
-import type { PayPalOrderPayment } from './types';
+import { IdentifiedPayment } from './response-schemas';
 
 export async function reauthorize(client: PayPalClient, sessionId: string, authorizationId: string): Promise<string> {
   try {
-    const reauthorized = await client.request<PayPalOrderPayment>(
+    const reauthorized = await client.request(
       'reauthorize',
       'POST',
       `/v2/payments/authorizations/${pathId('payment', authorizationId)}/reauthorize`,
-      { requestId: `${sessionId}-reauthorize-${authorizationId}` },
+      { schema: IdentifiedPayment, requestId: `${sessionId}-reauthorize-${authorizationId}` },
     );
     if (reauthorized.status !== 'CREATED') {
       throw new MedusaError(

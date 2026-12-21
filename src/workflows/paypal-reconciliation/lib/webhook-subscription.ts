@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { errorMessageOf, pathId } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { emitPayPalAlert, payPalWebhookIdOf } from '../../paypal-checkout';
+import { Webhook } from './types';
 
 // Events the plugin needs; without them changes at PayPal are found only by Transaction Search, hours later
 export const REQUIRED_WEBHOOK_EVENTS = [
@@ -25,10 +26,11 @@ const CHECK_HOUR = 0;
 
 // The webhook's URL and the required events it does not send; shared by the daily check and the admin status page
 export async function webhookSubscriptionOf(client: PayPalClient, webhookId: string) {
-  const { url, event_types = [] } = await client.request<{ url?: string; event_types?: { name: string }[] }>(
+  const { url, event_types = [] } = await client.request(
     'get webhook',
     'GET',
     `/v1/notifications/webhooks/${pathId('webhook', webhookId)}`,
+    { schema: Webhook },
   );
   const subscribed = new Set(event_types.map(({ name }) => name));
   return {

@@ -1,3 +1,4 @@
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
 import { recordScenario, sandboxService, settled } from './record';
@@ -41,9 +42,13 @@ it('order-created', async () => {
       service.initiatePayment({ amount: 10.5, currency_code: 'eur', data: { session_id } }),
     );
     const orderPath = `/v2/checkout/orders/${id}`;
-    await step('get order', () => client.request('get order', 'GET', orderPath));
+    await step('get order', () => client.request('get order', 'GET', orderPath, { schema: z.unknown() }));
     const authorize = (requestId: string) =>
-      client.request('authorize order', 'POST', `${orderPath}/authorize`, { requestId, representation: true });
+      client.request('authorize order', 'POST', `${orderPath}/authorize`, {
+        schema: z.unknown(),
+        requestId,
+        representation: true,
+      });
     await step('authorize unapproved', () => settled(authorize(`${session_id}-authorize`)));
     await step('authorize declined', () => settled(authorize(`${session_id}-authorize-declined`)), {
       mockResponse: { mock_application_codes: 'INSTRUMENT_DECLINED' },
@@ -63,7 +68,8 @@ it('order-created', async () => {
     );
     // Orders without payment_source start as CREATED; the plugin never creates one, but its status checks accept it
     const legacy = await step('create order without payment source', () =>
-      client.request<{ id: string }>('create order', 'POST', '/v2/checkout/orders', {
+      client.request('create order', 'POST', '/v2/checkout/orders', {
+        schema: z.looseObject({ id: z.string() }),
         body: {
           intent: 'AUTHORIZE',
           purchase_units: [{ custom_id: session_id, amount: { currency_code: 'EUR', value: '10.50' } }],
@@ -73,10 +79,10 @@ it('order-created', async () => {
       }),
     );
     await step('get order without payment source', () =>
-      client.request('get order', 'GET', `/v2/checkout/orders/${legacy.id}`),
+      client.request('get order', 'GET', `/v2/checkout/orders/${legacy.id}`, { schema: z.unknown() }),
     );
     await step('get order unknown', () =>
-      settled(client.request('get order', 'GET', `/v2/checkout/orders/${NOT_A_PAYPAL_ORDER}`)),
+      settled(client.request('get order', 'GET', `/v2/checkout/orders/${NOT_A_PAYPAL_ORDER}`, { schema: z.unknown() })),
     );
   });
 });
@@ -97,6 +103,7 @@ it('order-created-with-details', async () => {
     await step('update amount without breakdown', () =>
       settled(
         client.request('update order', 'PATCH', `/v2/checkout/orders/${id}`, {
+          schema: z.unknown(),
           body: [
             {
               op: 'replace',
@@ -120,7 +127,9 @@ it('order-created-with-details', async () => {
         },
       }),
     );
-    await step('get order updated', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
+    await step('get order updated', () =>
+      client.request('get order', 'GET', `/v2/checkout/orders/${id}`, { schema: z.unknown() }),
+    );
   });
 });
 
@@ -133,9 +142,12 @@ it('order-created-branded', async () => {
     const { id } = await step('create order', () =>
       service.initiatePayment({ amount: 10.5, currency_code: 'eur', data: { session_id } }),
     );
-    await step('get order', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
+    await step('get order', () =>
+      client.request('get order', 'GET', `/v2/checkout/orders/${id}`, { schema: z.unknown() }),
+    );
     const long = await step('create order long soft descriptor', () =>
-      client.request<{ id: string }>('create order', 'POST', '/v2/checkout/orders', {
+      client.request('create order', 'POST', '/v2/checkout/orders', {
+        schema: z.looseObject({ id: z.string() }),
         body: {
           intent: 'CAPTURE',
           purchase_units: [
@@ -151,7 +163,7 @@ it('order-created-branded', async () => {
       }),
     );
     await step('get order long soft descriptor', () =>
-      client.request('get order', 'GET', `/v2/checkout/orders/${long.id}`),
+      client.request('get order', 'GET', `/v2/checkout/orders/${long.id}`, { schema: z.unknown() }),
     );
   });
 });
@@ -168,6 +180,8 @@ it('order-created-redirect', async () => {
     const { id } = await step('create order', () =>
       service.initiatePayment({ amount: 10.5, currency_code: 'eur', data: { session_id } }),
     );
-    await step('get order', () => client.request('get order', 'GET', `/v2/checkout/orders/${id}`));
+    await step('get order', () =>
+      client.request('get order', 'GET', `/v2/checkout/orders/${id}`, { schema: z.unknown() }),
+    );
   });
 });

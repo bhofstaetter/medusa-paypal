@@ -2,7 +2,14 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/frame
 import { WorkflowResponse, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
-import { recordedOrder, recordedReply, errorBody, mockPayPal, order } from '../../../providers/paypal/_testing';
+import {
+  brokenAt,
+  recordedOrder,
+  recordedReply,
+  errorBody,
+  mockPayPal,
+  order,
+} from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import { containerOf } from '../_testing';
 import { cancelPaymentLinkCollectionStep } from '../steps/cancel-link-collection';
@@ -151,6 +158,12 @@ describe('reusablePaymentLinkSessionStep', () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: order('VOIDED') } });
 
     await expect(run([session()])).resolves.toBeNull();
+  });
+
+  it('fails instead of handing out a new session when the PayPal order has no status', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: brokenAt(recordedOrder('CREATED'), ['status']) } });
+
+    await expect(run([session()])).rejects.toThrow('PayPal get order failed: 200 INVALID_RESPONSE_BODY');
   });
 
   it('does not reuse a session that no longer covers the open amount', async () => {

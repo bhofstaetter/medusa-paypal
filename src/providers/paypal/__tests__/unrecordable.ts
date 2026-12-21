@@ -172,6 +172,28 @@ const UNRECORDED_TRANSACTIONS: Record<string, string> = {
   'T1301 S': 'reauthorization, needs an authorization past its 3-day honor period',
 };
 
+const REMOVED = Symbol('removed');
+
+function fieldOf(node: unknown, key: string | number): unknown {
+  return typeof node === 'object' && node !== null ? Reflect.get(node, key) : undefined;
+}
+
+// Broken answers cannot be provoked in the sandbox; each changes a recorded answer at exactly one field
+export function brokenAt<T>(body: T, path: (string | number)[], value: unknown = REMOVED): T {
+  const copy = structuredClone(body);
+  const key = path.at(-1) ?? '';
+  const parent = path.slice(0, -1).reduce<unknown>(fieldOf, copy);
+  if (typeof parent !== 'object' || parent === null || !Reflect.has(parent, key)) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, `The answer has no field ${path.join('.')}`);
+  }
+  if (value === REMOVED) {
+    Reflect.deleteProperty(parent, key);
+  } else {
+    Reflect.set(parent, key, value);
+  }
+  return copy;
+}
+
 export function transactionOf(code: string, status: string): Record<string, unknown> {
   const recorded = recordedTransaction(code, status);
   if (recorded) {

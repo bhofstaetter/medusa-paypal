@@ -2,7 +2,8 @@ export { PayPalApiError, PayPalClient, isRetryable, isUnknownToPayPal, pathId } 
 export { formatAmount } from './lib/amount';
 export { errorMessageOf } from './lib/error-message';
 export { heldPaymentOf, holdsNoMoney } from './lib/orders';
-export type { PayPalOptions, PayPalOrder } from './lib/types';
+export type { PayPalOptions } from './lib/types';
+export { AbandonableOrder, HeldPaymentOrder, OrderStatus } from './lib/response-schemas';
 export { CALL_LIMITS } from './call-budgets';
 export {
   isDisputeHold,

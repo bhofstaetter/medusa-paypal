@@ -1,5 +1,6 @@
 import { errorHandler } from '@medusajs/framework/http';
 import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -90,10 +91,10 @@ describe('authenticate', () => {
   it('fetches a new token even with one cached, and the next call uses it', async () => {
     const calls = stubPayPal(okOrder, okOrder);
     const paypal = client();
-    await paypal.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
+    await paypal.request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() });
 
     await paypal.authenticate();
-    await paypal.request('get order', 'GET', '/v2/checkout/orders/ORDER1');
+    await paypal.request('get order', 'GET', '/v2/checkout/orders/ORDER1', { schema: z.unknown() });
 
     expect(calls.map((call) => call.authorization)).toEqual(['Bearer token-1', 'Bearer token-2']);
   });
@@ -197,6 +198,7 @@ describe('retries', () => {
       'get order',
       'GET',
       '/v2/checkout/orders/ORDER1',
+      { schema: z.unknown() },
     );
 
     await vi.advanceTimersByTimeAsync(2999);
@@ -231,7 +233,7 @@ describe('retries', () => {
   );
 
   it('retries a POST with a request id after a network error', async () => {
-    const calls = stubPayPal(okOrder, 'network-error', { body: '{}' });
+    const calls = stubPayPal(okOrder, 'network-error', recordedStub('authorize-capture-refund', 'refund'));
     const result = refund();
 
     await vi.runAllTimersAsync();

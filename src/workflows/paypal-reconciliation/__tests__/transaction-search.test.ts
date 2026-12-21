@@ -7,6 +7,8 @@ import {
   recordedSearchPage,
   TRANSACTION_SEARCH_NOT_PERMITTED,
   authorizationOf,
+  brokenAt,
+  stringMatching,
   transactionOf,
   mockPayPal as mockRoutes,
 } from '../../../providers/paypal/_testing';
@@ -377,5 +379,47 @@ describe('PayPal Transaction Search reconciliation details', () => {
     await run([sessionRow(SESSION)]);
 
     expect(sessionQueries).toEqual([expect.objectContaining({ id: [SESSION] })]);
+  });
+});
+
+const unchecked = (routes: Parameters<typeof mockRoutes>[0]) =>
+  mockRoutes({ ...emptyHistory, ...routes }, { specChecked: false });
+
+describe('Transaction Search answers that do not have the shape reconciliation reads', () => {
+  it('still reads the next page when PayPal counts the pages as text', async () => {
+    const calls = unchecked({
+      [searchRoute(1)]: { body: brokenAt(recordedSearchPage([], 1, 2), ['total_pages'], '2') },
+      [searchRoute(2)]: page([], 2, 2),
+    });
+
+    await run([]);
+
+    expect(paths(calls)).toEqual([searchRoute(1), searchRoute(2), historyRoute(1)]);
+  });
+
+  it('logs the page and looks up nothing when a row has no transaction id', async () => {
+    const rowId = ['transaction_details', 0, 'transaction_info', 'transaction_id'];
+    const calls = unchecked({ [searchRoute(1)]: { body: brokenAt(recordedSearchPage([transaction()]), rowId) } });
+
+    const logs = await run([]);
+
+    expect(logs).toEqual([
+      stringMatching(/^error \[paypal\] transaction-search failed for page 1: .* 200 INVALID_RESPONSE_BODY/),
+    ]);
+    expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1)]);
+  });
+
+  it('logs the transaction when PayPal sends the status of its authorization as no text', async () => {
+    const authorizationPath = 'GET /v2/payments/authorizations/TX1';
+    unchecked({
+      [searchRoute(1)]: page([transaction()]),
+      ...brokenAt(authorizationStatus('TX1', 'CREATED'), [authorizationPath, 'body', 'status'], 1),
+    });
+
+    const logs = await run([]);
+
+    expect(logs).toEqual([
+      stringMatching(/^error \[paypal\] transaction-search failed for transaction TX1: .* 200 INVALID_RESPONSE_BODY/),
+    ]);
   });
 });

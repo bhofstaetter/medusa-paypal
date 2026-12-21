@@ -31,7 +31,8 @@ import {
 } from './sessions';
 import { recordReconciliationRun } from './status';
 import { changedSessionsOf } from './transaction-search';
-import type { FindingKind, PayPalOrderState, SessionState } from './types';
+import { PayPalOrderState } from './types';
+import type { FindingKind, SessionState } from './types';
 import { checkWebhookSubscription } from './webhook-subscription';
 
 type Env = Record<string, string | undefined>;
@@ -249,7 +250,9 @@ async function actOnFinding(kind: FindingKind, run: ReconcileRun, session: Sessi
 }
 
 function readPayPalOrder(client: PayPalClient, paypalOrderId: string) {
-  return client.request<PayPalOrderState>('get order', 'GET', `/v2/checkout/orders/${pathId('order', paypalOrderId)}`);
+  return client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', paypalOrderId)}`, {
+    schema: PayPalOrderState,
+  });
 }
 
 // Against an admin action during the run and a stale PayPal response; Medusa first, then PayPal already shows what was booked

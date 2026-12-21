@@ -1,14 +1,17 @@
 import type { AuthorizePaymentOutput } from '@medusajs/framework/types';
+import type { z } from '@medusajs/framework/zod';
 
 import type { PayPalAlert } from './alerts';
 import { authorizeResultOf, awaitsPayment } from './orders';
 import type { PayPalApiError } from './paypal-client';
+import type { RefusedOrder } from './response-schemas';
 import { optionalString, requireString, sessionDataOf } from './session-data';
-import type { PayPalOrder } from './types';
+
+type Order = z.output<typeof RefusedOrder>;
 
 function receivingLimitAlertOf(
   error: PayPalApiError,
-  order: PayPalOrder | undefined,
+  order: Order | undefined,
   data: Record<string, unknown>,
 ): PayPalAlert | undefined {
   if (!error.hasIssue('TRANSACTION_RECEIVING_LIMIT_EXCEEDED')) {
@@ -28,7 +31,7 @@ function receivingLimitAlertOf(
 }
 
 function authorizeResultAfterRefusal(
-  order: PayPalOrder | undefined,
+  order: Order | undefined,
   data: Record<string, unknown>,
 ): AuthorizePaymentOutput | undefined {
   if (!order) {
@@ -41,7 +44,7 @@ function authorizeResultAfterRefusal(
   return awaitsPayment(order) ? { status: 'error', data: sessionDataOf(data, { status: 'DECLINED' }) } : undefined;
 }
 
-async function orderOrUndefined(readOrder: () => Promise<PayPalOrder>): Promise<PayPalOrder | undefined> {
+async function orderOrUndefined(readOrder: () => Promise<Order>): Promise<Order | undefined> {
   try {
     return await readOrder();
   } catch {
@@ -49,7 +52,7 @@ async function orderOrUndefined(readOrder: () => Promise<PayPalOrder>): Promise<
   }
 }
 
-type Gateway = { readOrder: () => Promise<PayPalOrder>; emit: (alert: PayPalAlert) => Promise<void> };
+type Gateway = { readOrder: () => Promise<Order>; emit: (alert: PayPalAlert) => Promise<void> };
 
 export async function resultAfterRefusal(
   error: PayPalApiError,

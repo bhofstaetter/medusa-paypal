@@ -1,7 +1,12 @@
+import type { z } from '@medusajs/framework/zod';
+
 import { pathId } from './paypal-client';
 import type { PayPalClient } from './paypal-client';
-import type { PayPalOrder } from './types';
 
-export async function getOrder(client: PayPalClient, orderId: string): Promise<PayPalOrder> {
-  return client.request<PayPalOrder>('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`);
+export async function getOrder<S extends z.ZodType>(
+  client: PayPalClient,
+  orderId: string,
+  schema: S,
+): Promise<z.output<S>> {
+  return client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, { schema: schema });
 }

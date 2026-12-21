@@ -1,7 +1,7 @@
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
-import { CALL_LIMITS, PayPalApiError, pathId } from '../../../providers/paypal/client';
+import { CALL_LIMITS, OrderStatus, PayPalApiError, pathId } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { PAYPAL_PROVIDER_ID, payPalClientOf } from '../../paypal-checkout';
 import { findCollectionByToken } from '../lib/collections';
@@ -17,11 +17,9 @@ async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: st
     return undefined;
   }
   try {
-    const order = await client.request<{ status: string }>(
-      'get order',
-      'GET',
-      `/v2/checkout/orders/${pathId('order', orderId)}`,
-    );
+    const order = await client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, {
+      schema: OrderStatus,
+    });
     return order.status;
   } catch (error) {
     if (error instanceof PayPalApiError && error.httpStatus === 404) {

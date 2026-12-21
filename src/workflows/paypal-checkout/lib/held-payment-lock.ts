@@ -3,19 +3,27 @@ import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import {
+  HeldPaymentOrder,
   hasAskedForMoney,
   heldPaymentOf,
   isUnknownToPayPal,
   mayHoldMoney,
   pathId,
 } from '../../../providers/paypal/client';
-import type { PayPalOrder } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
-type PayPal = { request: (operation: string, method: 'GET', path: string) => Promise<PayPalOrder> };
+
+type PayPal = {
+  request: (
+    operation: string,
+    method: 'GET',
+    path: string,
+    options: { schema: typeof HeldPaymentOrder },
+  ) => Promise<z.output<typeof HeldPaymentOrder>>;
+};
 type Deps = {
   query: Query;
   paypal: PayPal | undefined;
@@ -84,7 +92,7 @@ function paidPayPalOrderIdOf(session: Session): string[] {
 
 async function holdsMoneyAtPayPal(paypal: PayPal, orderId: string): Promise<boolean> {
   const order = await paypal
-    .request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`)
+    .request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, { schema: HeldPaymentOrder })
     .catch((error: unknown) => {
       if (isUnknownToPayPal(error)) {
         return undefined;

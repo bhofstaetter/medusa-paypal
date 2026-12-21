@@ -1,3 +1,4 @@
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
 import { checkWebhookSignature } from '../../lib/webhook-signature';
@@ -36,6 +37,7 @@ it('webhook-events-simulated', async () => {
           // oxlint-disable-next-line no-await-in-loop -- one recording, steps in order
           await step(event_type, () =>
             client.request('simulate event', 'POST', '/v1/notifications/simulate-event', {
+              schema: z.unknown(),
               body: {
                 url: 'https://example.com/paypal-webhook',
                 event_type,

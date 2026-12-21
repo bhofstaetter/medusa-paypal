@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
 import { medusaRefundCustomIdOf } from '../../lib/refunds';
-import type { PayPalOrder } from '../../lib/types';
+import { PayPalOrder } from '../../lib/types';
 import { recordEvents, recordScenario, sandboxService, settled } from './record';
 
 const paymentsOf = (order: PayPalOrder) => order.purchase_units?.[0]?.payments;
@@ -20,10 +21,11 @@ it('authorize-capture-refund', async () => {
     );
     await approve(id);
     const orderPath = `/v2/checkout/orders/${id}`;
-    const getOrder = () => client.request<PayPalOrder>('get order', 'GET', orderPath);
+    const getOrder = () => client.request('get order', 'GET', orderPath, { schema: PayPalOrder });
     await step('get order approved', getOrder);
     const authorized = await step('authorize', () =>
-      client.request<PayPalOrder>('authorize order', 'POST', `${orderPath}/authorize`, {
+      client.request('authorize order', 'POST', `${orderPath}/authorize`, {
+        schema: PayPalOrder,
         requestId: `${session_id}-authorize`,
         representation: true,
       }),
@@ -31,13 +33,16 @@ it('authorize-capture-refund', async () => {
     const authorizationId = paymentsOf(authorized)?.authorizations?.[0]?.id ?? '';
     const authorizationPath = `/v2/payments/authorizations/${authorizationId}`;
     await step('get order authorized', getOrder);
-    await step('get authorization', () => client.request('get authorization', 'GET', authorizationPath));
+    await step('get authorization', () =>
+      client.request('get authorization', 'GET', authorizationPath, { schema: z.unknown() }),
+    );
     const reauthorize = (name: string, mock?: string) =>
       step(
         name,
         () =>
           settled(
             client.request('reauthorize', 'POST', `${authorizationPath}/reauthorize`, {
+              schema: z.unknown(),
               requestId: `${session_id}-${name.replaceAll(' ', '-')}`,
             }),
           ),
@@ -50,7 +55,8 @@ it('authorize-capture-refund', async () => {
         name,
         () =>
           settled(
-            client.request<{ id: string }>('capture', 'POST', `${authorizationPath}/capture`, {
+            client.request('capture', 'POST', `${authorizationPath}/capture`, {
+              schema: z.looseObject({ id: z.string() }),
               body: { final_capture: true },
               requestId: `${session_id}-${name.replaceAll(' ', '-')}`,
               representation: true,
@@ -63,12 +69,15 @@ it('authorize-capture-refund', async () => {
     const captureId = captured instanceof Error ? '' : captured.id;
     await capture('capture again');
     await step('get order captured', getOrder);
-    await step('get capture', () => client.request('get capture', 'GET', `/v2/payments/captures/${captureId}`));
+    await step('get capture', () =>
+      client.request('get capture', 'GET', `/v2/payments/captures/${captureId}`, { schema: z.unknown() }),
+    );
     const refund = (name: string, value: string, key: string) => {
       const idempotencyKey = `ref_rec${randomBytes(6).toString('hex')}`;
       alias(idempotencyKey, key);
       const send = () =>
-        client.request<{ id: string }>('refund', 'POST', `/v2/payments/captures/${captureId}/refund`, {
+        client.request('refund', 'POST', `/v2/payments/captures/${captureId}/refund`, {
+          schema: z.looseObject({ id: z.string() }),
           body: { amount: { value, currency_code: 'EUR' }, custom_id: medusaRefundCustomIdOf(idempotencyKey) },
           requestId: `${session_id}-refund-${idempotencyKey}`,
           representation: true,
@@ -79,7 +88,9 @@ it('authorize-capture-refund', async () => {
     const refunded = await partial.first();
     await partial.replay();
     const refundId = refunded instanceof Error ? '' : refunded.id;
-    await step('get refund', () => client.request('get refund', 'GET', `/v2/payments/refunds/${refundId}`));
+    await step('get refund', () =>
+      client.request('get refund', 'GET', `/v2/payments/refunds/${refundId}`, { schema: z.unknown() }),
+    );
     await step('get order partially refunded', getOrder);
     await refund('refund too much', '100.00', 'ref_2').first();
     const rest = await refund('refund rest', '7.50', 'ref_3').first();

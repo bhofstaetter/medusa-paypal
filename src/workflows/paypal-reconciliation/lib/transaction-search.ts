@@ -5,9 +5,8 @@ import { PayPalApiError, PayPalClient, errorMessageOf, pathId } from '../../../p
 import { emitPayPalAlert } from '../../paypal-checkout';
 import { findPayPalSessionsByIds, findPayPalSessionsByPayPalIds } from './sessions';
 import { classifyTransactions, isExplainedBy, latestVersionsOf, sessionIdOf } from './transactions';
+import { AuthorizationStatus, SearchPage } from './types';
 import type { SessionState, TransactionFinding, TransactionInfo } from './types';
-
-type SearchPage = { transaction_details?: { transaction_info?: TransactionInfo }[]; total_pages?: number };
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -53,7 +52,9 @@ export function searchPage(
     balance_affecting_records_only: 'N',
     page_size: String(pageSize),
   });
-  return client.request<SearchPage>('transaction search', 'GET', `/v1/reporting/transactions?${window}&page=${page}`);
+  return client.request('transaction search', 'GET', `/v1/reporting/transactions?${window}&page=${page}`, {
+    schema: SearchPage,
+  });
 }
 
 // How PayPal refuses an app without the Transaction Search permission
@@ -68,7 +69,7 @@ async function searchWindow(logger: Logger, client: PayPalClient, start: Date, e
       // oxlint-disable-next-line no-await-in-loop -- pages sequentially, to spare PayPal rate limits
       const body = await searchPage(client, { start, end }, page);
       transactions.push(...(body.transaction_details ?? []).flatMap(({ transaction_info }) => transaction_info ?? []));
-      totalPages = body.total_pages ?? 1;
+      totalPages = Number(body.total_pages ?? 1);
     } catch (error) {
       if (isSearchNotPermitted(error)) {
         throw new NotPermitted(errorMessageOf(error), { cause: error });
@@ -108,7 +109,9 @@ async function reportTransactionFinding(
   const isAuthorization = finding.kind === 'authorization-without-session';
   if (isAuthorization) {
     const authorizationPath = `/v2/payments/authorizations/${pathId('payment', transaction.transaction_id)}`;
-    const { status } = await client.request<{ status?: string }>('get authorization', 'GET', authorizationPath);
+    const { status } = await client.request('get authorization', 'GET', authorizationPath, {
+      schema: AuthorizationStatus,
+    });
     if (status !== 'CREATED') {
       return;
     }

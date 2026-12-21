@@ -3,25 +3,34 @@ import { MedusaError } from '@medusajs/framework/utils';
 
 import { receivableFeesOf } from './fees';
 import { requireString, sessionDataOf } from './session-data';
-import type { PayPalOrder, PayPalOrderPayment } from './types';
+import type { PayPalAmount, PayPalOrder, PayPalOrderPayment } from './types';
 
-function paymentsOf(order: PayPalOrder) {
+type Payments<A, C> = { authorizations?: A[] | undefined; captures?: C[] | undefined };
+type OrderOf<A, C> = { purchase_units?: { payments?: Payments<A, C> | undefined }[] | undefined };
+
+type Id = Pick<PayPalOrderPayment, 'id'>;
+type Status = Pick<PayPalOrderPayment, 'status'>;
+type Created = Pick<PayPalOrderPayment, 'create_time'>;
+type Expiring = Pick<PayPalOrderPayment, 'expiration_time'>;
+type Fees = Pick<PayPalOrderPayment, 'seller_receivable_breakdown'>;
+
+function paymentsOf<A, C>(order: OrderOf<A, C>) {
   return order.purchase_units?.[0]?.payments;
 }
 
-export function authorizationOf(order: PayPalOrder) {
+export function authorizationOf<A>(order: OrderOf<A, unknown>) {
   return paymentsOf(order)?.authorizations?.[0];
 }
 
-const createTimeOf = (authorization: PayPalOrderPayment) => Date.parse(authorization.create_time ?? '') || 0;
+const createTimeOf = (authorization: Created) => Date.parse(authorization.create_time ?? '') || 0;
 
-const newestOf = (authorizations: PayPalOrderPayment[]) =>
-  authorizations.reduce<PayPalOrderPayment | undefined>(
+const newestOf = <A extends Created>(authorizations: A[]) =>
+  authorizations.reduce<A | undefined>(
     (newest, candidate) => (newest && createTimeOf(newest) > createTimeOf(candidate) ? newest : candidate),
     undefined,
   );
 
-export function capturableAuthorizationOf(order: PayPalOrder) {
+export function capturableAuthorizationOf<A extends Status & Created>(order: OrderOf<A, unknown>) {
   return newestOf(
     (paymentsOf(order)?.authorizations ?? []).filter((authorization) => authorization.status === 'CREATED'),
   );
@@ -33,7 +42,7 @@ const NO_LONGER_CAPTURABLE =
 const reportedAs = (kind: string) =>
   `; the hourly reconciliation reports it as ${kind}, for a payment link as ${kind}-payment-link`;
 
-function unusableAuthorizationOf({ id, status }: PayPalOrderPayment): string {
+function unusableAuthorizationOf({ id, status }: Id & Status): string {
   if (status === 'VOIDED') {
     return `authorization ${id} was voided at PayPal, ${NO_LONGER_CAPTURABLE}${reportedAs('authorization-lost-at-paypal')}`;
   }
@@ -45,7 +54,9 @@ function unusableAuthorizationOf({ id, status }: PayPalOrderPayment): string {
     : `authorization ${id} has status ${status} at PayPal, ${NO_LONGER_CAPTURABLE}`;
 }
 
-export function noCapturableAuthorizationError(order: PayPalOrder): MedusaError {
+export function noCapturableAuthorizationError(
+  order: OrderOf<Id & Status & Created, unknown> & Pick<PayPalOrder, 'id'>,
+): MedusaError {
   const latest = newestOf(paymentsOf(order)?.authorizations ?? []);
   const reason = latest ? unusableAuthorizationOf(latest) : `PayPal lists no authorization, ${NO_LONGER_CAPTURABLE}`;
   return new MedusaError(
@@ -56,26 +67,26 @@ export function noCapturableAuthorizationError(order: PayPalOrder): MedusaError 
 
 const HONOR_PERIOD_MS = 3 * 24 * 60 * 60 * 1000;
 
-export function isPastHonorPeriod(authorization: PayPalOrderPayment): boolean {
+export function isPastHonorPeriod(authorization: Created): boolean {
   const createdAt = Date.parse(authorization.create_time ?? '');
   return Date.now() - createdAt > HONOR_PERIOD_MS;
 }
 
-export function isExpired(authorization: PayPalOrderPayment): boolean {
+export function isExpired(authorization: Expiring): boolean {
   return Date.parse(authorization.expiration_time ?? '') <= Date.now();
 }
 
 // 1 h margin after expiration_time against clock skew between PayPal and this server
 const CLOCK_SKEW_MS = 60 * 60 * 1000;
 
-export function holdsNoMoney(authorization: PayPalOrderPayment, now: Date = new Date()): boolean {
+export function holdsNoMoney(authorization: Status & Expiring, now: Date = new Date()): boolean {
   const dead = ['VOIDED', 'DENIED'].includes(authorization.status);
   const expiredAt = Date.parse(authorization.expiration_time ?? '') + CLOCK_SKEW_MS;
   return dead || (authorization.status === 'CREATED' && expiredAt <= now.getTime());
 }
 
 // An empty list does not count as dead: then it is unknown whether PayPal holds anything
-export function holdsNoMoneyAnywhere(order: PayPalOrder): boolean {
+export function holdsNoMoneyAnywhere(order: OrderOf<Status & Expiring, unknown>): boolean {
   const authorizations = paymentsOf(order)?.authorizations ?? [];
   return authorizations.length > 0 && authorizations.every((authorization) => holdsNoMoney(authorization));
 }
@@ -87,19 +98,19 @@ export function expiredError(authorizationId: string): MedusaError {
   );
 }
 
-export function firstCaptureOf(order: PayPalOrder) {
+export function firstCaptureOf<C>(order: OrderOf<unknown, C>) {
   return paymentsOf(order)?.captures?.[0];
 }
 
-export function isCaptured(payment: PayPalOrderPayment): boolean {
+export function isCaptured(payment: Status): boolean {
   return ['COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(payment.status);
 }
 
-function holdsMoney(capture: PayPalOrderPayment): boolean {
+function holdsMoney(capture: Status): boolean {
   return ['PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'].includes(capture.status);
 }
 
-export function heldPaymentOf(order: PayPalOrder): PayPalOrderPayment | undefined {
+export function heldPaymentOf<A extends Status, C extends Status>(order: OrderOf<A, C>): A | C | undefined {
   const capture = firstCaptureOf(order);
   if (capture) {
     return holdsMoney(capture) ? capture : undefined;
@@ -107,7 +118,11 @@ export function heldPaymentOf(order: PayPalOrder): PayPalOrderPayment | undefine
   return paymentsOf(order)?.authorizations?.find((authorization) => authorization.status === 'PENDING');
 }
 
-export function assertOrderMatchesSession(order: PayPalOrder, data: Record<string, unknown>): void {
+type SessionOrder = Pick<PayPalOrder, 'id'> & {
+  purchase_units?: { custom_id?: string | undefined; amount?: PayPalAmount | undefined }[] | undefined;
+};
+
+export function assertOrderMatchesSession(order: SessionOrder, data: Record<string, unknown>): void {
   const unit = order.purchase_units?.[0];
   const matches =
     unit?.amount?.value === requireString(data, 'amount') &&
@@ -121,12 +136,14 @@ export function assertOrderMatchesSession(order: PayPalOrder, data: Record<strin
   }
 }
 
-export function awaitsPayment(order: PayPalOrder): boolean {
+export function awaitsPayment(order: Pick<PayPalOrder, 'status'>): boolean {
   return ['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED'].includes(order.status);
 }
 
+type OrderWithPayments = OrderOf<Id & Status, Id & Status & Fees> & Pick<PayPalOrder, 'status'>;
+
 export function authorizeResultOf(
-  order: PayPalOrder,
+  order: OrderWithPayments,
   data: Record<string, unknown>,
 ): AuthorizePaymentOutput | undefined {
   const authorization = authorizationOf(order);
@@ -138,7 +155,7 @@ export function authorizeResultOf(
 }
 
 // The payment data the plugin keeps, brought up to date with the live PayPal order
-export function paymentDataOf(order: PayPalOrder, data: Record<string, unknown>): Record<string, unknown> {
+export function paymentDataOf(order: OrderWithPayments, data: Record<string, unknown>): Record<string, unknown> {
   const capture = firstCaptureOf(order);
   return {
     ...sessionDataOf(data, {
@@ -170,7 +187,9 @@ function settledStatusOf(paymentStatus: string): AuthorizePaymentOutput['status'
   }
 }
 
-export function paymentStatusOf(order: PayPalOrder): PaymentSessionStatus {
+export function paymentStatusOf(
+  order: OrderOf<Status & Created & Expiring, Status> & Pick<PayPalOrder, 'status'>,
+): PaymentSessionStatus {
   if (order.status === 'PAYER_ACTION_REQUIRED') {
     return 'requires_more';
   }

@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
+import { z } from '@medusajs/framework/zod';
+
 import { pathId } from './paypal-client';
 import type { PayPalClient } from './paypal-client';
-import type { PayPalOrderPayment } from './types';
+import { PaymentStatus } from './response-schemas';
 
 async function isVoided(client: PayPalClient, authorizationId: string): Promise<boolean> {
   try {
-    const authorization = await client.request<PayPalOrderPayment>(
+    const authorization = await client.request(
       'get authorization',
       'GET',
       `/v2/payments/authorizations/${pathId('payment', authorizationId)}`,
+      { schema: PaymentStatus },
     );
     return authorization.status === 'VOIDED';
   } catch {
@@ -22,6 +25,7 @@ export async function voidAuthorization(client: PayPalClient, sessionId: string,
   const requestId = `${sessionId}-void-${randomUUID()}`;
   try {
     await client.request('void', 'POST', `/v2/payments/authorizations/${pathId('payment', authorizationId)}/void`, {
+      schema: z.unknown(),
       requestId,
     });
   } catch (error) {

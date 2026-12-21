@@ -1,8 +1,9 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import { z } from '@medusajs/framework/zod';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PayPalApiError } from '../../../providers/paypal/client';
-import type { PayPalOrder } from '../../../providers/paypal/client';
+import { brokenAt, mockPayPal } from '../../../providers/paypal/_testing';
+import { PayPalApiError, PayPalClient } from '../../../providers/paypal/client';
 import { authorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { assertPayPalHoldsNoPaymentOf } from '../index';
 import { queryOf, session, type Session } from './held-payment-fixtures';
@@ -19,10 +20,10 @@ function depsOf(query: Pick<RemoteQueryFunction, 'graph'>, paypal: ReturnType<ty
 const cartWith = (...sessions: Session[]) =>
   queryOf({ cart: [{ payment_collection: { payment_sessions: sessions } }] });
 
-function payPalWith(payments: NonNullable<PayPalOrder['purchase_units']>[number]['payments']) {
-  const order: PayPalOrder = paypalOrder(payments);
+function payPalWith(payments: Parameters<typeof paypalOrder>[0]) {
+  const order = paypalOrder(payments);
   return {
-    request: vi.fn<(operation: string, method: 'GET', path: string) => Promise<PayPalOrder>>(() =>
+    request: vi.fn<(operation: string, method: 'GET', path: string) => Promise<typeof order>>(() =>
       Promise.resolve(order),
     ),
   };
@@ -151,7 +152,10 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
         code: 'paypal_payment_held',
       });
       expect(lockKeys).toEqual(['cart_1']);
-      expect(paypal.request).toHaveBeenCalledExactlyOnceWith('get order', 'GET', '/v2/checkout/orders/ORDER1');
+      const schema: unknown = expect.any(z.ZodObject);
+      expect(paypal.request).toHaveBeenCalledExactlyOnceWith('get order', 'GET', '/v2/checkout/orders/ORDER1', {
+        schema,
+      });
     });
 
     // A capture whose answer timed out can still land at PayPal after this check; the kept mark makes the next change
@@ -294,5 +298,21 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
         'PayPal get order failed: 0 NETWORK_ERROR',
       );
     });
+  });
+});
+
+describe('assertPayPalHoldsNoPaymentOf with a PayPal answer that does not have the shape it reads', () => {
+  it('refuses the change when PayPal lists a capture without status', async () => {
+    const captureStatus = ['purchase_units', 0, 'payments', 'captures', 0, 'status'];
+    mockPayPal({
+      'GET /v2/checkout/orders/ORDER1': {
+        body: brokenAt(paypalOrder({ captures: [capture('COMPLETED')] }), captureStatus),
+      },
+    });
+    const deps = { ...depsOf(cartWith(marked()), undefined).deps, paypal: new PayPalClient('id', 'secret', 'sandbox') };
+
+    await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toThrow(
+      'PayPal get order failed: 200 INVALID_RESPONSE_BODY',
+    );
   });
 });

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import { PayPalClient } from '../../lib/paypal-client';
 import { PayPalProviderService } from '../../lib/service';
@@ -15,6 +16,21 @@ const RECORDINGS_DIR = join(__dirname, '..', 'recordings');
 const SANDBOX = 'https://api-m.sandbox.paypal.com';
 const KEPT_REQUEST_HEADERS = ['content-type', 'paypal-request-id', 'prefer', 'paypal-mock-response'];
 const KEPT_RESPONSE_HEADERS = ['paypal-debug-id', 'retry-after'];
+
+const ApprovalStatus = z.looseObject({ status: z.string().exactOptional() }) satisfies z.ZodType<{ status?: string }>;
+const RecordedEvent = z.looseObject({
+  id: z.string(),
+  event_type: z.string(),
+  resource: z
+    .looseObject({
+      id: z.string().exactOptional(),
+      supplementary_data: z
+        .looseObject({ related_ids: z.record(z.string(), z.string()).exactOptional() })
+        .exactOptional(),
+    })
+    .exactOptional(),
+}) satisfies z.ZodType<WebhookEvent>;
+const RecordedEvents = z.looseObject({ events: z.array(RecordedEvent).exactOptional() });
 
 const pick = (headers: Headers, names: string[]) =>
   Object.fromEntries(names.flatMap((name) => (headers.has(name) ? [[name, headers.get(name) ?? '']] : [])));
@@ -131,7 +147,9 @@ export async function recordScenario(
       const isApproved = async () =>
         (
           await scenario.quietly(() =>
-            client.request<{ status?: string }>('get order', 'GET', `/v2/checkout/orders/${orderId}`),
+            client.request('get order', 'GET', `/v2/checkout/orders/${orderId}`, {
+              schema: ApprovalStatus,
+            }),
           )
         ).status === 'APPROVED';
       await approveAsBuyer(orderId, isApproved, choose);
@@ -229,10 +247,11 @@ export async function recordEvents(
     Object.values(event.resource?.supplementary_data?.related_ids ?? {}).some((id) => ids.includes(id));
   const listed = await poll(async () => {
     const { events = [] } = await scenario.quietly(() =>
-      scenario.client.request<{ events?: WebhookEvent[] }>(
+      scenario.client.request(
         'list webhook events',
         'GET',
         `/v1/notifications/webhooks-events?page_size=100&start_time=${since.toISOString().replace(/\.\d+Z$/, 'Z')}`,
+        { schema: RecordedEvents },
       ),
     );
     const found = events.filter(about);
@@ -244,11 +263,9 @@ export async function recordEvents(
     recorded.push(
       // oxlint-disable-next-line no-await-in-loop -- one recording, steps in order
       await scenario.step(`event ${type}`, () =>
-        scenario.client.request<WebhookEvent>(
-          'get webhook event',
-          'GET',
-          `/v1/notifications/webhooks-events/${event?.id}`,
-        ),
+        scenario.client.request('get webhook event', 'GET', `/v1/notifications/webhooks-events/${event?.id}`, {
+          schema: RecordedEvent,
+        }),
       ),
     );
   }

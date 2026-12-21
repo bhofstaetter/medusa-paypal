@@ -22,11 +22,14 @@ export {
   recordedRefund,
   recordedReply,
   recordedSearchPage,
+  recording,
+  recordingNames,
 } from './__tests__/recorded';
 export {
   TRANSACTION_SEARCH_NOT_PERMITTED,
   VERIFIED,
   authorizationOf,
+  brokenAt,
   captureOf,
   disputeOutcomeOf,
   orderOf,
@@ -80,7 +83,7 @@ afterEach(() => {
   }
 });
 
-export function mockPayPal(routes: Record<string, Route>): Call[] {
+export function mockPayPal(routes: Record<string, Route>, { specChecked = true } = {}): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const path = url.slice(BASE_URL.length);
@@ -97,7 +100,9 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
     const route = routes[`${call.method} ${path}`];
     const reply =
       typeof route === 'function' ? await route(call) : (route ?? { status: 500, body: errorBody('NO_ROUTE') });
-    violations.push(...specViolations({ ...call, status: reply.status ?? 200, reply: reply.body }));
+    if (specChecked) {
+      violations.push(...specViolations({ ...call, status: reply.status ?? 200, reply: reply.body }));
+    }
     return new Response(reply.body === undefined ? undefined : JSON.stringify(reply.body), {
       status: reply.status ?? 200,
       ...(reply.headers === undefined ? {} : { headers: reply.headers }),

@@ -1,6 +1,7 @@
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
-import type { PayPalOrder } from '../../lib/types';
+import { PayPalOrder } from '../../lib/types';
 import { recordScenario, sandboxService } from './record';
 
 // What PayPal reports in payment_source for each way the buyer pays on its approval page. The German sandbox buyer
@@ -25,18 +26,16 @@ it('funding-sources', async () => {
       await approve(id, source.choose);
       const orderPath = `/v2/checkout/orders/${id}`;
       // oxlint-disable-next-line no-await-in-loop -- see above
-      await step(`${source.name} get order approved`, () => client.request('get order', 'GET', orderPath));
+      await step(`${source.name} get order approved`, () =>
+        client.request('get order', 'GET', orderPath, { schema: z.unknown() }),
+      );
       // oxlint-disable-next-line no-await-in-loop -- see above
       await step(`${source.name} ${source.autoCapture ? 'capture' : 'authorize'}`, () =>
-        client.request<PayPalOrder>(
-          'capture order',
-          'POST',
-          `${orderPath}/${source.autoCapture ? 'capture' : 'authorize'}`,
-          {
-            requestId: `${id}-pay`,
-            representation: true,
-          },
-        ),
+        client.request('capture order', 'POST', `${orderPath}/${source.autoCapture ? 'capture' : 'authorize'}`, {
+          schema: PayPalOrder,
+          requestId: `${id}-pay`,
+          representation: true,
+        }),
       );
     }
   });

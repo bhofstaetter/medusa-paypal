@@ -2,7 +2,8 @@ import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { BigNumber } from '@medusajs/framework/utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PayPalOrder } from '../../../providers/paypal/client';
+import { brokenAt, mockPayPal } from '../../../providers/paypal/_testing';
+import { PayPalClient } from '../../../providers/paypal/client';
 import { authorization as recordedAuthorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from '../lib/abandon';
 import type { AbandonableCollection } from '../lib/abandon';
@@ -12,9 +13,9 @@ const NOW = new Date('2026-12-14T12:00:00Z');
 const PAST = '2026-12-01T00:00:00Z';
 const FUTURE = '2027-01-01T00:00:00Z';
 
-type Payments = NonNullable<NonNullable<PayPalOrder['purchase_units']>[number]['payments']>;
+type Payments = Parameters<typeof paypalOrder>[0];
 
-const orderWith = (payments: Payments): PayPalOrder => paypalOrder(payments);
+const orderWith = (payments: Payments) => paypalOrder(payments);
 const authorization = (status: string, expiration_time = FUTURE) => ({
   ...recordedAuthorization(status),
   expiration_time,
@@ -282,5 +283,21 @@ describe('abandonTargetOf of a stuck payment whose authorization is gone', () =>
       replacement_amount: 70,
       needs_replacement: true,
     });
+  });
+});
+
+describe('abandonTargetOf with a PayPal answer that does not have the shape it reads', () => {
+  it('refuses as unanswered when the authorization has no status', async () => {
+    const authorizationStatus = ['purchase_units', 0, 'payments', 'authorizations', 0, 'status'];
+    mockPayPal({
+      'GET /v2/checkout/orders/ORDER1': {
+        body: brokenAt(paypalOrder({ authorizations: [recordedAuthorization('CREATED')] }), authorizationStatus),
+      },
+    });
+    const paypal = new PayPalClient('id', 'secret', 'sandbox');
+
+    await expect(abandonTargetOf(queryOfLink(hangingCollection()), paypal, 'paycol_1')).rejects.toThrow(
+      'PayPal did not answer the check',
+    );
   });
 });

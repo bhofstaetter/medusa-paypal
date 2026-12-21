@@ -6,6 +6,7 @@ import { getOrder } from './get-order';
 import { authorizationOf, capturableAuthorizationOf, firstCaptureOf, heldPaymentOf } from './orders';
 import { isUnknownToPayPal } from './paypal-client';
 import type { PayPalClient } from './paypal-client';
+import { ReleasableOrder } from './response-schemas';
 import { optionalString, requireString } from './session-data';
 import { voidAuthorization } from './void-authorization';
 
@@ -26,7 +27,7 @@ export async function releaseAuthorization(
       error: errorMessageOf(error),
     });
   };
-  const order = await getOrder(client, orderId).catch((error: unknown) => {
+  const order = await getOrder(client, orderId, ReleasableOrder).catch((error: unknown) => {
     if (isUnknownToPayPal(error)) {
       return undefined;
     }

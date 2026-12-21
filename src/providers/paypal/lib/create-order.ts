@@ -3,8 +3,9 @@ import type { InitiatePaymentInput, InitiatePaymentOutput } from '@medusajs/fram
 import { formatAmount } from './amount';
 import { checkoutDetailsOf, orderLinesOf, shippingOf } from './checkout-details';
 import type { PayPalClient } from './paypal-client';
+import { CreatedOrder } from './response-schemas';
 import { requireString } from './session-data';
-import type { Intent, PayPalOptions, PayPalOrder } from './types';
+import type { Intent, PayPalOptions } from './types';
 
 export async function createOrder(
   client: PayPalClient,
@@ -19,7 +20,8 @@ export async function createOrder(
   const shipping = details && shippingOf(details);
   const lines = details && orderLinesOf(details, currencyCode, amount);
   const { brand_name, soft_descriptor, disable_funding, return_url, cancel_url } = settings;
-  const order = await client.request<PayPalOrder>('create order', 'POST', '/v2/checkout/orders', {
+  const order = await client.request('create order', 'POST', '/v2/checkout/orders', {
+    schema: CreatedOrder,
     body: {
       intent,
       payment_source: {

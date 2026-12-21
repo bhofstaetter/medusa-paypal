@@ -1,3 +1,4 @@
+import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
 import { recordScenario, settled } from './record';
@@ -50,21 +51,32 @@ it('transaction-search', async () => {
       })}&page=${page}`;
     await step(
       'search',
-      () => client.request('transaction search', 'GET', window(new Date(end.getTime() - 7 * DAY_MS), 1)),
+      () =>
+        client.request('transaction search', 'GET', window(new Date(end.getTime() - 7 * DAY_MS), 1), {
+          schema: z.unknown(),
+        }),
       {
         keep: onePerKind,
       },
     );
     await step('search empty', () =>
-      client.request('transaction search', 'GET', window(new Date(end.getTime() - 60_000), 1)),
+      client.request('transaction search', 'GET', window(new Date(end.getTime() - 60_000), 1), { schema: z.unknown() }),
     );
     await step('search end before start', () =>
-      settled(client.request('transaction search', 'GET', window(end, 1, new Date(end.getTime() - DAY_MS)))),
+      settled(
+        client.request('transaction search', 'GET', window(end, 1, new Date(end.getTime() - DAY_MS)), {
+          schema: z.unknown(),
+        }),
+      ),
     );
     // PayPal indexes hours late: a window that starts now is refused, which is why the status page probes a day back
     await step('search not indexed yet', () => {
       const now = new Date();
-      return settled(client.request('transaction search', 'GET', window(new Date(now.getTime() - 60_000), 1, now)));
+      return settled(
+        client.request('transaction search', 'GET', window(new Date(now.getTime() - 60_000), 1, now), {
+          schema: z.unknown(),
+        }),
+      );
     });
   });
 });

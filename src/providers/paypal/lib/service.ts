@@ -23,6 +23,7 @@ import type {
   WebhookActionResult,
 } from '@medusajs/framework/types';
 import { AbstractPaymentProvider, MedusaError, Modules, PaymentActions } from '@medusajs/framework/utils';
+import type { z } from '@medusajs/framework/zod';
 
 import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../call-budgets';
 import { PAYPAL_ALERT_EVENT } from './alerts';
@@ -57,8 +58,18 @@ import { confirmExternalRefund, createRefund } from './refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './refunds';
 import { resultAfterRefusal } from './refusal';
 import { releaseAuthorization } from './release-authorization';
+import {
+  AuthorizableOrder,
+  CancelableOrder,
+  CapturableOrder,
+  MoneyHoldingOrder,
+  RefusedOrder,
+  SettledOrder,
+  SettledPayment,
+  StatusOrder,
+} from './response-schemas';
 import { mayHoldMoney, optionalString, requireIntent, requireString, sessionDataOf } from './session-data';
-import type { PayPalOptions, PayPalOrder, PayPalOrderPayment } from './types';
+import type { PayPalOptions } from './types';
 import { updateOrderAmount } from './update-order';
 import { voidAuthorization } from './void-authorization';
 import {
@@ -135,7 +146,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
     const data = input.data ?? {};
     const orderId = requireString(data, 'paypal_order_id');
-    const order = await getOrder(this.client, orderId);
+    const order = await getOrder(this.client, orderId, AuthorizableOrder);
     const settled = authorizeResultOf(order, data);
     if (!settled && optionalString(data, 'status') === 'DECLINED') {
       return { status: 'error', data: sessionDataOf(data) };
@@ -155,11 +166,15 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       data: { ...data, payment_requested_at: new Date().toISOString() },
     });
     try {
-      const result = await this.moneyClient.request<PayPalOrder>(
+      const result = await this.moneyClient.request(
         'authorize order',
         'POST',
         `/v2/checkout/orders/${pathId('order', orderId)}/${capturing ? 'capture' : 'authorize'}`,
-        { requestId: `${sessionId}-${capturing ? 'capture-order' : 'authorize'}`, representation: true },
+        {
+          schema: SettledOrder,
+          requestId: `${sessionId}-${capturing ? 'capture-order' : 'authorize'}`,
+          representation: true,
+        },
       );
       const resultSettled = authorizeResultOf(result, data);
       if (!resultSettled) {
@@ -171,7 +186,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
         throw error;
       }
       return resultAfterRefusal(error, data, {
-        readOrder: () => getOrder(this.client, orderId),
+        readOrder: () => getOrder(this.client, orderId, RefusedOrder),
         emit: (alert) => this.emitAlert(alert),
       });
     }
@@ -179,7 +194,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   async capturePayment(input: CapturePaymentInput): Promise<CapturePaymentOutput> {
     const data = input.data ?? {};
-    const order = await getOrder(this.client, requireString(data, 'paypal_order_id'));
+    const order = await getOrder(this.client, requireString(data, 'paypal_order_id'), CapturableOrder);
     const existing = firstCaptureOf(order);
     const { capture, authorizationId } = existing
       ? { capture: existing, authorizationId: optionalString(data, 'authorization_id') ?? null }
@@ -202,8 +217,8 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   private async captureAuthorization(
     data: Record<string, unknown>,
-    order: PayPalOrder,
-  ): Promise<{ capture: PayPalOrderPayment; authorizationId: string }> {
+    order: z.output<typeof CapturableOrder>,
+  ): Promise<{ capture: z.output<typeof SettledPayment>; authorizationId: string }> {
     const sessionId = requireString(data, 'session_id');
     const found = capturableAuthorizationOf(order);
     if (!found) {
@@ -214,11 +229,12 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     }
     const authorizationId = isPastHonorPeriod(found) ? await reauthorize(this.client, sessionId, found.id) : found.id;
     try {
-      const capture = await this.moneyClient.request<PayPalOrderPayment>(
+      const capture = await this.moneyClient.request(
         'capture',
         'POST',
         `/v2/payments/authorizations/${pathId('payment', authorizationId)}/capture`,
         {
+          schema: SettledPayment,
           body: { final_capture: true },
           requestId: `${sessionId}-capture-${authorizationId}`,
           representation: true,
@@ -267,7 +283,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       return { data: sessionDataOf(data) };
     }
     const paymentId = input.context.idempotency_key;
-    const order = await getOrder(this.client, orderId).catch(async (error: unknown) => {
+    const order = await getOrder(this.client, orderId, CancelableOrder).catch(async (error: unknown) => {
       const ids = {
         session_id: sessionId,
         paypal_order_id: orderId,
@@ -338,13 +354,14 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
-    const order = await getOrder(this.client, requireString(input.data, 'paypal_order_id'));
+    const order = await getOrder(this.client, requireString(input.data, 'paypal_order_id'), SettledOrder);
     const extra = this.retrievedFields.size > 0 ? pickedOf(order, this.retrievedFields) : undefined;
     return { data: { ...paymentDataOf(order, input.data ?? {}), ...(extra !== undefined && { paypal_order: extra }) } };
   }
 
   async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
-    return { status: paymentStatusOf(await getOrder(this.client, requireString(input.data, 'paypal_order_id'))) };
+    const order = await getOrder(this.client, requireString(input.data, 'paypal_order_id'), StatusOrder);
+    return { status: paymentStatusOf(order) };
   }
 
   async getWebhookActionAndData(payload: ProviderWebhookPayload['payload']): Promise<WebhookActionResult> {
@@ -396,7 +413,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   private async holdsMoneyAt(orderId: string): Promise<boolean> {
     try {
-      const order = await getOrder(this.webhookClient, orderId);
+      const order = await getOrder(this.webhookClient, orderId, MoneyHoldingOrder);
       const openAuthorization = !firstCaptureOf(order) && capturableAuthorizationOf(order) !== undefined;
       return heldPaymentOf(order) !== undefined || openAuthorization;
     } catch {
