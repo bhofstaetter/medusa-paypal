@@ -121,8 +121,8 @@ the tests of `vitest.mutation.config.mts` against each mutant, in a fresh proces
 - Reports: `reports/mutation/mutation.html` and `reports/mutation/mutation.json`.
 - Threshold: `thresholds.break` in `stryker.config.mjs` is 80; a lower score fails the run.
 - `pnpm run test:mutation:changed` mutates only the files changed against `MUTATION_BASE` (default `origin/main`).
-- CI runs the full run every Monday (`.github/workflows/ci.yml`, job `mutation-full`) and `test:mutation:changed` for
-  every pull request; neither runs before a release.
+- CI runs `test:mutation:changed` for every pull request (`.github/workflows/ci.yml`, job `mutation`); the full run runs
+  only by hand, and neither runs before a release.
 
 ## Commits and releases
 
