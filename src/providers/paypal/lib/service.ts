@@ -28,10 +28,11 @@ import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '.
 import { PAYPAL_ALERT_EVENT } from './alerts';
 import type { PayPalAlert } from './alerts';
 import { formatAmount } from './amount';
-import { checkoutDetailsOf, orderLinesOf, shippingOf } from './checkout-details';
+import { createOrder } from './create-order';
 import { DeletedSessions } from './deleted-sessions';
 import { errorMessageOf } from './error-message';
 import { payableFeesOf, receivableFeesOf } from './fees';
+import { getOrder } from './get-order';
 import { validatePayPalOptions } from './options';
 import { pickedOf, selectionOf } from './order-fields';
 import {
@@ -50,13 +51,15 @@ import {
   paymentDataOf,
   paymentStatusOf,
 } from './orders';
-import { PayPalApiError, PayPalClient, isRetryable, isUnknownToPayPal, pathId } from './paypal-client';
+import { PayPalApiError, PayPalClient, isRetryable, pathId } from './paypal-client';
 import { reauthorize } from './reauthorize';
 import { confirmExternalRefund, createRefund } from './refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './refunds';
 import { resultAfterRefusal } from './refusal';
+import { releaseAuthorization } from './release-authorization';
 import { mayHoldMoney, optionalString, requireIntent, requireString, sessionDataOf } from './session-data';
-import type { Intent, PayPalOptions, PayPalOrder, PayPalOrderPayment } from './types';
+import type { PayPalOptions, PayPalOrder, PayPalOrderPayment } from './types';
+import { updateOrderAmount } from './update-order';
 import { voidAuthorization } from './void-authorization';
 import {
   deletedSessionAlertOf,
@@ -126,65 +129,13 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
-    const sessionId = requireString(input.data, 'session_id');
-    const currencyCode = input.currency_code.toUpperCase();
-    const amount = formatAmount(input.amount, currencyCode);
-    const intent: Intent = this.settings.auto_capture ? 'CAPTURE' : 'AUTHORIZE';
-    const details = checkoutDetailsOf(input.data);
-    const shipping = details && shippingOf(details);
-    const lines = details && orderLinesOf(details, currencyCode, amount);
-    const { brand_name, soft_descriptor, disable_funding, return_url, cancel_url } = this.settings;
-    const order = await this.client.request<PayPalOrder>('create order', 'POST', '/v2/checkout/orders', {
-      body: {
-        intent,
-        payment_source: {
-          paypal: {
-            experience_context: {
-              shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
-              ...(brand_name && { brand_name }),
-              // PAY_NOW: the storefront places the order on the buyer's return, with no review step in between
-              ...(return_url && { return_url, cancel_url, user_action: 'PAY_NOW' }),
-            },
-          },
-        },
-        purchase_units: [
-          {
-            custom_id: sessionId,
-            amount: { currency_code: currencyCode, value: amount, ...(lines && { breakdown: lines.breakdown }) },
-            ...(lines && { items: lines.items }),
-            ...(shipping && { shipping }),
-            ...(soft_descriptor && { soft_descriptor }),
-          },
-        ],
-      },
-      requestId: `${sessionId}-create`,
-      representation: true,
-    });
-    const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
-    // The storefront sends the browser there; PayPal's link is https (sandbox and the spec's examples)
-    const secureApproveUrl = approveUrl && URL.parse(approveUrl)?.protocol === 'https:' ? approveUrl : undefined;
-    return {
-      id: order.id,
-      data: {
-        session_id: sessionId,
-        paypal_order_id: order.id,
-        intent,
-        currency_code: currencyCode,
-        amount,
-        status: order.status,
-        authorization_id: null,
-        capture_id: null,
-        ...(disable_funding && { disable_funding }),
-        // Only with a return URL: without one PayPal's page leaves the buyer no way back to the shop
-        ...(return_url && secureApproveUrl && { approve_url: secureApproveUrl }),
-      },
-    };
+    return createOrder(this.client, this.settings, input);
   }
 
   async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
     const data = input.data ?? {};
     const orderId = requireString(data, 'paypal_order_id');
-    const order = await this.getOrder(orderId);
+    const order = await getOrder(this.client, orderId);
     const settled = authorizeResultOf(order, data);
     if (!settled && optionalString(data, 'status') === 'DECLINED') {
       return { status: 'error', data: sessionDataOf(data) };
@@ -220,7 +171,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
         throw error;
       }
       return resultAfterRefusal(error, data, {
-        readOrder: () => this.getOrder(orderId),
+        readOrder: () => getOrder(this.client, orderId),
         emit: (alert) => this.emitAlert(alert),
       });
     }
@@ -228,7 +179,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   async capturePayment(input: CapturePaymentInput): Promise<CapturePaymentOutput> {
     const data = input.data ?? {};
-    const order = await this.getOrder(requireString(data, 'paypal_order_id'));
+    const order = await getOrder(this.client, requireString(data, 'paypal_order_id'));
     const existing = firstCaptureOf(order);
     const { capture, authorizationId } = existing
       ? { capture: existing, authorizationId: optionalString(data, 'authorization_id') ?? null }
@@ -316,7 +267,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       return { data: sessionDataOf(data) };
     }
     const paymentId = input.context.idempotency_key;
-    const order = await this.getOrder(orderId).catch(async (error: unknown) => {
+    const order = await getOrder(this.client, orderId).catch(async (error: unknown) => {
       const ids = {
         session_id: sessionId,
         paypal_order_id: orderId,
@@ -371,35 +322,13 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   async updatePayment(input: UpdatePaymentInput): Promise<UpdatePaymentOutput> {
-    const data = input.data ?? {};
-    const orderId = requireString(data, 'paypal_order_id');
-    const currencyCode = requireString(data, 'currency_code');
-    if (input.currency_code.toUpperCase() !== currencyCode) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, 'PayPal order currency cannot be changed');
-    }
-    const value = formatAmount(input.amount, currencyCode);
-    if (value === optionalString(data, 'amount')) {
-      return { data: sessionDataOf(data) };
-    }
-    const details = checkoutDetailsOf(data);
-    const lines = details && orderLinesOf(details, currencyCode, value);
-    const hasItems = ((await this.getOrder(orderId)).purchase_units?.[0]?.items?.length ?? 0) > 0;
-    // PayPal refuses a new amount that its items do not add up to (ITEM_TOTAL_REQUIRED) and replace/remove on absent items
-    const unit = "/purchase_units/@reference_id=='default'";
-    const itemsOp = lines
-      ? { op: 'replace', path: `${unit}/items`, value: lines.items }
-      : { op: 'remove', path: `${unit}/items` };
-    const amount = { currency_code: currencyCode, value, ...(hasItems && lines && { breakdown: lines.breakdown }) };
-    await this.client.request('update order', 'PATCH', `/v2/checkout/orders/${pathId('order', orderId)}`, {
-      body: [...(hasItems ? [itemsOp] : []), { op: 'replace', path: `${unit}/amount`, value: amount }],
-    });
-    return { data: sessionDataOf(data, { amount: value }) };
+    return updateOrderAmount(this.client, input);
   }
 
   async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
     const orderId = optionalString(input.data, 'paypal_order_id');
     if (orderId && mayHoldMoney(input.data)) {
-      await this.releaseAuthorization(input.data ?? {}, orderId);
+      await releaseAuthorization({ client: this.deleteClient, logger: this.logger }, input.data ?? {}, orderId);
     }
     const sessionId = optionalString(input.data, 'session_id');
     if (sessionId) {
@@ -408,61 +337,8 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     return { data: input.data };
   }
 
-  private alertDelete(fields: Record<string, unknown>): void {
-    this.logger.error(`[paypal] ALERT delete ${JSON.stringify(fields)}`);
-  }
-
-  private async releaseAuthorization(data: Record<string, unknown>, orderId: string): Promise<void> {
-    const session_id = optionalString(data, 'session_id');
-    const failed = (error: unknown) => {
-      this.alertDelete({
-        session_id,
-        paypal_order_id: orderId,
-        error: errorMessageOf(error),
-      });
-    };
-    // Fail closed: a session deleted while PayPal holds its money leaves the payment without an order. A read error
-    // needs no terminal code: Medusa's delete-payment-sessions workflow fails when a session is left over
-    const order = await this.getOrder(orderId, this.deleteClient).catch((error: unknown) => {
-      if (isUnknownToPayPal(error)) {
-        return undefined;
-      }
-      throw error;
-    });
-    if (!order) {
-      return;
-    }
-    const capture = firstCaptureOf(order);
-    const held = heldPaymentOf(order);
-    if (held) {
-      this.alertDelete({
-        session_id,
-        paypal_order_id: orderId,
-        authorization_id: capture ? authorizationOf(order)?.id : held.id,
-        capture_id: capture?.id,
-      });
-      throw new MedusaError(
-        MedusaError.Types.NOT_ALLOWED,
-        `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${held.id} (${held.status}); this payment cannot be replaced while PayPal holds the money; do not pay again`,
-        MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
-      );
-    }
-    if (capture) {
-      return;
-    }
-    const active = capturableAuthorizationOf(order);
-    if (active) {
-      try {
-        await voidAuthorization(this.deleteClient, requireString(data, 'session_id'), active.id);
-        this.logger.info(`[paypal] Voided authorization ${active.id} of deleted session ${session_id}`);
-      } catch (error) {
-        failed(error);
-      }
-    }
-  }
-
   async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
-    const order = await this.getOrder(requireString(input.data, 'paypal_order_id'));
+    const order = await getOrder(this.client, requireString(input.data, 'paypal_order_id'));
     // Buyer data only on request (option retrieve_fields), in a key of its own so it cannot replace the plugin's fields
     const extra = this.retrievedFields.size > 0 ? pickedOf(order, this.retrievedFields) : undefined;
     return { data: { ...paymentDataOf(order, input.data ?? {}), ...(extra !== undefined && { paypal_order: extra }) } };
@@ -470,7 +346,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   async getPaymentStatus(input: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
     // Errors propagate: a guessed status could misreport money PayPal holds
-    return { status: paymentStatusOf(await this.getOrder(requireString(input.data, 'paypal_order_id'))) };
+    return { status: paymentStatusOf(await getOrder(this.client, requireString(input.data, 'paypal_order_id'))) };
   }
 
   async getWebhookActionAndData(payload: ProviderWebhookPayload['payload']): Promise<WebhookActionResult> {
@@ -522,7 +398,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   private async holdsMoneyAt(orderId: string): Promise<boolean> {
     try {
-      const order = await this.getOrder(orderId, this.webhookClient);
+      const order = await getOrder(this.webhookClient, orderId);
       const openAuthorization = !firstCaptureOf(order) && capturableAuthorizationOf(order) !== undefined;
       return heldPaymentOf(order) !== undefined || openAuthorization;
     } catch {
@@ -580,9 +456,5 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     } catch (error) {
       this.logger.warn(`[paypal] Reconcile event failed: ${errorMessageOf(error)}`);
     }
-  }
-
-  private async getOrder(orderId: string, client = this.client): Promise<PayPalOrder> {
-    return client.request<PayPalOrder>('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`);
   }
 }

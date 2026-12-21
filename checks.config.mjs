@@ -9,14 +9,13 @@
  */
 export default {
   tokenLimitIgnored: [
-    // geparkt (8): Dateigröße
+    // geparkt (7): Dateigröße
     /^integration-tests\/checkout\.test\.ts$/,
     /^integration-tests\/payment-link\.test\.ts$/,
     /^src\/providers\/paypal\/__tests__\/client\.transport\.test\.ts$/,
     /^src\/providers\/paypal\/__tests__\/service\.capture-cancel\.test\.ts$/,
     /^src\/providers\/paypal\/__tests__\/service\.refund-lock\.test\.ts$/,
     /^src\/providers\/paypal\/__tests__\/service\.session\.test\.ts$/,
-    /^src\/providers\/paypal\/lib\/service\.ts$/,
     /^src\/workflows\/paypal-checkout\/__tests__\/held-payment-lock\.test\.ts$/,
   ],
   conventionExportNames: [
