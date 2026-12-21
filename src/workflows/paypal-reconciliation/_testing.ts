@@ -99,10 +99,9 @@ type Payment = {
   refunds?: { created_at?: unknown }[];
 } | null;
 
-// Mirrors the filters of the reconciliation queries the way Postgres applies them
-export function matcherOf(filters: GraphFilters): (row: Row) => boolean {
+export function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
   const ids = filters.id === undefined ? undefined : new Set([filters.id].flat());
-  const alternatives = filters.$or?.map(matcherOf);
+  const alternatives = filters.$or?.map(postgresFilterMatcherOf);
   const paymentFilter = filters.payment;
   return (row) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- rows are built by sessionRow and paymentRow
@@ -143,7 +142,7 @@ export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
       });
       return { data: orders };
     }
-    return { data: rows.filter(matcherOf(query.filters)) };
+    return { data: rows.filter(postgresFilterMatcherOf(query.filters)) };
   };
 }
 
@@ -243,6 +242,21 @@ export const capture = (status: string, value?: string, hoursAgo?: number) => ({
 });
 // A refund Medusa sent (custom_id medusa-refund.<key>), as recorded; reconciliation alerts it but never books it itself
 export const refund = (value: string) => ({ ...refundOf(), id: 'REF1', amount: { currency_code: 'EUR', value } });
+
+export const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
+export const OUTSIDE_HOURLY_WINDOWS = HOURS_AGO(OUTSIDE_HOURLY_WINDOWS_HOURS).toISOString();
+export const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
+export const voidedAtPayPal = {
+  body: paypalOrder({ authorizations: [authorization('VOIDED', OUTSIDE_HOURLY_WINDOWS_HOURS)] }),
+};
+export const authorizedOutsideHourlyWindows = (overrides: Record<string, unknown> = {}) =>
+  sessionRow({
+    created_at: OUTSIDE_HOURLY_WINDOWS,
+    status: 'authorized',
+    payment: paymentRow({ created_at: OUTSIDE_HOURLY_WINDOWS, data: { authorization_id: 'AUTH1' } }),
+    ...withOrder,
+    ...overrides,
+  });
 
 export function setup(
   rows: Row[],

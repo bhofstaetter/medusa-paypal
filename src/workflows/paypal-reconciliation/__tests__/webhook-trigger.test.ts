@@ -4,35 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordedReply, mockPayPal } from '../../../providers/paypal/_testing';
 import {
   ENV,
-  HOURS_AGO,
+  ORDER_PATH,
   NOW,
   EMPTY_SEARCH,
-  authorization,
   emptyHistory,
   lockingOf,
   outcomesOf,
-  paymentRow,
-  paypalOrder,
   searchRoute,
-  sessionRow,
   setup,
-  withOrder,
+  authorizedOutsideHourlyWindows,
+  voidedAtPayPal,
 } from '../_testing';
 import { reconcilePayPalPayments, reconcilePayPalSessionsOf } from '../index';
-
-const OLD_HOURS = 100 * 24 + 5;
-const OLD = HOURS_AGO(OLD_HOURS).toISOString();
-const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
-const voidedAtPayPal = { body: paypalOrder({ authorizations: [authorization('VOIDED', OLD_HOURS)] }) };
-// An old session no hourly window reads: only the webhook or Transaction Search names it
-const oldAuthorized = (overrides: Record<string, unknown> = {}) =>
-  sessionRow({
-    created_at: OLD,
-    status: 'authorized',
-    payment: paymentRow({ created_at: OLD, data: { authorization_id: 'AUTH1' } }),
-    ...withOrder,
-    ...overrides,
-  });
 
 describe('reconciliation on a webhook Medusa does not book', () => {
   beforeEach(() => {
@@ -46,7 +29,7 @@ describe('reconciliation on a webhook Medusa does not book', () => {
   });
 
   it('reconciles the named session at once', async () => {
-    const world = setup([oldAuthorized()], {});
+    const world = setup([authorizedOutsideHourlyWindows()], {});
     const calls = mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
 
     await reconcilePayPalSessionsOf(world.container, { session_ids: ['payses_1'], paypal_ids: [] }, ENV, NOW);
@@ -58,7 +41,7 @@ describe('reconciliation on a webhook Medusa does not book', () => {
   });
 
   it('does nothing for ids no session has', async () => {
-    const world = setup([oldAuthorized()], {});
+    const world = setup([authorizedOutsideHourlyWindows()], {});
     const calls = mockPayPal({});
 
     await reconcilePayPalSessionsOf(world.container, { session_ids: ['payses_9'], paypal_ids: ['X1'] }, ENV, NOW);
@@ -82,7 +65,7 @@ describe('reconciliation on a webhook Medusa does not book', () => {
   });
 
   it('skips a session the hourly run is reconciling right now', async () => {
-    const world = setup([oldAuthorized()], {});
+    const world = setup([authorizedOutsideHourlyWindows()], {});
     const calls = mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
     const locking = lockingOf();
     world.registrations[Modules.LOCKING] = locking;
