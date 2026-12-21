@@ -130,7 +130,6 @@ describe('reconcilePayPalPayments', () => {
     expect(requests.filter(({ url }) => url.includes('/v2/checkout/orders/'))).toHaveLength(1);
   });
 
-  // Whole weeks ago means: created in this hour of the week, so the weekly check reads it in this run
   it.for<[string, number, ReturnType<typeof paymentRow> | null, Parameters<typeof sessionRow>[0], boolean]>([
     ['no payment, created exactly 6 hours ago', 0.25, null, {}, true],
     ['no payment, created a minute more than 6 hours ago', 0.25 + 1 / 1440, null, {}, false],

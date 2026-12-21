@@ -185,7 +185,6 @@ function isInOldWindows({ created_at, payment, order_id }: SessionState, now: Da
 }
 
 function wasCanceledRecently(payment: SessionState['payment'], now: Date) {
-  // A late capture on an abandoned payment must still be found
   return (
     payment?.canceled_at !== null &&
     payment?.canceled_at !== undefined &&

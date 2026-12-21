@@ -168,7 +168,6 @@ async function postRefund(
   try {
     return await client.request<PayPalRefundDetails>('refund', 'POST', refundPath, options);
   } catch (error) {
-    // PayPal's refund spec documents 422 as failed business validation: no refund was created
     if (error instanceof PayPalApiError && error.httpStatus === 422) {
       throw refusedRefundOf(error, request);
     }

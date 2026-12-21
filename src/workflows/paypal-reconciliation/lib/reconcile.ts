@@ -297,7 +297,6 @@ async function reconcileSessionNow(run: ReconcileRun, session: SessionState) {
 // The shortest wait of execute (the Postgres provider waits at least 1 s): a lock that is still taken means skip
 const SKIP_AFTER_SECONDS = 1;
 
-// The hourly run and a webhook can name the same session at once; one reconciles it, the other skips it
 async function reconcileSession(run: ReconcileRun, session: SessionState) {
   const { container } = run;
   // Only the plugin takes this key: execute, so a restart mid-run leaves no row that blocks the session on Postgres

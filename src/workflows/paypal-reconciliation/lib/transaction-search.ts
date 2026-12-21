@@ -40,7 +40,6 @@ async function alertNotPermitted(container: MedusaContainer, logger: Logger, err
 
 class NotPermitted extends Error {}
 
-// Shared by the hourly run and the admin status page, which reads the last day to prove the permission
 export function searchPage(
   client: PayPalClient,
   { start, end }: ReturnType<typeof searchWindowsOf>[number],
