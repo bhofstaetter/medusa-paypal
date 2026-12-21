@@ -10,7 +10,6 @@ import { cartIsPlaced, cartReads, noSessionBecause, paymentStarts } from './_med
 vi.mock('@tanstack/react-start', () => import('./_server-fn'));
 // oxlint-disable-next-line vitest/no-restricted-vi-methods -- Navigation: useRouter().invalidate lädt die Route neu
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ invalidate: vi.fn<() => void>() }) }));
-// The real PayPalPayment (vitest aliases the storefront entry to its source) runs on top of a stubbed PayPal SDK
 // oxlint-disable-next-line vitest/no-restricted-vi-methods -- ausgehender Request: das PayPal-SDK lädt PayPals Skript
 vi.mock('@paypal/react-paypal-js/sdk-v5', () => ({
   usePayPalScriptReducer: () => [{ isRejected: false }, vi.fn<() => void>()],
@@ -35,7 +34,6 @@ it.each<[object | 'cartExpired', boolean[][]]>([
   await vi.waitFor(() => expect(onRedirectAvailable.mock.calls).toEqual(reports));
 });
 
-// PayPalPayment starts a PayPal session for every new `start`; a callback that is new on each render must not restart it
 it('starts one session and reports to the latest callback when onRedirectAvailable changes on each render', async () => {
   paymentStarts({ paypal_order_id: 'PP-1', intent: 'CAPTURE' });
   const first = vi.fn<(available: boolean) => void>();

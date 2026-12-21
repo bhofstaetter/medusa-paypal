@@ -21,8 +21,6 @@ export const Route = createFileRoute('/paypal/return')({
   loaderDeps: ({ search }) => ({ token: search.token }),
   loader: async ({ deps }) => {
     assertToken(deps.token);
-    // The token only feeds the comparison with the session; the backend completes the PayPal order stored there
-    // PayPal may hold the money already: after a failed retry, tell the buyer not to pay again
     return completeWithOneRetry(deps.token, undefined).catch(() => 'paymentPending' as const);
   },
   component: ReturnPage,

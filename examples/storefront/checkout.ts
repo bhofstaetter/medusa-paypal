@@ -137,22 +137,23 @@ async function rejectionOfFailedCompletion(error: unknown, cartId: string, appro
   throw error;
 }
 
+function completeCartWithFundingSource(cartId: string, fundingSource: string | undefined) {
+  return medusa().client.fetch<CompletedCart>(`/store/carts/${cartId}/complete`, {
+    method: 'POST',
+    body: { paypal_funding_source: fundingSource },
+  });
+}
+
 export const completePayPalCheckout = createServerFn({ method: 'POST' })
   .validator(z.object({ paypalOrderId: z.string().min(1), fundingSource: z.string().optional() }))
   .handler(async ({ data }) => {
     const cart = await retrieveCart();
     if (!cart) return 'cartExpired';
-    // A return URL can carry any token: only an approval of the session's own PayPal order completes or shows the cart
     const session = await payPalSessionOf(cart.id);
     if (session?.data['paypal_order_id'] !== data.paypalOrderId) return 'sessionReplaced';
     if (cart.completed_at) return orderOfCompletedCart(cart.id);
     try {
-      // Raw fetch on purpose: the body carries paypal_funding_source (the button clicked; PayPal reports no funding source),
-      // and sdk.store.cart.complete sends no body
-      const completed = await medusa().client.fetch<CompletedCart>(`/store/carts/${cart.id}/complete`, {
-        method: 'POST',
-        body: { paypal_funding_source: data.fundingSource },
-      });
+      const completed = await completeCartWithFundingSource(cart.id, data.fundingSource);
       return completed.type === 'order' ? { orderId: completed.order.id } : rejectionOf(cart.id, data.paypalOrderId);
     } catch (error) {
       return rejectionOfFailedCompletion(error, cart.id, data.paypalOrderId);

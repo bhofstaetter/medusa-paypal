@@ -78,17 +78,19 @@ describe('startPayPalPayment', () => {
     await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
   });
 
-  // The browser follows the link; PayPal's own is https
   it.each([
     'http://www.paypal.com/checkoutnow?token=PP-1',
     'javascript:alert(1)',
     'xhttps://www.paypal.com/checkoutnow?token=PP-1',
     'httpsx://www.paypal.com/checkoutnow?token=PP-1',
-  ])('throws when approve_url is %j', async (approve_url) => {
-    sessionWith({ ...sessionData, approve_url });
+  ])(
+    "throws when approve_url, a link the browser follows, is not https like PayPal's own (%j)",
+    async (approve_url) => {
+      sessionWith({ ...sessionData, approve_url });
 
-    await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
-  });
+      await expect(startPayPalPayment()).rejects.toThrow('Invalid URL');
+    },
+  );
 
   it.each(['paypal_payment_held', 'payment_session_already_paid'])(
     'returns paymentHeld when the backend refuses a new session with 400 %s',
@@ -99,16 +101,18 @@ describe('startPayPalPayment', () => {
     },
   );
 
-  // A failed PayPal read in deletePayment ends as 500 without code: the outcome is unclear, not held
   it.each([
     [500, undefined],
     [400, undefined],
     [500, 'paypal_payment_held'],
-  ])('rethrows a refusal with status %s and code %s', async (status, code) => {
-    sessionStarts(refusal(status, 'refused', code));
+  ])(
+    'rethrows a refusal with status %s and code %s: unclear, not held, like a failed PayPal read in deletePayment',
+    async (status, code) => {
+      sessionStarts(refusal(status, 'refused', code));
 
-    await expect(startPayPalPayment()).rejects.toEqual(new FetchError('refused', '', status, code));
-  });
+      await expect(startPayPalPayment()).rejects.toEqual(new FetchError('refused', '', status, code));
+    },
+  );
 });
 
 describe('completePayPalCheckout', () => {
@@ -130,8 +134,7 @@ describe('completePayPalCheckout', () => {
     expect(completeRequests()).toEqual([{ route: COMPLETE, body: {} }]);
   });
 
-  // A return URL can carry any token; only the payment of the cart's session may complete it
-  it('completes nothing when the approved PayPal order is not the one of the session', async () => {
+  it('completes nothing when the approved PayPal order, any token of a return URL, is not the one of the session', async () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-OTHER' } })).resolves.toBe('sessionReplaced');
     expect(completeRequests()).toEqual([]);
   });
@@ -154,8 +157,7 @@ describe('completePayPalCheckout', () => {
     expect(completeRequests()).toEqual([]);
   });
 
-  // An old completed cart of this browser must not answer for a payment made elsewhere
-  it('reports no order of a completed cart for another PayPal order', async () => {
+  it('reports no order of an old completed cart in this browser for another PayPal order, paid elsewhere', async () => {
     cartAnswers({
       cart: {
         id: 'cart_1',
@@ -251,8 +253,7 @@ describe('completePayPalCheckout', () => {
     await expect(completePayPalCheckout({ data: { paypalOrderId: 'PP-1' } })).resolves.toBe('paymentPending');
   });
 
-  // v0.3.0 cleared the mark with null; the backend still counts the key (hasAskedForMoney)
-  it('reports paymentPending for a cart-changed 400 while the session carries the cleared mark of v0.3.0', async () => {
+  it('reports paymentPending for a cart-changed 400 while the session carries the mark v0.3.0 cleared with null, which the backend still counts', async () => {
     cartAnswers({
       cart: {
         id: 'cart_1',

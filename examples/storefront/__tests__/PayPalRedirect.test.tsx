@@ -19,8 +19,6 @@ describe('PayPalRedirect', () => {
     render(<PayPalRedirect onPaid={onPaid} />);
   });
 
-  // Back from PayPal can restore this page from the browser's cache, with the button disabled and the buttons holding
-  // the PayPal order the redirect replaced; loading the page again starts both afresh
   it.each([
     [true, 1],
     [false, 0],
@@ -108,6 +106,8 @@ describe('PayPalRedirect', () => {
 it('keeps one pageshow listener across renders', () => {
   cleanup();
   vi.stubGlobal('location', { assign, reload });
+  // oxlint-disable-next-line vitest/no-restricted-vi-methods -- Anmeldung am Browserfenster: window.addEventListener läuft echt, gezählt wird pageshow
+  const added = vi.spyOn(window, 'addEventListener');
   const { rerender } = render(<PayPalRedirect onPaid={onPaid} />);
   for (const next of [vi.fn<(orderId: string) => void>(), vi.fn<(orderId: string) => void>()]) {
     rerender(<PayPalRedirect onPaid={next} />);
@@ -116,4 +116,5 @@ it('keeps one pageshow listener across renders', () => {
   window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
 
   expect(reload.mock.calls).toHaveLength(1);
+  expect(added.mock.calls.filter(([type]) => type === 'pageshow')).toHaveLength(1);
 });
