@@ -14,6 +14,7 @@ import {
   recordedRefundKeyOf,
   refundIdsOf,
 } from './refunds';
+import type { PayPalRefundRequest } from './refunds';
 import { FetchedRefund, OrderRefunds, RequestedRefund } from './response-schemas';
 import type { ListedRefund } from './response-schemas';
 import { requireString } from './session-data';
@@ -61,7 +62,6 @@ const recordedKeysOf = (refunds: Refund<'id' | 'amount'>[]) =>
 
 type BookingGap = Awaited<ReturnType<typeof bookingGapOf>>;
 
-// an unbooked Medusa refund may be booked in Medusa already (id lost to a concurrent refund), so it never covers another refund
 function bookableCentsOf(refund: Refund<'id' | 'amount'>, { unbooked, uncoveredCents }: BookingGap) {
   const otherMedusaRefunds = unbooked.filter((other) => isMedusaRefund(other) && other.id !== refund.id);
   return Math.min(centsOf([refund]), uncoveredCents - centsOf(otherMedusaRefunds));
@@ -74,7 +74,7 @@ export async function confirmExternalRefund(
   client: PayPalClient,
   refundId: string,
   data: Record<string, unknown>,
-  expected: { captureId: string; value: string; currencyCode: string },
+  expected: PayPalRefundRequest,
 ): Promise<Pick<z.output<typeof FetchedRefund>, 'id' | 'seller_payable_breakdown'>> {
   const refund = await client.request('get refund', 'GET', `/v2/payments/refunds/${pathId('payment', refundId)}`, {
     schema: FetchedRefund,
@@ -147,8 +147,6 @@ function assertNotRecordedSeparately(
   }
 }
 
-type PayPalRefundRequest = { captureId: string; value: string; currencyCode: string };
-
 function refusedRefundOf(error: PayPalApiError, { captureId, value, currencyCode }: PayPalRefundRequest): MedusaError {
   const advice = error.hasIssue('REFUND_AMOUNT_EXCEEDED')
     ? `: the amount exceeds what is left to refund on capture ${captureId} at PayPal; refund at most the rest, with a new idempotency key if the request carried one`
@@ -178,7 +176,7 @@ async function postRefund(
 export async function createRefund(
   client: PayPalClient,
   data: Record<string, unknown>,
-  request: { captureId: string; value: string; currencyCode: string; idempotencyKey: string },
+  request: PayPalRefundRequest & { idempotencyKey: string },
 ): Promise<BookedRefund> {
   const { captureId, value, currencyCode, idempotencyKey } = request;
   const refundPath = `/v2/payments/captures/${pathId('payment', captureId)}/refund`;

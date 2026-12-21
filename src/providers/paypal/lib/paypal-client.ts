@@ -16,7 +16,6 @@ const AsString = z.coerce.string();
 
 const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
-// OAuth errors (token endpoint) name themselves in error, REST errors in name and details
 const ErrorBody = z
   .looseObject({
     name: z.unknown().optional(),

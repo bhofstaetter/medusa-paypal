@@ -161,7 +161,6 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       return settled;
     }
     const capturing = requireIntent(data) === 'CAPTURE';
-    // Medusa stores nothing if this call throws; the mark lets the cart lock ask PayPal after a lost answer
     await this.moduleContainer.paymentSessionService.update({
       id: sessionId,
       data: { ...data, payment_requested_at: new Date().toISOString() },
@@ -261,7 +260,6 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     const data = input.data ?? {};
     const sessionId = requireString(data, 'session_id');
     const orderId = requireString(data, 'paypal_order_id');
-    // @medusajs/payment 2.23.2: without idempotency_key only if authorizePaymentSession cannot create the payment
     if (input.context?.idempotency_key === undefined) {
       return { data: sessionDataOf(data) };
     }
@@ -383,7 +381,6 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       }
       return await this.actionOfSignedEvent(payload.data);
     } catch (error) {
-      // Medusa's Redis event bus runs a thrown event again; only the signature check gets here, nothing ran before it
       if (error instanceof PayPalApiError && isRetryable(error)) {
         this.logger.warn(retriedWebhookLogOf(payload.data, errorMessageOf(error)));
         throw error;

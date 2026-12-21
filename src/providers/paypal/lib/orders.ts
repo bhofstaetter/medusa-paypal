@@ -88,7 +88,6 @@ export function holdsNoMoney(authorization: Status & Expiring, now: Date = new D
   return dead || (authorization.status === 'CREATED' && expiredAt <= now.getTime());
 }
 
-// An empty list does not count as dead: then it is unknown whether PayPal holds anything
 export function holdsNoMoneyAnywhere(order: OrderOf<Status & Expiring, unknown>): boolean {
   const authorizations = paymentsOf(order)?.authorizations ?? [];
   return authorizations.length > 0 && authorizations.every((authorization) => holdsNoMoney(authorization));

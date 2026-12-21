@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-import { PayPalAmount, PayPalLinks } from './types';
+import { PayPalAmount, PayPalLinks, PayPalOrderPayment } from './types';
 
 const MEDUSA_REFUND_MARKER = 'medusa-refund';
 const MEDUSA_REFUND_PREFIX = `${MEDUSA_REFUND_MARKER}.`;
@@ -19,7 +19,7 @@ export function medusaRefundCustomIdOf(idempotencyKey: string): string {
 
 type CustomId = Pick<PayPalRefundDetails, 'custom_id'>;
 export const DisputableCapture = z.looseObject({
-  status: z.string().optional(),
+  status: PayPalOrderPayment.shape.status.optional(),
   status_details: z.looseObject({ reason: z.string().optional() }).optional(),
 });
 type DisputableCapture = z.output<typeof DisputableCapture>;
@@ -34,7 +34,6 @@ const DISPUTE_REASONS = new Set(['BUYER_COMPLAINT', 'CHARGEBACK']);
 export const isDisputedCapture = (capture: DisputableCapture) =>
   capture.status === 'PENDING' && DISPUTE_REASONS.has(capture.status_details?.reason ?? '');
 
-// While a capture is disputed PayPal lists the money it holds back as a PENDING refund Medusa did not make; it is not a refund
 export const isDisputeHold = (
   refund: Pick<PayPalRefundDetails, 'status' | 'custom_id'>,
   captures: DisputableCapture[],
@@ -48,7 +47,6 @@ export function medusaRefundKeyOf(refund: CustomId): string | undefined {
 
 const RECORDED_KEY_PREFIX = 'paypal-refund:';
 
-// With the amount in the key, Medusa never meets the key with another amount, which it refuses even after a failed attempt
 export const recordedRefundKeyOf = (paypalRefundId: string | undefined, value?: string) =>
   `${RECORDED_KEY_PREFIX}${paypalRefundId}${value === undefined ? '' : `:${value}`}`;
 
@@ -87,10 +85,9 @@ type RecordableRefund = Pick<PayPalRefundDetails, 'id' | 'status' | 'amount' | '
 const refusal = (refund: Pick<PayPalRefundDetails, 'id'>, reason: string) =>
   new MedusaError(MedusaError.Types.NOT_ALLOWED, `PayPal refund ${refund.id} cannot be recorded in Medusa: ${reason}`);
 
-type RecordingExpectation = {
-  captureId: string;
-  value: string;
-  currencyCode: string;
+export type PayPalRefundRequest = { captureId: string; value: string; currencyCode: string };
+
+type RecordingExpectation = PayPalRefundRequest & {
   knownIds: string[];
   replacement?: { failedIds: string; bookableValue: string } | undefined;
 };

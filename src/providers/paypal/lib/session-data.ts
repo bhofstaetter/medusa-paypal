@@ -73,7 +73,6 @@ export function sessionDataOf(
     status: pick('status'),
     authorization_id: pick('authorization_id'),
     capture_id: pick('capture_id'),
-    // The storefront reads it to hide PayPal buttons; it may reload the session after any of the provider's calls
     ...(Array.isArray(disableFunding) && { disable_funding: disableFunding }),
     ...(approveUrl && { approve_url: approveUrl }),
     ...changes,
