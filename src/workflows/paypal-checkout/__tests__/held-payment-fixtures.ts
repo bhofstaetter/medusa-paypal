@@ -12,8 +12,7 @@ export type Session = {
 export function queryOf(rows: Record<string, unknown[]>) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
   return {
-    graph: ({ entity, filters }: { entity: string; filters?: object }) =>
-      Promise.resolve({ data: rows[`${entity} ${JSON.stringify(filters)}`] ?? rows[entity] ?? [] }),
+    graph: ({ entity }: { entity: string }) => Promise.resolve({ data: rows[entity] ?? [] }),
   } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 

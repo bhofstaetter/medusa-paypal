@@ -1,17 +1,19 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { lockingOf } from '../../workflows/paypal-reconciliation/_testing';
+import { inMemoryLocking } from '../../workflows/paypal-reconciliation/_testing';
 
 const state = {
   endError: undefined as Error | undefined,
   finishRestore: () => {},
   restoreDone: Promise.resolve(),
   carts: new Map<string, object>(),
-  collectionAmounts: new Map<string, unknown>(),
+  cartReads: [] as string[],
+  writtenAmounts: [] as [string, unknown][],
 };
 
 const query = {
   graph: async ({ filters }: { filters: { id: string } }) => {
+    state.cartReads.push(filters.id);
     await state.restoreDone;
     const cart = state.carts.get(filters.id);
     return { data: cart ? [cart] : [] };
@@ -19,7 +21,7 @@ const query = {
 };
 const payment = {
   updatePaymentCollections: (id: string, { amount }: { amount: unknown }) =>
-    Promise.resolve(void state.collectionAmounts.set(id, amount)),
+    Promise.resolve(void state.writtenAmounts.push([id, amount])),
 };
 
 const raisedPayPalCart = {
@@ -46,7 +48,8 @@ beforeEach(() => {
     state.finishRestore = resolve;
   });
   state.carts = new Map();
-  state.collectionAmounts = new Map();
+  state.cartReads = [];
+  state.writtenAmounts = [];
 });
 
 function call(statusCode: number, params: Record<string, string> = { id: 'cart_1' }) {
@@ -66,9 +69,10 @@ function call(statusCode: number, params: Record<string, string> = { id: 'cart_1
       return res;
     },
   };
+  const locking = inMemoryLocking();
   const req = {
     params,
-    scope: { resolve: (key: string) => ({ logger, query, payment, locking: lockingOf() })[key] ?? key },
+    scope: { resolve: (key: string) => ({ logger, query, payment, locking })[key] ?? key },
   };
   const next = vi.fn<() => void>();
   restoreMiddleware?.(req, res, next);
@@ -85,7 +89,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     state.finishRestore();
 
     await vi.waitFor(() => expect(ended).toStrictEqual([['x', 400, { 'content-length': '22' }]]));
-    expect(state.collectionAmounts).toEqual(new Map([['paycol_1', 30]]));
+    expect(state.writtenAmounts).toEqual([['paycol_1', 30]]);
   });
 
   it('passes an answer below 400 straight through without a restore', async () => {
@@ -95,10 +99,11 @@ describe('restore of the collection amount after a refused cart change', () => {
     expect(res.end('body', 'utf8')).toBe(res);
     state.finishRestore();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect([next.mock.calls.length, ended, state.collectionAmounts]).toEqual([
+    expect([next.mock.calls.length, ended, state.cartReads, state.writtenAmounts]).toEqual([
       1,
       [['body', 'utf8', 200, { 'content-length': '22' }]],
-      new Map(),
+      [],
+      [],
     ]);
   });
 
@@ -108,18 +113,19 @@ describe('restore of the collection amount after a refused cart change', () => {
     const callback = vi.fn<() => void>();
 
     expect(res.end('{"type":"not_allowed"}', 'utf8', callback)).toBe(res);
-    expect([ended, state.collectionAmounts]).toEqual([[], new Map()]);
+    expect([ended, state.cartReads, state.writtenAmounts]).toEqual([[], ['cart_1'], []]);
 
     state.finishRestore();
     await vi.waitFor(() =>
-      expect([ended, state.collectionAmounts]).toEqual([
+      expect([ended, state.writtenAmounts]).toEqual([
         [['{"type":"not_allowed"}', 'utf8', callback, 400, { 'content-length': '22' }]],
-        new Map([['paycol_1', 30]]),
+        [['paycol_1', 30]],
       ]),
     );
   });
 
   it('runs one restore, seen as one end after all settled, when Medusa answers a second time (next(err) after the answer) while the refusal is held back', async () => {
+    state.carts.set('cart_1', raisedPayPalCart);
     const { res, ended } = call(400);
 
     res.end('first');
@@ -129,7 +135,12 @@ describe('restore of the collection amount after a refused cart change', () => {
     res.end('third');
 
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]);
+    const readsOfOneRestore = ['cart_1', 'cart_1', 'cart_1'];
+    expect([ended, state.cartReads, state.writtenAmounts]).toEqual([
+      [['first', 400, { 'content-length': '22' }]],
+      readsOfOneRestore,
+      [['paycol_1', 30]],
+    ]);
   });
 
   it('ends the held refusal with its own status and headers when a second answer of the error handler of Medusa changes them meanwhile', async () => {

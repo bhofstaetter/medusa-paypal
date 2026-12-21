@@ -5,7 +5,13 @@ import { mockPayPal } from '../../providers/paypal/_testing';
 import { projectedRow } from '../../workflows/payment-links/_testing';
 import type { Row } from '../../workflows/payment-links/_testing';
 import { configModuleOf, providerEntryOf } from '../../workflows/paypal-checkout/_testing';
-import { ORDER_PATH, capture, lockingOf, paypalOrder } from '../../workflows/paypal-reconciliation/_testing';
+import {
+  ORDER_PATH,
+  capture,
+  inMemoryLocking,
+  isLockHeld,
+  paypalOrder,
+} from '../../workflows/paypal-reconciliation/_testing';
 import middlewares from '../middlewares';
 
 const heldSession: Row = {
@@ -26,14 +32,16 @@ const routeOf = (matcher: string, method: string) =>
   routes.find((route) => route.matcher === matcher && route.methods?.includes(method));
 
 const rows = new Map<string, Row>();
+type GraphQuery = { entity: string; fields: string[]; filters: { id: string } };
+let graphCalls: GraphQuery[] = [];
 const query = {
-  graph: ({ entity, fields, filters }: { entity: string; fields: string[]; filters: { id: string } }) => {
+  graph: ({ entity, fields, filters }: GraphQuery) => {
+    graphCalls.push({ entity, fields, filters });
     const row = rows.get(`${entity} ${filters.id}`);
     return Promise.resolve({ data: row ? [projectedRow(row, fields)] : [] });
   },
 };
 const heldCollection: Row = { cart: null, payment_sessions: [heldSession] };
-let locking = lockingOf();
 const scope: Record<string, unknown> = {
   query,
   [ContainerRegistrationKeys.CONFIG_MODULE]: configModuleOf(providerEntryOf()),
@@ -48,21 +56,50 @@ const resOf = () => {
 };
 
 const lockOfCartless = () => routeOf('/admin/payment-collections/:id/payment-sessions', 'POST')?.middlewares?.[0];
+const cartReadOf = (id: string): GraphQuery => ({
+  entity: 'payment_collection',
+  fields: ['cart.id'],
+  filters: { id },
+});
 async function locksOfCartless(id?: string) {
   const res = resOf();
-  let heldDuringRoute: string[] = [];
+  const locking = inMemoryLocking();
+  const usedByRoute = { ...locking };
+  // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+  const acquire = vi.spyOn(usedByRoute, 'acquire');
+  // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+  const release = vi.spyOn(usedByRoute, 'release');
+  scope['locking'] = usedByRoute;
+  graphCalls = [];
+  const key = `paypal:payment-collection:${id ?? ''}`;
+  let heldDuringRoute = Promise.resolve(false);
   const next = vi.fn<() => void>(() => {
-    heldDuringRoute = [...locking.held];
-    setTimeout(() => res.end('{}'), 5);
+    heldDuringRoute = isLockHeld(locking, key);
+    void heldDuringRoute.then(() => res.end('{}'));
   });
   await lockOfCartless()?.(reqOf(id), res, next);
-  return { heldDuringRoute, heldAfter: [...locking.held], next };
+  return {
+    locks: {
+      acquired: acquire.mock.calls.map(([keys]) => keys),
+      heldDuringRoute: await heldDuringRoute,
+      released: release.mock.calls.map(([keys]) => keys),
+      heldAfter: await isLockHeld(locking, key),
+    },
+    graphCalls,
+    next,
+  };
 }
+const NO_LOCK = { acquired: [], heldDuringRoute: false, released: [], heldAfter: false };
+const oneLockUntilAnswerOf = (key: string) => ({
+  acquired: [key],
+  heldDuringRoute: true,
+  released: [key],
+  heldAfter: false,
+});
 
 beforeEach(() => {
   rows.clear();
-  locking = lockingOf();
-  scope['locking'] = locking;
+  scope['locking'] = inMemoryLocking();
   mockPayPal(heldAtPayPal);
 });
 
@@ -135,30 +172,27 @@ describe('POST /admin/payment-collections', () => {
 describe('POST /admin/payment-collections/:id/payment-sessions locking', () => {
   it('leaves a collection of a cart to Medusa, which locks the cart itself', async () => {
     rows.set('payment_collection pc_1', { cart: { id: 'cart_1' } });
-    const { heldDuringRoute, heldAfter, next } = await locksOfCartless('pc_1');
+    const { locks, graphCalls: read, next } = await locksOfCartless('pc_1');
 
-    expect({ heldDuringRoute, heldAfter }).toEqual({ heldDuringRoute: [], heldAfter: [] });
+    expect({ locks, read }).toEqual({ locks: NO_LOCK, read: [cartReadOf('pc_1')] });
     expect(next).toHaveBeenCalledOnce();
   });
 
   it('holds the completion lock of a collection without cart, for which Medusa locks nothing, until the answer', async () => {
     rows.set('payment_collection pc_2', { cart: null });
-    const { heldDuringRoute, heldAfter, next } = await locksOfCartless('pc_2');
+    const { locks, graphCalls: read, next } = await locksOfCartless('pc_2');
 
-    expect({ heldDuringRoute, heldAfter }).toEqual({
-      heldDuringRoute: ['paypal:payment-collection:pc_2'],
-      heldAfter: [],
+    expect({ locks, read }).toEqual({
+      locks: oneLockUntilAnswerOf('paypal:payment-collection:pc_2'),
+      read: [cartReadOf('pc_2'), cartReadOf('pc_2')],
     });
     expect(next).toHaveBeenCalledOnce();
   });
 
   it('holds the lock of a collection that the query does not find', async () => {
-    const { heldDuringRoute, heldAfter } = await locksOfCartless('pc_3');
+    const { locks } = await locksOfCartless('pc_3');
 
-    expect({ heldDuringRoute, heldAfter }).toEqual({
-      heldDuringRoute: ['paypal:payment-collection:pc_3'],
-      heldAfter: [],
-    });
+    expect(locks).toEqual(oneLockUntilAnswerOf('paypal:payment-collection:pc_3'));
   });
 
   it('looks up an empty id when the request has none', async () => {
@@ -166,6 +200,7 @@ describe('POST /admin/payment-collections/:id/payment-sessions locking', () => {
     rows.set('payment_collection ', { cart: { id: 'cart_1' } });
     const withCart = await locksOfCartless();
 
-    expect([withoutCart.heldDuringRoute, withCart.heldDuringRoute]).toEqual([['paypal:payment-collection:'], []]);
+    expect([withoutCart.locks, withCart.locks]).toEqual([oneLockUntilAnswerOf('paypal:payment-collection:'), NO_LOCK]);
+    expect([withoutCart.graphCalls, withCart.graphCalls]).toEqual([[cartReadOf(''), cartReadOf('')], [cartReadOf('')]]);
   });
 });

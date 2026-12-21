@@ -3,6 +3,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { recordCartFundingSource, recordPayPalFundingSource } from '../index';
+import { recordedLocking } from './recorded-locking';
 
 type Session = {
   id: string;
@@ -128,21 +129,16 @@ describe('recordPayPalFundingSource', () => {
   });
 });
 
-function cartDepsOf(cart: object | undefined, { lockFails = false } = {}) {
-  const graph = vi.fn<(config: object) => Promise<{ data: object[] }>>(() =>
-    Promise.resolve({ data: cart ? [cart] : [] }),
-  );
-  const locked: (string | string[])[] = [];
-  const locking = {
-    acquire: (keys: string | string[]) => {
-      locked.push(keys);
-      return lockFails ? Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, 'timeout')) : Promise.resolve();
-    },
-    release: () => Promise.resolve(true),
-  };
+function cartDepsOf(cart: object | undefined) {
+  const { locking, realLocking, acquiredKeys, isHeld } = recordedLocking();
+  const heldAtRead: boolean[] = [];
+  const graph = vi.fn<(config: object) => Promise<{ data: object[] }>>(async () => {
+    heldAtRead.push(await isHeld('cart_1'));
+    return { data: cart ? [cart] : [] };
+  });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub has only graph, which the function uses
   const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
-  return { ...depsOf(), query, locking, graph, locked };
+  return { ...depsOf(), query, locking, realLocking, graph, acquiredKeys, heldAtRead, isHeld };
 }
 
 describe('recordCartFundingSource', () => {
@@ -151,7 +147,11 @@ describe('recordCartFundingSource', () => {
 
     await recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'sepa' });
 
-    expect(deps.locked).toEqual(['cart_1']);
+    expect({
+      locked: deps.acquiredKeys(),
+      heldAtRead: deps.heldAtRead,
+      heldAfter: await deps.isHeld('cart_1'),
+    }).toEqual({ locked: ['cart_1'], heldAtRead: [true], heldAfter: false });
     expect(deps.graph).toHaveBeenCalledExactlyOnceWith({
       entity: 'cart',
       fields: [
@@ -177,7 +177,7 @@ describe('recordCartFundingSource', () => {
 
     await recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'Card!' });
 
-    expect(deps.locked).toEqual([]);
+    expect(deps.acquiredKeys()).toEqual([]);
     expect(deps.graph).not.toHaveBeenCalled();
   });
 
@@ -193,7 +193,8 @@ describe('recordCartFundingSource', () => {
   });
 
   it('logs a lock that is not granted instead of stopping the completion', async () => {
-    const deps = cartDepsOf({ payment_collection: { payment_sessions: [session()] } }, { lockFails: true });
+    const deps = cartDepsOf({ payment_collection: { payment_sessions: [session()] } });
+    await deps.realLocking.acquire('cart_1', { ownerId: 'cart-completion' });
 
     vi.useFakeTimers();
     const recording = recordCartFundingSource(deps, 'cart_1', { paypal_funding_source: 'card' });
@@ -202,7 +203,7 @@ describe('recordCartFundingSource', () => {
     vi.useRealTimers();
 
     expect(deps.warn).toHaveBeenCalledExactlyOnceWith(
-      '[paypal] could not record funding source "card" of cart cart_1: timeout',
+      '[paypal] could not record funding source "card" of cart cart_1: Failed to acquire lock for key "cart_1"',
     );
     expect(deps.updatePaymentSession).not.toHaveBeenCalled();
   });

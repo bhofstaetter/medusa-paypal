@@ -5,7 +5,7 @@ import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@med
 import { z } from '@medusajs/framework/zod';
 import { updateRegionsWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import {
   acquirePaymentLinkLockStep,
@@ -121,6 +121,10 @@ medusaIntegrationTestRunner({
       const payment = await paymentOfCart(container, cartId);
       const headers = await loginAsAdmin(api, container);
       const finishOtherRefund = await holdRefundLock(container, payment.id);
+      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      const key = `payment-refund:${payment.id}`;
+      // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+      const execute = vi.spyOn(locking, 'execute');
       const hangUp = new AbortController();
       const refund = () =>
         api
@@ -141,10 +145,13 @@ medusaIntegrationTestRunner({
       await Promise.all(callers);
       await new Promise((resolve) => setTimeout(resolve, HANG_UP_REACHES_SERVER_MS));
       await finishOtherRefund();
-      await container
-        .resolve<ILockingModule>(Modules.LOCKING)
-        .execute(`payment-refund:${payment.id}`, () => Promise.resolve(), { timeout: 30 });
+      await Promise.allSettled(execute.mock.results.map(({ value }): unknown => value));
+      const keys = execute.mock.calls.map(([called]) => called);
+      execute.mockRestore();
+      await locking.execute(key, () => Promise.resolve(), { timeout: 30 });
 
+      const oneLockForEachOfTheTwoAdmittedRefunds = [key, key];
+      expect(keys).toEqual(oneLockForEachOfTheTwoAdmittedRefunds);
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
       expect((await paymentOfCart(container, cartId)).refunds).toEqual([]);
     }, 90_000);
@@ -241,21 +248,27 @@ medusaIntegrationTestRunner({
       await container.resolve(Modules.ORDER).cancel(orderId);
       // a refund that took the plugin's refund lock would wait for this holder and answer payment_refund_busy after 30 s
       const releaseRefundLock = await holdRefundLock(container, payment.id);
+      // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+      const execute = vi.spyOn(container.resolve<ILockingModule>(Modules.LOCKING), 'execute');
 
       const refund = await api.post(
         `/admin/payments/${payment.id}/refund`,
         { amount: 5 },
         { headers, validateStatus: () => true },
       );
+      const keys = execute.mock.calls.map(([key]) => key);
+      execute.mockRestore();
       await releaseRefundLock();
 
       expect({
         status: refund.status,
         message: medusaErrorBody.parse(refund.data).message,
+        keys,
         refunds: (await paymentOfCart(container, cartId)).refunds,
       }).toEqual({
         status: 400,
         message: `Order with id ${orderId} has been canceled.`,
+        keys: [],
         refunds: [],
       });
     });

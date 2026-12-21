@@ -1,10 +1,17 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { BigNumber } from '@medusajs/framework/utils';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { brokenAt, mockPayPal } from '../../../providers/paypal/_testing';
 import { PayPalClient } from '../../../providers/paypal/client';
-import { authorization as recordedAuthorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
+import {
+  ORDER_PATH,
+  authorization as recordedAuthorization,
+  capture,
+  paypalOrder,
+} from '../../paypal-reconciliation/_testing';
+import { projectedRow } from '../_testing';
+import type { Row } from '../_testing';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from '../lib/abandon';
 import type { AbandonableCollection } from '../lib/abandon';
 import { abandonTargetOf } from '../lib/abandon-target';
@@ -90,7 +97,7 @@ describe('lostAuthorizationRefusalOf', () => {
 
 type Payment = NonNullable<NonNullable<AbandonableCollection['payments']>[number]>;
 
-const livePayment: Payment = {
+const livePayment = {
   id: 'pay_1',
   provider_id: 'pp_paypal_paypal',
   captured_at: null,
@@ -100,7 +107,7 @@ const livePayment: Payment = {
 
 const payment = (overrides: Partial<Payment>): Payment => ({ ...livePayment, ...overrides });
 
-const hangingCollection = (overrides: Partial<AbandonableCollection> = {}): AbandonableCollection => ({
+const linkRow = {
   id: 'paycol_1',
   status: 'authorized',
   amount: 100,
@@ -108,6 +115,10 @@ const hangingCollection = (overrides: Partial<AbandonableCollection> = {}): Aban
   metadata: { payment_link_token: 'secret' },
   cart: null,
   payments: [livePayment],
+};
+
+const hangingCollection = (overrides: Partial<AbandonableCollection> = {}): AbandonableCollection => ({
+  ...linkRow,
   ...overrides,
 });
 
@@ -145,21 +156,26 @@ describe('stuckPaymentOf', () => {
   });
 });
 
-type Graph = { entity: string; filters: Record<string, unknown> };
+type Graph = { entity: string; fields: string[]; filters: Record<string, unknown> };
 
-// Answers the collection with its order only when asked as the plugin asks: by id on payment_collection
-function queryOfLink(collection: AbandonableCollection, order: object | null = { id: 'order_1', canceled_at: null }) {
-  const graph = ({ entity, filters }: Graph) =>
+function queryOfLink(order: Row | null = { id: 'order_1', canceled_at: null }) {
+  const graph = ({ entity, fields, filters }: Graph) =>
     Promise.resolve({
-      data: entity === 'payment_collection' && filters['id'] === 'paycol_1' ? [{ ...collection, order }] : [],
+      data:
+        entity === 'payment_collection' && filters['id'] === 'paycol_1'
+          ? [projectedRow({ ...linkRow, order }, fields)]
+          : [],
     });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
   return { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
+const targetOfOrder = (canceled_at: string | null) =>
+  abandonTargetOf(queryOfLink({ id: 'order_1', canceled_at }), undefined, 'paycol_1');
+
 describe('abandonTargetOf without PayPal set up', () => {
   it('refuses with a conflict', async () => {
-    await expect(abandonTargetOf(queryOfLink(hangingCollection()), undefined, 'paycol_1')).rejects.toMatchObject({
+    await expect(abandonTargetOf(queryOfLink(), undefined, 'paycol_1')).rejects.toMatchObject({
       type: 'conflict',
       message: 'PayPal is not set up, the payment cannot be checked. Nothing was changed.',
     });
@@ -171,30 +187,21 @@ describe('abandonTargetOf', () => {
     ['an unknown collection', 'paycol_unknown', { id: 'order_1', canceled_at: null }],
     ['a collection without order', 'paycol_1', null],
   ])('answers %s as not found', async (_name, id, order) => {
-    await expect(abandonTargetOf(queryOfLink(hangingCollection(), order), undefined, id)).rejects.toMatchObject({
+    await expect(abandonTargetOf(queryOfLink(order), undefined, id)).rejects.toMatchObject({
       type: 'not_found',
       message: 'Payment link not found',
     });
   });
 
   it('asks for the order id and its cancel date together with the collection', async () => {
-    const graph = vi.fn<(args: Graph) => Promise<{ data: object[] }>>(() => Promise.resolve({ data: [] }));
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-    const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
-
-    await abandonTargetOf(query, undefined, 'paycol_1').catch(() => undefined);
-
-    const request: unknown = graph.mock.calls[0]?.[0];
-    expect(request).toHaveProperty('entity', 'payment_collection');
-    expect(request).toHaveProperty('fields', expect.arrayContaining(['order.id', 'order.canceled_at']));
+    await expect(targetOfOrder(PAST)).rejects.toThrow('order is canceled');
+    await expect(targetOfOrder(null)).rejects.toThrow('PayPal is not set up');
   });
 
   it('refuses the collection of a canceled order', async () => {
     const order = { id: 'order_1', canceled_at: PAST };
 
-    await expect(abandonTargetOf(queryOfLink(hangingCollection(), order), undefined, 'paycol_1')).rejects.toThrow(
-      'order is canceled',
-    );
+    await expect(abandonTargetOf(queryOfLink(order), undefined, 'paycol_1')).rejects.toThrow('order is canceled');
   });
 });
 
@@ -217,16 +224,15 @@ function targetOfSummary(summary: unknown, openCollections: object[] = []) {
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
   const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only request, which the function uses
-  const paypal = {
-    request: () => Promise.resolve(orderWith({ authorizations: [authorization('VOIDED')] })),
-  } as unknown as Parameters<typeof abandonTargetOf>[1];
-  return abandonTargetOf(query, paypal, 'paycol_1');
+  mockPayPal({ [ORDER_PATH]: { body: orderWith({ authorizations: [authorization('VOIDED')] }) } });
+  return abandonTargetOf(query, new PayPalClient('id', 'secret', 'sandbox'), 'paycol_1');
 }
 
 describe('the open amount of abandonTargetOf', () => {
   it('reads the open amount of the order summary', async () => {
-    await expect(targetOfSummary({ pending_difference: 70 })).resolves.toMatchObject({ replacement_amount: 70 });
+    const { replacement_amount } = await targetOfSummary({ pending_difference: 70 });
+
+    expect(replacement_amount).toBe(70);
   });
 
   it.each([
@@ -296,7 +302,7 @@ describe('abandonTargetOf with a PayPal answer that does not have the shape it r
     });
     const paypal = new PayPalClient('id', 'secret', 'sandbox');
 
-    await expect(abandonTargetOf(queryOfLink(hangingCollection()), paypal, 'paycol_1')).rejects.toThrow(
+    await expect(abandonTargetOf(queryOfLink(), paypal, 'paycol_1')).rejects.toThrow(
       'The status of the authorization at PayPal (undefined) is unclear. Nothing was changed.',
     );
   });
