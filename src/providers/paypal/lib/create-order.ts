@@ -2,6 +2,7 @@ import type { InitiatePaymentInput, InitiatePaymentOutput } from '@medusajs/fram
 import type { z } from '@medusajs/framework/zod';
 
 import { formatAmount } from './amount';
+import { present } from './answer';
 import { checkoutDetailsOf, orderLinesOf, shippingOf } from './checkout-details';
 import type { PayPalClient } from './paypal-client';
 import { CreatedOrder } from './response-schemas';
@@ -33,7 +34,7 @@ export async function createOrder(
   });
   const secureApproveUrl = secureApproveUrlOf(order);
   return {
-    id: order.id,
+    id: String(order.id),
     data: {
       session_id: sessionId,
       paypal_order_id: order.id,
@@ -44,7 +45,7 @@ export async function createOrder(
       authorization_id: null,
       capture_id: null,
       ...(disable_funding && { disable_funding }),
-      ...(return_url && secureApproveUrl && { approve_url: secureApproveUrl }),
+      ...(return_url && Boolean(secureApproveUrl) && { approve_url: secureApproveUrl }),
     },
   };
 }
@@ -80,7 +81,7 @@ function purchaseUnitOf(
   };
 }
 
-function secureApproveUrlOf(order: z.output<typeof CreatedOrder>): string | undefined {
-  const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
-  return approveUrl && URL.parse(approveUrl)?.protocol === 'https:' ? approveUrl : undefined;
+function secureApproveUrlOf({ links }: z.output<typeof CreatedOrder>): unknown {
+  const approveUrl = links?.find((link) => present(link).rel === 'payer-action')?.href;
+  return URL.parse(String(approveUrl))?.protocol === 'https:' ? approveUrl : undefined;
 }

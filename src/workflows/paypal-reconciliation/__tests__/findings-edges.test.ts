@@ -29,7 +29,7 @@ const old = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: HOURS_AGO(60).toISOString(), ...overrides });
 const authorizationWithoutTimes = (status: string) => {
   const recorded: ReturnType<typeof authorization> &
-    Pick<NonNullable<Payments['authorizations']>[number], 'expiration_time'> = authorization(status);
+    Pick<NonNullable<NonNullable<Payments['authorizations']>[0]>, 'expiration_time'> = authorization(status);
   const { create_time: _created, expiration_time: _expires, ...rest } = recorded;
   return rest;
 };

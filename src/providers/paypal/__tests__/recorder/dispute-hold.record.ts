@@ -1,13 +1,13 @@
 import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
-import { PayPalUnit, orderSchemaOf } from '../../lib/types';
+import { PayPalUnit, orderFieldsOf } from '../../lib/types';
 import { recordScenario } from './record';
 import { requiredEnv } from './required-env';
 
 type DisputeEvent = { resource?: { dispute_id?: string } };
 
-const DisputedOrder = orderSchemaOf(z.unknown(), z.unknown(), { custom_id: PayPalUnit.custom_id });
+const DisputedOrder = orderFieldsOf(z.unknown(), z.unknown(), { custom_id: PayPalUnit.custom_id });
 const DisputeEvent = z.looseObject({
   resource: z.looseObject({ dispute_id: z.string().exactOptional() }).exactOptional(),
 }) satisfies z.ZodType<DisputeEvent>;
@@ -21,7 +21,7 @@ it.skipIf(!process.env['PAYPAL_DISPUTED_ORDER_ID'])('dispute-hold', async () => 
       client.request('get order', 'GET', `/v2/checkout/orders/${orderId}`, { schema: DisputedOrder }),
     );
     const sessionId = order.purchase_units?.[0]?.custom_id;
-    if (sessionId) {
+    if (typeof sessionId === 'string') {
       alias(sessionId, 'payses_1');
     }
     const event = await quietly(() =>

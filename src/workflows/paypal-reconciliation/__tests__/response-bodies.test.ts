@@ -1,21 +1,26 @@
 import type { z } from '@medusajs/framework/zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  brokenAt,
-  mockPayPal,
-  recordedBody,
-  recording,
-  recordingNames,
-  stringMatching,
-} from '../../../providers/paypal/_testing';
+import { brokenAt, mockPayPal, recordedBody, recording, recordingNames } from '../../../providers/paypal/_testing';
 import { PayPalClient } from '../../../providers/paypal/client';
 import { ENV, NOW, authorization, paypalOrder, sessionRow, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 import { AuthorizationStatus, PayPalOrderState, SearchPage, Webhook } from '../lib/types';
 import { webhookSubscriptionOf } from '../lib/webhook-subscription';
 
-describe('reconciliation with a PayPal answer that does not have the shape it reads', () => {
+const AUTHORIZATION_0 = ['purchase_units', 0, 'payments', 'authorizations', 0];
+const orphan = () => paypalOrder({ authorizations: [authorization('CREATED')] });
+const reconcileOrphan = async (order: object | null) => {
+  const { container, logs, events, requests, fetchStub } = setup([sessionRow()], { ORDER1: order });
+  vi.stubGlobal('fetch', fetchStub);
+  await reconcilePayPalPayments(container, ENV);
+  const posts = requests.filter(({ method, url }) => method === 'POST' && !url.endsWith('/v1/oauth2/token'));
+  return { logs, posts, kinds: events.map(({ data }): unknown => Reflect.get(Object(data), 'kind')) };
+};
+
+const UNREADABLE = 'PayPal answered in a form the plugin cannot read';
+
+describe('reconciliation with a PayPal answer that lacks fields or has them in another type', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -26,24 +31,23 @@ describe('reconciliation with a PayPal answer that does not have the shape it re
     vi.unstubAllGlobals();
   });
 
-  it('voids nothing and logs the session when the order lists an authorization without id', async () => {
-    const orphan = paypalOrder({ authorizations: [authorization('CREATED')] });
-    const authorizationId = ['purchase_units', 0, 'payments', 'authorizations', 0, 'id'];
-    const { container, logs, requests, fetchStub } = setup([sessionRow()], {
-      ORDER1: brokenAt(orphan, authorizationId),
-    });
-    vi.stubGlobal('fetch', fetchStub);
-
-    await reconcilePayPalPayments(container, ENV);
-
-    expect({
-      logs,
-      posts: requests.filter(({ method, url }) => method === 'POST' && !url.endsWith('/v1/oauth2/token')),
-    }).toEqual({
-      logs: [
-        stringMatching(/^error \[paypal\] reconciliation failed for session payses_1: .* 200 INVALID_RESPONSE_BODY/),
-      ],
+  it('reports an orphaned authorization that the order lists without id and asks PayPal for no void', async () => {
+    await expect(reconcileOrphan(brokenAt(orphan(), [...AUTHORIZATION_0, 'id']))).resolves.toEqual({
+      logs: ['info [paypal] reconciliation voided authorization null of session payses_1: no Medusa order exists'],
       posts: [],
+      kinds: ['authorization-without-order'],
+    });
+  });
+
+  it.each([
+    ['is null', null, 'PayPal get order failed: 200 INVALID_RESPONSE_BODY'],
+    ['lists authorizations that are no list', brokenAt(orphan(), AUTHORIZATION_0.slice(0, -1), 7), UNREADABLE],
+    ['lists an authorization that is null', brokenAt(orphan(), AUTHORIZATION_0, null), UNREADABLE],
+  ])('logs the session and does nothing when the order %s', async (_name, order, message) => {
+    await expect(reconcileOrphan(order)).resolves.toEqual({
+      logs: [`error [paypal] reconciliation failed for session payses_1: ${message}`],
+      posts: [],
+      kinds: [],
     });
   });
 
@@ -65,6 +69,17 @@ describe('reconciliation with a PayPal answer that does not have the shape it re
       url: 'https://example.com/paypal-webhook',
       missing: ['CHECKOUT.ORDER.APPROVED'],
     });
+  });
+
+  it.each([
+    ['null', [], null],
+    ['no list', [], 7],
+    ['a list with null', [0], null],
+  ])('fails when the event types are %s', async (_name, path, value) => {
+    const webhook = brokenAt(recordedBody('webhook-lookup', 'get webhook'), ['event_types', ...path], value);
+    mockPayPal({ 'GET /v1/notifications/webhooks/WH1': { body: webhook } }, { specChecked: false });
+
+    await expect(webhookSubscriptionOf(new PayPalClient('id', 'secret', 'sandbox'), 'WH1')).rejects.toThrow(UNREADABLE);
   });
 
   it.each([null, 1, undefined])('passes on the webhook url %s as PayPal sends it', async (url) => {

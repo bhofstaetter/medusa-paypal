@@ -12,7 +12,6 @@ const SESSION = 'payses_01HZ1';
 
 // A recorded Transaction Search row of that event code and status, placed on this test's session and time
 const transactionOf = (code = 'T1300', status = 'S', overrides: Partial<TransactionInfo> = {}): TransactionInfo => ({
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- recorded rows carry the fields of TransactionInfo
   ...(recordedTransactionOf(code, status) as TransactionInfo),
   transaction_id: 'TX1',
   transaction_initiation_date: agoMs(HEAL_AFTER_MS + 1).toISOString(),

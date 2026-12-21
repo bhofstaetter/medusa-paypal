@@ -6,7 +6,7 @@ import { pathId } from './paypal-client';
 import type { PayPalClient } from './paypal-client';
 import { PaymentStatus } from './response-schemas';
 
-async function isVoided(client: PayPalClient, authorizationId: string): Promise<boolean> {
+async function isVoided(client: PayPalClient, authorizationId: unknown): Promise<boolean> {
   try {
     const authorization = await client.request(
       'get authorization',
@@ -20,7 +20,7 @@ async function isVoided(client: PayPalClient, authorizationId: string): Promise<
   }
 }
 
-export async function voidAuthorization(client: PayPalClient, sessionId: string, authorizationId: string) {
+export async function voidAuthorization(client: PayPalClient, sessionId: string, authorizationId: unknown) {
   const requestId = `${sessionId}-void-${randomUUID()}`;
   try {
     await client.request('void', 'POST', `/v2/payments/authorizations/${pathId('payment', authorizationId)}/void`, {

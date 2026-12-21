@@ -2,7 +2,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 import { z } from '@medusajs/framework/zod';
 
-import { CALL_LIMITS, PayPalApiError, pathId } from '../../../providers/paypal/client';
+import { CALL_LIMITS, PayPalApiError, pathId, readable } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { PAYPAL_PROVIDER_ID, payPalClientOf } from '../../paypal-checkout';
 import { findCollectionByToken } from '../lib/collections';
@@ -11,17 +11,11 @@ import { pendingSessionOf, pendingSessionOfOpenAmount, storefrontSessionOf } fro
 
 type Input = { payment_collection_id: string; token: string };
 
-const ReportedOrderStatus = z.union([
-  z.looseObject({ status: z.unknown().optional() }),
-  z
-    .unknown()
-    .refine((body) => body !== null && body !== undefined)
-    .transform(() => ({ status: undefined })),
-]);
+const ReportedOrderStatus = readable(z.object({ status: z.unknown() }));
 
-const OPEN_ORDER_STATUSES = new Set(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED']);
+const OPEN_ORDER_STATUSES = new Set<unknown>(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED']);
 
-async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: string): Promise<string | undefined> {
+async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: string): Promise<unknown> {
   if (!client) {
     return undefined;
   }
@@ -29,7 +23,7 @@ async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: st
     const order = await client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, {
       schema: ReportedOrderStatus,
     });
-    return typeof order.status === 'string' ? order.status : undefined;
+    return order.status;
   } catch (error) {
     if (error instanceof PayPalApiError && error.httpStatus === 404) {
       return undefined;
@@ -53,7 +47,7 @@ export const reusablePaymentLinkSessionStep = createStep(
       throw paymentLinkConflict('PayPal has already completed the payment for this link');
     }
     const coversOpenAmount = pendingSessionOfOpenAmount(collection, PAYPAL_PROVIDER_ID) !== undefined;
-    const reusable = coversOpenAmount && status !== undefined && OPEN_ORDER_STATUSES.has(status);
+    const reusable = coversOpenAmount && OPEN_ORDER_STATUSES.has(status);
     return new StepResponse(reusable ? storefrontSessionOf(data) : null);
   },
 );

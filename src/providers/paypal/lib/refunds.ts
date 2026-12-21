@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-import { PayPalAmount, PayPalLinks, PayPalOrderPayment } from './types';
+import { listOf, listed, optionalText, present, readable } from './answer';
+import type { Listed } from './answer';
+import { PayPalAmount, PayPalLink } from './types';
 
 const MEDUSA_REFUND_MARKER = 'medusa-refund';
 const MEDUSA_REFUND_PREFIX = `${MEDUSA_REFUND_MARKER}.`;
@@ -17,38 +19,45 @@ export function medusaRefundCustomIdOf(idempotencyKey: string): string {
   return fits ? plain : `${MEDUSA_REFUND_PREFIX}${createHash('sha256').update(idempotencyKey).digest('hex')}`;
 }
 
-type CustomId = Pick<PayPalRefundDetails, 'custom_id'>;
-export const DisputableCapture = z.looseObject({
-  status: PayPalOrderPayment.shape.status.optional(),
-  status_details: z.looseObject({ reason: z.string().optional() }).optional(),
-});
+type CustomId = Partial<Pick<PayPalRefundDetails, 'custom_id'>>;
+export const DisputableCapture = readable(
+  z.object({
+    status: z.unknown().optional(),
+    status_details: readable(z.object({ reason: z.unknown().optional() })).nullish(),
+  }),
+);
 type DisputableCapture = z.output<typeof DisputableCapture>;
 
 export function isMedusaRefund(refund: CustomId): boolean {
-  return refund.custom_id === MEDUSA_REFUND_MARKER || refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX) === true;
+  const customId = optionalText(refund.custom_id);
+  return customId === MEDUSA_REFUND_MARKER || customId?.startsWith(MEDUSA_REFUND_PREFIX) === true;
 }
 
 // PayPal keeps a capture PENDING with one of these reasons while the buyer disputes it
-const DISPUTE_REASONS = new Set(['BUYER_COMPLAINT', 'CHARGEBACK']);
+const DISPUTE_REASONS = new Set<unknown>(['BUYER_COMPLAINT', 'CHARGEBACK']);
 
-export const isDisputedCapture = (capture: DisputableCapture) =>
-  capture.status === 'PENDING' && DISPUTE_REASONS.has(capture.status_details?.reason ?? '');
+export function isDisputedCapture(listedCapture: DisputableCapture | null | undefined): boolean {
+  const capture = present(listedCapture);
+  return capture.status === 'PENDING' && DISPUTE_REASONS.has(capture.status_details?.reason);
+}
 
 export const isDisputeHold = (
-  refund: Pick<PayPalRefundDetails, 'status' | 'custom_id'>,
-  captures: DisputableCapture[],
-) => refund.status === 'PENDING' && !isMedusaRefund(refund) && captures.some(isDisputedCapture);
+  refund: Partial<Pick<PayPalRefundDetails, 'status' | 'custom_id'>>,
+  captures: Listed<DisputableCapture>,
+) => refund.status === 'PENDING' && !isMedusaRefund(refund) && listOf(captures).some(isDisputedCapture);
 
 export function medusaRefundKeyOf(refund: CustomId): string | undefined {
-  return refund.custom_id?.startsWith(MEDUSA_REFUND_PREFIX)
-    ? refund.custom_id.slice(MEDUSA_REFUND_PREFIX.length)
-    : undefined;
+  const customId = optionalText(refund.custom_id);
+  return customId?.startsWith(MEDUSA_REFUND_PREFIX) ? customId.slice(MEDUSA_REFUND_PREFIX.length) : undefined;
 }
 
 const RECORDED_KEY_PREFIX = 'paypal-refund:';
 
-export const recordedRefundKeyOf = (paypalRefundId: string | undefined, value?: string) =>
-  `${RECORDED_KEY_PREFIX}${paypalRefundId}${value === undefined ? '' : `:${value}`}`;
+export function recordedRefundKeyOf(paypalRefundId: unknown, value?: unknown): string {
+  const key = `${RECORDED_KEY_PREFIX}${String(paypalRefundId)}`;
+  const keyWithValue = `${key}:${String(value)}`;
+  return value === undefined ? key : keyWithValue;
+}
 
 export function recordedRefundIdOf(idempotencyKey: string | undefined): string | undefined {
   const suffixed = idempotencyKey?.startsWith(RECORDED_KEY_PREFIX)
@@ -70,20 +79,23 @@ export function bookedRefundValuesOf(data: Record<string, unknown> | undefined):
   return Object.fromEntries(entries.filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
 }
 
-export const PayPalRefundDetails = z.looseObject({
-  id: z.string(),
-  status: z.string().optional(),
-  amount: PayPalAmount.optional(),
-  custom_id: z.string().optional(),
-  seller_payable_breakdown: z.unknown().optional(),
-  links: PayPalLinks.optional(),
+export const PayPalRefundDetails = z.object({
+  id: z.unknown(),
+  status: z.unknown(),
+  amount: PayPalAmount,
+  custom_id: z.unknown(),
+  seller_payable_breakdown: z.unknown(),
+  links: listed(PayPalLink),
 });
 export type PayPalRefundDetails = z.output<typeof PayPalRefundDetails>;
 
 type RecordableRefund = Pick<PayPalRefundDetails, 'id' | 'status' | 'amount' | 'links'>;
 
 const refusal = (refund: Pick<PayPalRefundDetails, 'id'>, reason: string) =>
-  new MedusaError(MedusaError.Types.NOT_ALLOWED, `PayPal refund ${refund.id} cannot be recorded in Medusa: ${reason}`);
+  new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    `PayPal refund ${String(refund.id)} cannot be recorded in Medusa: ${reason}`,
+  );
 
 export type PayPalRefundRequest = { captureId: string; value: string; currencyCode: string };
 
@@ -99,18 +111,21 @@ export function assertRecordable(refund: RecordableRefund, expected: RecordingEx
   assertBookableAmount(refund, expected);
 }
 
+const statusOf = ({ status }: RecordableRefund) => ((status ?? null) === null ? 'unknown' : String(status));
+
 function assertUnbookedCompletedRefundOfCapture(refund: RecordableRefund, expected: RecordingExpectation): void {
   const capturePath = `/v2/payments/captures/${expected.captureId}`;
-  const belongsToCapture = refund.links?.some(
-    (link) => link.rel === 'up' && new URL(link.href).pathname === capturePath,
-  );
+  const belongsToCapture = listOf(refund.links).some((listedLink) => {
+    const link = present(listedLink);
+    return link.rel === 'up' && new URL(String(link.href)).pathname === capturePath;
+  });
   if (!belongsToCapture) {
     throw refusal(refund, `it does not belong to capture ${expected.captureId}`);
   }
   if (refund.status !== 'COMPLETED') {
-    throw refusal(refund, `its status is ${refund.status ?? 'unknown'}, only COMPLETED refunds are recorded`);
+    throw refusal(refund, `its status is ${statusOf(refund)}, only COMPLETED refunds are recorded`);
   }
-  if (expected.knownIds.includes(refund.id)) {
+  if (expected.knownIds.some((knownId) => knownId === refund.id)) {
     throw refusal(refund, 'Medusa already booked it');
   }
 }
@@ -131,5 +146,5 @@ function assertBookableAmount(refund: RecordableRefund, expected: RecordingExpec
 function amountMismatchReasonOf(refund: RecordableRefund, { value, currencyCode, replacement }: RecordingExpectation) {
   return replacement
     ? `amount ${value} ${currencyCode} differs from the ${replacement.bookableValue} ${currencyCode} not covered by refunds ${replacement.failedIds} ${FAILED_AT}; record it with idempotency key ${recordedRefundKeyOf(refund.id, replacement.bookableValue)} and amount ${replacement.bookableValue} ${currencyCode}`
-    : `amount ${refund.amount?.value} ${refund.amount?.currency_code} differs from the request`;
+    : `amount ${String(refund.amount?.value)} ${String(refund.amount?.currency_code)} differs from the request`;
 }

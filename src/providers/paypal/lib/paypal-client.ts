@@ -1,6 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
+import { present } from './answer';
 import { Token } from './response-schemas';
 import type { PayPalEnvironment } from './types';
 
@@ -42,7 +43,8 @@ const ID_PATTERNS = {
   webhook: /^[A-Za-z0-9_-]{1,50}$/,
 };
 
-export function pathId(kind: keyof typeof ID_PATTERNS, id: string): string {
+export function pathId(kind: keyof typeof ID_PATTERNS, value: unknown): string {
+  const id = String(value);
   if (!ID_PATTERNS[kind].test(id)) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, `PayPal ${kind} id has an invalid format`);
   }
@@ -182,9 +184,10 @@ export class PayPalClient {
       deadline,
     );
     const body = await parseBody('authentication', response);
-    const { access_token, expires_in } = checkedBody('authentication', response, Token, body);
-    this.token = { value: access_token, expiresAt: Date.now() + Number(expires_in) * 1000 - TOKEN_EXPIRY_MARGIN_MS };
-    return access_token;
+    const { access_token, expires_in } = present(Token.parse(body));
+    const value = String(access_token);
+    this.token = { value, expiresAt: Date.now() + Number(expires_in) * 1000 - TOKEN_EXPIRY_MARGIN_MS };
+    return value;
   }
 
   private async send(operation: string, url: string, init: RequestInit, deadline: number): Promise<Response> {

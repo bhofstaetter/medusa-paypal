@@ -8,7 +8,6 @@ import {
   TRANSACTION_SEARCH_NOT_PERMITTED,
   authorizationOf,
   brokenAt,
-  stringMatching,
   transactionOf,
   mockPayPal as mockRoutes,
 } from '../../../providers/paypal/_testing';
@@ -388,7 +387,7 @@ describe('PayPal Transaction Search reconciliation details', () => {
 const unchecked = (routes: Parameters<typeof mockRoutes>[0]) =>
   mockRoutes({ ...emptyHistory, ...routes }, { specChecked: false });
 
-describe('Transaction Search answers that do not have the shape reconciliation reads', () => {
+describe('Transaction Search answers that lack fields or have them in another type', () => {
   it('still reads the next page when PayPal counts the pages as text', async () => {
     const calls = unchecked({
       [searchRoute(1)]: { body: brokenAt(recordedSearchPage([], 1, 2), ['total_pages'], '2') },
@@ -412,19 +411,79 @@ describe('Transaction Search answers that do not have the shape reconciliation r
     expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1)]);
   });
 
-  it('logs the page and looks up nothing when a row has no transaction id', async () => {
-    const rowId = ['transaction_details', 0, 'transaction_info', 'transaction_id'];
-    const calls = unchecked({ [searchRoute(1)]: { body: brokenAt(recordedSearchPage([transaction()]), rowId) } });
+  const badRowNextToAGoodOne = (path: string[], ...value: unknown[]) => {
+    const good = transaction('T0006', 'S', { transaction_id: 'TX2', custom_field: OTHER_SESSION });
+    const rows = recordedSearchPage([transaction(), good]);
+    return { body: brokenAt(rows, ['transaction_details', 0, 'transaction_info', ...path], ...value) };
+  };
+  const REPORT_OF_THE_GOOD_ROW: unknown = expect.objectContaining({
+    kind: 'capture-without-session',
+    ids: { transaction_id: 'TX2', custom_field: OTHER_SESSION },
+  });
+
+  it('reports a row without transaction id and the good row next to it', async () => {
+    const unknownId = 'GET /v2/payments/authorizations/undefined';
+    const calls = unchecked({
+      [searchRoute(1)]: badRowNextToAGoodOne(['transaction_id']),
+      [unknownId]: { body: authorizationOf('CREATED') },
+    });
+
+    await run([]);
+
+    expect(alerts()).toEqual([
+      {
+        kind: 'authorization-without-session',
+        reference: undefined,
+        ids: { transaction_id: undefined, custom_field: SESSION },
+        amount: { currency_code: 'EUR', value: '10.50' },
+      },
+      REPORT_OF_THE_GOOD_ROW,
+    ]);
+    expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1), unknownId]);
+  });
+
+  it.each([
+    ['whose session id is null', ['custom_field'], null],
+    ['whose session id is a number', ['custom_field'], 7],
+    ['whose event code is a number', ['transaction_event_code'], 7],
+  ])('reports the good row next to a row %s', async (_name, path, value) => {
+    unchecked({ [searchRoute(1)]: badRowNextToAGoodOne(path, value) });
+
+    await run([]);
+
+    expect(alerts()).toEqual([REPORT_OF_THE_GOOD_ROW]);
+  });
+
+  it.each([
+    ['without its currency', ['transaction_amount', 'currency_code'], { value: '10.50' }],
+    ['that is null', ['transaction_amount'], null],
+  ])('reports the amount of a row %s as PayPal sends it', async (_name, path, amount) => {
+    const value = path.length === 1 ? [amount] : [];
+    unchecked({ [searchRoute(1)]: badRowNextToAGoodOne(path, ...value), ...authorizationStatus('TX1', 'CREATED') });
+
+    await run([]);
+
+    expect(alerts()).toEqual([
+      expect.objectContaining({ kind: 'authorization-without-session', amount }),
+      REPORT_OF_THE_GOOD_ROW,
+    ]);
+  });
+
+  it.each([
+    ['is null', null],
+    ['has rows that are no list', { transaction_details: 7 }],
+    ['has a row that is null', { transaction_details: [null] }],
+  ])('logs the page that %s', async (_name, body) => {
+    unchecked({ [searchRoute(1)]: { body } });
 
     const logs = await run([]);
 
     expect(logs).toEqual([
-      stringMatching(/^error \[paypal\] transaction-search failed for page 1: .* 200 INVALID_RESPONSE_BODY/),
+      'error [paypal] transaction-search failed for page 1: PayPal answered in a form the plugin cannot read',
     ]);
-    expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1)]);
   });
 
-  it('logs the transaction when PayPal sends the status of its authorization as no text', async () => {
+  it('reports no authorization whose status PayPal sends as no text', async () => {
     const authorizationPath = 'GET /v2/payments/authorizations/TX1';
     unchecked({
       [searchRoute(1)]: page([transaction()]),
@@ -433,8 +492,19 @@ describe('Transaction Search answers that do not have the shape reconciliation r
 
     const logs = await run([]);
 
+    expect({ logs, alerts: alerts() }).toEqual({ logs: [], alerts: [] });
+  });
+
+  it('logs the transaction when PayPal answers its authorization with null', async () => {
+    unchecked({
+      [searchRoute(1)]: page([transaction()]),
+      'GET /v2/payments/authorizations/TX1': { body: null },
+    });
+
+    const logs = await run([]);
+
     expect(logs).toEqual([
-      stringMatching(/^error \[paypal\] transaction-search failed for transaction TX1: .* 200 INVALID_RESPONSE_BODY/),
+      'error [paypal] transaction-search failed for transaction TX1: PayPal get authorization failed: 200 INVALID_RESPONSE_BODY',
     ]);
   });
 });

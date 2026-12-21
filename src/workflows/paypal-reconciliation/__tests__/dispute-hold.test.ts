@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordedBody, disputeOutcomeOf } from '../../../providers/paypal/_testing';
+import { listOf } from '../../../providers/paypal/client';
 import {
   ENV,
   HOURS_AGO,
@@ -26,8 +27,8 @@ const withPayments = (payments: object): PayPalOrderState => {
   return { ...order, purchase_units: [{ ...unitOf(order), payments }] };
 };
 const disputedPayments = () => unitOf(disputed())?.payments ?? {};
-const [disputedCapture] = disputedPayments().captures ?? [];
-const [hold] = disputedPayments().refunds ?? [];
+const [disputedCapture] = listOf(disputedPayments().captures);
+const [hold] = listOf(disputedPayments().refunds);
 // A refund Medusa sent and PayPal has not completed yet, next to the dispute hold
 const medusaPending = {
   ...hold,
@@ -65,7 +66,7 @@ describe('classify a disputed capture', () => {
 
     expect([refundsToRecordOf(session, disputed()), refundsToRecordOf(session, won)]).toEqual([
       [],
-      won.purchase_units?.[0]?.payments?.refunds?.filter(({ status }) => status === 'COMPLETED'),
+      listOf(unitOf(won)?.payments?.refunds).filter((refund) => refund?.status === 'COMPLETED'),
     ]);
   });
 });

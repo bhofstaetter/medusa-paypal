@@ -29,7 +29,7 @@ async function approveAndAuthorize(scenario: Scenario) {
       representation: true,
     }),
   );
-  const authorizationId = paymentsOf(authorized)?.authorizations?.[0]?.id ?? '';
+  const authorizationId = String(paymentsOf(authorized)?.authorizations?.[0]?.id);
   const authorizationPath = `/v2/payments/authorizations/${authorizationId}`;
   await step('get order authorized', getOrder);
   await step('get authorization', () =>

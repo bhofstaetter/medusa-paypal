@@ -1,9 +1,8 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
-import { z } from '@medusajs/framework/zod';
 import { describe, expect, it, vi } from 'vitest';
 
 import { brokenAt, mockPayPal } from '../../../providers/paypal/_testing';
-import { PayPalApiError, PayPalClient } from '../../../providers/paypal/client';
+import { HeldPaymentOrder, PayPalApiError, PayPalClient } from '../../../providers/paypal/client';
 import { authorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { assertPayPalHoldsNoPaymentOf } from '../index';
 import { queryOf, session, type Session } from './held-payment-fixtures';
@@ -166,9 +165,8 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
         code: 'paypal_payment_held',
       });
       expect(await locks('cart_1')).toEqual(CART_LOCKED_ONCE);
-      const schema: unknown = expect.any(z.ZodObject);
       expect(paypal.request).toHaveBeenCalledExactlyOnceWith('get order', 'GET', '/v2/checkout/orders/ORDER1', {
-        schema,
+        schema: HeldPaymentOrder,
       });
     });
 
@@ -321,18 +319,22 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
   });
 });
 
-describe('assertPayPalHoldsNoPaymentOf with a PayPal answer that does not have the shape it reads', () => {
-  it('refuses the change when PayPal lists a capture without status', async () => {
-    const captureStatus = ['purchase_units', 0, 'payments', 'captures', 0, 'status'];
-    mockPayPal({
-      'GET /v2/checkout/orders/ORDER1': {
-        body: brokenAt(paypalOrder({ captures: [capture('COMPLETED')] }), captureStatus),
-      },
-    });
-    const deps = { ...depsOf(cartWith(marked()), undefined).deps, paypal: new PayPalClient('id', 'secret', 'sandbox') };
+const check = (body: unknown) => {
+  mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } }, { specChecked: false });
+  const deps = { ...depsOf(cartWith(marked()), undefined).deps, paypal: new PayPalClient('id', 'secret', 'sandbox') };
+  return assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1');
+};
 
-    await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toThrow(
-      'PayPal get order failed: 200 INVALID_RESPONSE_BODY',
-    );
+describe('assertPayPalHoldsNoPaymentOf with a PayPal answer that lacks fields', () => {
+  it('allows the change when PayPal lists a capture without status', async () => {
+    const captureStatus = ['purchase_units', 0, 'payments', 'captures', 0, 'status'];
+
+    await expect(
+      check(brokenAt(paypalOrder({ captures: [capture('COMPLETED')] }), captureStatus)),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses the change when PayPal answers the order with null', async () => {
+    await expect(check(null)).rejects.toThrow('PayPal get order failed: 200 INVALID_RESPONSE_BODY');
   });
 });

@@ -1,7 +1,7 @@
 import type { Logger, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
-import { errorMessageOf, pathId } from '../../../providers/paypal/client';
+import { errorMessageOf, listOf, pathId, present } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { emitPayPalAlert, payPalWebhookIdOf } from '../../paypal-checkout';
 import { Webhook } from './types';
@@ -25,13 +25,14 @@ const MISSING_KIND = 'webhook-events-missing';
 const CHECK_HOUR = 0;
 
 export async function webhookSubscriptionOf(client: PayPalClient, webhookId: string) {
-  const { url, event_types = [] } = await client.request(
+  const webhook = await client.request(
     'get webhook',
     'GET',
     `/v1/notifications/webhooks/${pathId('webhook', webhookId)}`,
     { schema: Webhook },
   );
-  const subscribed = new Set(event_types.map(({ name }) => name));
+  const { url, event_types = [] } = present(webhook);
+  const subscribed = new Set(listOf(present(event_types)).map((type) => present(type).name));
   return {
     url,
     missing: subscribed.has('*') ? [] : REQUIRED_WEBHOOK_EVENTS.filter((name) => !subscribed.has(name)),

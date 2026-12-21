@@ -125,14 +125,14 @@ type Range = { $gte?: Date; $lt?: Date };
 type PaymentFilters = {
   captured_at?: Range | null;
   canceled_at?: Range | null;
-  data?: Record<string, { $in: string[] }>;
+  data?: Record<string, { $in: unknown[] }>;
   refunds?: { created_at: Range };
 };
 type SessionFilters = {
   created_at?: Range;
   status?: 'authorized';
-  id?: string | string[];
-  data?: Record<string, { $in: string[] }>;
+  id?: unknown;
+  data?: Record<string, { $in: unknown[] }>;
   $or?: SessionFilters[];
   payment?: PaymentFilters;
 };
@@ -227,7 +227,7 @@ const since = (now: Date, ageMs: number) => ({ $gte: new Date(now.getTime() - ag
 
 const CHUNK = 1000;
 
-async function inChunks(ids: string[], find: (chunk: string[]) => Promise<SessionState[]>) {
+async function inChunks(ids: unknown[], find: (chunk: unknown[]) => Promise<SessionState[]>) {
   const sessions: SessionState[] = [];
   for (let start = 0; start < ids.length; start += CHUNK) {
     // oxlint-disable-next-line no-await-in-loop -- one query at a time spares the database
@@ -236,12 +236,11 @@ async function inChunks(ids: string[], find: (chunk: string[]) => Promise<Sessio
   return sessions;
 }
 
-export function findPayPalSessionsByIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: string[]) {
+export function findPayPalSessionsByIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: unknown[]) {
   return inChunks(ids, (chunk) => findPayPalSessions(query, { id: chunk }));
 }
 
-// Sessions whose PayPal order, authorization or capture has one of these ids
-export function findPayPalSessionsByPayPalIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: string[]) {
+export function findPayPalSessionsByPayPalIds(query: Pick<RemoteQueryFunction, 'graph'>, ids: unknown[]) {
   return inChunks(ids, (chunk) =>
     findPayPalSessions(query, {
       $or: [

@@ -1,62 +1,62 @@
 import { z } from '@medusajs/framework/zod';
 
+import { listed, readable } from './answer';
 import { DisputableCapture, PayPalRefundDetails } from './refunds';
-import { PayPalAmount, PayPalOrder, PayPalOrderPayment, PayPalUnit, orderSchemaOf } from './types';
+import { PayPalOrder, PayPalOrderPayment, PayPalUnit, orderFieldsOf } from './types';
 
-export const SettledPayment = PayPalOrderPayment.pick({ id: true, status: true, seller_receivable_breakdown: true });
-export const IdentifiedPayment = PayPalOrderPayment.pick({ id: true, status: true });
-export const PaymentStatus = PayPalOrderPayment.pick({ status: true });
-const Authorization = PayPalOrderPayment.omit({ seller_receivable_breakdown: true });
-const { id } = PayPalOrder.shape;
-const status = PayPalOrder.shape.status.optional();
+export const SettledPayment = readable(
+  PayPalOrderPayment.pick({ id: true, status: true, seller_receivable_breakdown: true }),
+);
+export const IdentifiedPayment = readable(PayPalOrderPayment.pick({ id: true, status: true }));
+export const PaymentStatus = readable(PayPalOrderPayment.pick({ status: true }));
+const Authorization = readable(PayPalOrderPayment.omit({ seller_receivable_breakdown: true }));
+const { id, status } = PayPalOrder.shape;
 const { amount, custom_id, items } = PayPalUnit;
 
-export const CreatedOrder = PayPalOrder.pick({ id: true, status: true, links: true });
-export const AuthorizableOrder = orderSchemaOf(SettledPayment, SettledPayment, { custom_id, amount }).extend({
-  id,
-  status,
-});
-export const SettledOrder = orderSchemaOf(SettledPayment, SettledPayment, {}).extend({ status });
-export const RefusedOrder = orderSchemaOf(SettledPayment, SettledPayment, { amount }).extend({ status });
-export const CapturableOrder = orderSchemaOf(Authorization, SettledPayment, {}).extend({ id });
-export const CancelableOrder = orderSchemaOf(Authorization, IdentifiedPayment, { amount });
-export const ReleasableOrder = orderSchemaOf(
-  PayPalOrderPayment.pick({ id: true, status: true, create_time: true }),
-  IdentifiedPayment,
-  {},
+export const CreatedOrder = readable(PayPalOrder.pick({ id: true, status: true, links: true }));
+export const AuthorizableOrder = readable(
+  orderFieldsOf(SettledPayment, SettledPayment, { custom_id, amount }).extend({ id, status }),
 );
-export const StatusOrder = orderSchemaOf(Authorization.omit({ id: true }), PaymentStatus, {}).extend({ status });
-export const MoneyHoldingOrder = orderSchemaOf(
-  PayPalOrderPayment.pick({ status: true, create_time: true }),
-  PaymentStatus,
-  {},
+export const SettledOrder = readable(orderFieldsOf(SettledPayment, SettledPayment, {}).extend({ status }));
+export const RefusedOrder = readable(orderFieldsOf(SettledPayment, SettledPayment, { amount }).extend({ status }));
+export const CapturableOrder = readable(orderFieldsOf(Authorization, SettledPayment, {}).extend({ id }));
+export const CancelableOrder = readable(orderFieldsOf(Authorization, IdentifiedPayment, { amount })).nullish();
+export const ReleasableOrder = readable(
+  orderFieldsOf(
+    readable(PayPalOrderPayment.pick({ id: true, status: true, create_time: true })),
+    IdentifiedPayment,
+    {},
+  ),
+).nullish();
+export const StatusOrder = readable(
+  orderFieldsOf(
+    readable(PayPalOrderPayment.pick({ status: true, create_time: true, expiration_time: true })),
+    PaymentStatus,
+    {},
+  ).extend({ status }),
 );
-export const UpdatableOrder = z.looseObject({ purchase_units: z.array(z.looseObject({ items })).optional() });
-export const HeldPaymentOrder = orderSchemaOf(PaymentStatus, PaymentStatus, {});
-export const AbandonableOrder = orderSchemaOf(
-  PayPalOrderPayment.pick({ status: true, expiration_time: true }).partial({ status: true }),
-  z.unknown(),
-  {},
+export const MoneyHoldingOrder = readable(
+  orderFieldsOf(readable(PayPalOrderPayment.pick({ status: true, create_time: true })), PaymentStatus, {}),
 );
+export const UpdatableOrder = readable(z.object({ purchase_units: listed(readable(z.object({ items }))) }));
+export const HeldPaymentOrder = readable(orderFieldsOf(PaymentStatus, PaymentStatus, {}));
+export const AbandonableOrder = readable(
+  orderFieldsOf(readable(PayPalOrderPayment.pick({ status: true, expiration_time: true })), z.unknown(), {}),
+).nullish();
 
-const ListedRefund = PayPalRefundDetails.omit({ links: true }).extend({
-  id: PayPalRefundDetails.shape.id.optional(),
-  amount: PayPalAmount.partial().optional(),
-});
+const ListedRefund = PayPalRefundDetails.omit({ links: true });
 export type ListedRefund = z.output<typeof ListedRefund>;
-export const OrderRefunds = z.looseObject({
-  purchase_units: z
-    .array(
-      z.looseObject({
-        payments: z
-          .looseObject({ captures: z.array(DisputableCapture).optional(), refunds: z.array(ListedRefund).optional() })
-          .optional(),
-      }),
-    )
-    .optional(),
+const RefundPayments = z.object({
+  captures: listed(DisputableCapture),
+  refunds: z.array(readable(ListedRefund)).nullish(),
 });
-export const RequestedRefund = PayPalRefundDetails.pick({ id: true, status: true, seller_payable_breakdown: true });
-export const FetchedRefund = PayPalRefundDetails.omit({ custom_id: true });
+export const OrderRefunds = readable(
+  z.object({ purchase_units: listed(readable(z.object({ payments: readable(RefundPayments).nullish() }))) }),
+);
+export const RequestedRefund = readable(
+  PayPalRefundDetails.pick({ id: true, status: true, seller_payable_breakdown: true }),
+);
+export const FetchedRefund = readable(PayPalRefundDetails.omit({ custom_id: true })).nullish();
 
-export const Verification = z.looseObject({ verification_status: z.unknown().optional() }).catch({});
-export const Token = z.looseObject({ access_token: z.string(), expires_in: z.union([z.number(), z.string()]) });
+export const Verification = readable(z.object({ verification_status: z.unknown() }));
+export const Token = readable(z.object({ access_token: z.unknown(), expires_in: z.unknown() })).nullish();

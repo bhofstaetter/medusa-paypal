@@ -32,7 +32,8 @@ export async function updateOrderAmount(client: PayPalClient, input: UpdatePayme
 }
 
 async function orderHasItems(client: PayPalClient, orderId: string): Promise<boolean> {
-  return ((await getOrder(client, orderId, UpdatableOrder)).purchase_units?.[0]?.items?.length ?? 0) > 0;
+  const order = await getOrder(client, orderId, UpdatableOrder);
+  return Number(order.purchase_units?.[0]?.items?.length ?? 0) > 0;
 }
 
 function amountPatchOf(currencyCode: string, value: string, lines: ReturnType<typeof orderLinesOf>, hasItems: boolean) {

@@ -1,64 +1,38 @@
 import { z } from '@medusajs/framework/zod';
 
-import { PayPalAmount } from '../../../providers/paypal/client';
+import { PayPalAmount, listed, readable } from '../../../providers/paypal/client';
 
-type PayPalAuthorization = { id: string; status: string; create_time?: string; expiration_time?: string };
+const Field = z.unknown().optional();
 
-type PayPalCapture = {
-  id: string;
-  status: string;
-  status_details?: { reason?: string };
-  amount?: PayPalAmount;
-  create_time?: string;
-};
+const PayPalAuthorization = z.object({
+  id: Field,
+  status: Field,
+  create_time: Field,
+  expiration_time: Field,
+});
+const PayPalCapture = z.object({
+  id: Field,
+  status: Field,
+  status_details: readable(z.object({ reason: Field })).nullish(),
+  amount: PayPalAmount,
+  create_time: Field,
+});
+const PayPalRefund = z.object({ id: Field, status: Field, amount: PayPalAmount, custom_id: Field });
+export type PayPalRefund = z.output<typeof PayPalRefund>;
 
-export type PayPalRefund = { id: string; status?: string; amount?: PayPalAmount; custom_id?: string };
-
-export type PayPalOrderState = {
-  status: string;
-  purchase_units?: {
-    payments?: { authorizations?: PayPalAuthorization[]; captures?: PayPalCapture[]; refunds?: PayPalRefund[] };
-  }[];
-};
-
-const PayPalPayments = z.looseObject({
-  authorizations: z
-    .array(
-      z.looseObject({
-        id: z.string(),
-        status: z.string(),
-        create_time: z.string().exactOptional(),
-        expiration_time: z.string().exactOptional(),
-      }),
-    )
-    .exactOptional(),
-  captures: z
-    .array(
-      z.looseObject({
-        id: z.string(),
-        status: z.string(),
-        status_details: z.looseObject({ reason: z.string().exactOptional() }).exactOptional(),
-        amount: PayPalAmount.exactOptional(),
-        create_time: z.string().exactOptional(),
-      }),
-    )
-    .exactOptional(),
-  refunds: z
-    .array(
-      z.looseObject({
-        id: z.string(),
-        status: z.string().exactOptional(),
-        amount: PayPalAmount.exactOptional(),
-        custom_id: z.string().exactOptional(),
-      }),
-    )
-    .exactOptional(),
+const PayPalPayments = z.object({
+  authorizations: listed(readable(PayPalAuthorization)),
+  captures: listed(readable(PayPalCapture)),
+  refunds: listed(readable(PayPalRefund)),
 });
 
-export const PayPalOrderState = z.looseObject({
-  status: z.string(),
-  purchase_units: z.array(z.looseObject({ payments: PayPalPayments.exactOptional() })).exactOptional(),
-}) satisfies z.ZodType<PayPalOrderState>;
+export const PayPalOrderState = readable(
+  z.object({
+    status: Field,
+    purchase_units: listed(readable(z.object({ payments: readable(PayPalPayments).nullish() }))),
+  }),
+);
+export type PayPalOrderState = z.output<typeof PayPalOrderState>;
 
 type MedusaPaymentState = {
   id: string;
@@ -107,41 +81,34 @@ export type FindingKind =
   | 'authorization-expiring'
   | 'authorization-expiring-payment-link';
 
-export type TransactionInfo = {
-  transaction_id: string;
-  paypal_reference_id?: string;
-  transaction_event_code?: string;
-  transaction_initiation_date?: string;
-  transaction_updated_date?: string;
-  transaction_amount?: PayPalAmount;
-  transaction_status?: string;
-  custom_field?: string;
-};
-
-export const TransactionInfo = z.looseObject({
-  transaction_id: z.string(),
-  paypal_reference_id: z.string().exactOptional(),
-  transaction_event_code: z.string().exactOptional(),
-  transaction_initiation_date: z.string().exactOptional(),
-  transaction_updated_date: z.string().exactOptional(),
-  transaction_amount: PayPalAmount.exactOptional(),
-  transaction_status: z.string().exactOptional(),
-  custom_field: z.string().exactOptional(),
-}) satisfies z.ZodType<TransactionInfo>;
+export const TransactionInfo = readable(
+  z.object({
+    transaction_id: Field,
+    paypal_reference_id: Field,
+    transaction_event_code: Field,
+    transaction_initiation_date: Field,
+    transaction_updated_date: Field,
+    transaction_amount: PayPalAmount,
+    transaction_status: Field,
+    custom_field: Field,
+  }),
+);
+export type TransactionInfo = z.output<typeof TransactionInfo>;
 
 export type TransactionFinding = {
   kind: 'authorization-without-session' | 'capture-without-session';
-  customField: string;
+  customField: unknown;
   transaction: TransactionInfo;
 };
 
-export const SearchPage = z.looseObject({
-  transaction_details: z.array(z.looseObject({ transaction_info: TransactionInfo.nullish() })).nullish(),
-  total_pages: z.union([z.number(), z.string()]).nullish(),
-});
-export const AuthorizationStatus = z.looseObject({ status: z.string().optional() });
+export const SearchPage = readable(
+  z.object({
+    transaction_details: listed(readable(z.object({ transaction_info: TransactionInfo.nullish() }))),
+    total_pages: z.unknown(),
+  }),
+).nullish();
+export const AuthorizationStatus = readable(z.object({ status: z.unknown() }));
 
-export const Webhook = z.looseObject({
-  url: z.unknown().optional(),
-  event_types: z.array(z.custom<{ name?: unknown }>((entry) => entry !== null && entry !== undefined)).optional(),
-});
+export const Webhook = readable(
+  z.object({ url: z.unknown(), event_types: listed(readable(z.object({ name: z.unknown() }))) }),
+).nullish();

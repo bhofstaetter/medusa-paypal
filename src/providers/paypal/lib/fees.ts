@@ -50,14 +50,14 @@ function payableBreakdownsOf(data: Record<string, unknown> | undefined): Record<
   return Object.fromEntries(entries);
 }
 
-export function receivableFeesOf(capture: { seller_receivable_breakdown?: unknown } | undefined) {
+export function receivableFeesOf(capture: { seller_receivable_breakdown?: unknown } | null | undefined) {
   const breakdown = breakdownOf(capture?.seller_receivable_breakdown, RECEIVABLE_FIELDS);
   return breakdown ? { seller_receivable_breakdown: breakdown } : {};
 }
 
 export function payableFeesOf(
   data: Record<string, unknown> | undefined,
-  refund: { id?: string | undefined; seller_payable_breakdown?: unknown },
+  refund: { id?: unknown; seller_payable_breakdown?: unknown },
 ) {
   const breakdown = breakdownOf(refund.seller_payable_breakdown, PAYABLE_FIELDS);
   return breakdown

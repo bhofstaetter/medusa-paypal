@@ -1,5 +1,7 @@
 import { z } from '@medusajs/framework/zod';
 
+import { listed, readable } from './answer';
+
 export type PayPalEnvironment = 'sandbox' | 'production';
 
 // The provider options in medusa-config.ts, as validatePayPalOptions accepts them
@@ -17,45 +19,41 @@ export type PayPalOptions = {
   cancel_url?: string;
 };
 
-export const PayPalAmount = z.looseObject({ currency_code: z.string(), value: z.string() });
-export type PayPalAmount = z.output<typeof PayPalAmount>;
+export const PayPalAmount = readable(z.object({ currency_code: z.unknown(), value: z.unknown() })).nullish();
 
-export const PayPalOrderPayment = z.looseObject({
-  id: z.string(),
-  status: z.string(),
-  create_time: z.string().optional(),
-  expiration_time: z.string().optional(),
-  seller_receivable_breakdown: z.unknown().optional(),
+export const PayPalOrderPayment = z.object({
+  id: z.unknown(),
+  status: z.unknown(),
+  create_time: z.unknown(),
+  expiration_time: z.unknown(),
+  seller_receivable_breakdown: z.unknown(),
 });
 export type PayPalOrderPayment = z.output<typeof PayPalOrderPayment>;
 
-export function orderSchemaOf<A extends z.ZodType, C extends z.ZodType, U extends z.ZodRawShape>(
+export function orderFieldsOf<A extends z.ZodType, C extends z.ZodType, U extends z.ZodRawShape>(
   authorization: A,
   capture: C,
   unit: U,
 ) {
-  const payments = z.looseObject({
-    authorizations: z.array(authorization).optional(),
-    captures: z.array(capture).optional(),
-  });
-  return z.looseObject({
-    purchase_units: z.array(z.looseObject({ ...unit, payments: payments.optional() })).optional(),
-  });
+  const payments = readable(z.object({ authorizations: listed(authorization), captures: listed(capture) })).nullish();
+  return z.object({ purchase_units: listed(readable(z.object({ ...unit, payments }))) });
 }
 
-export const PayPalLinks = z.array(z.looseObject({ href: z.string(), rel: z.string() }));
+export const PayPalLink = readable(z.object({ href: z.unknown(), rel: z.unknown() }));
 
 export const PayPalUnit = {
-  custom_id: z.string().optional(),
-  amount: PayPalAmount.optional(),
-  items: z.array(z.unknown()).optional(),
+  custom_id: z.unknown(),
+  amount: PayPalAmount,
+  items: readable(z.object({ length: z.unknown() })).nullish(),
 };
 
-export const PayPalOrder = orderSchemaOf(PayPalOrderPayment, PayPalOrderPayment, PayPalUnit).extend({
-  id: z.string(),
-  status: z.string(),
-  links: PayPalLinks.optional(),
-});
+export const PayPalOrder = orderFieldsOf(readable(PayPalOrderPayment), readable(PayPalOrderPayment), PayPalUnit).extend(
+  {
+    id: z.unknown(),
+    status: z.unknown(),
+    links: z.array(PayPalLink.nullish()).nullish(),
+  },
+);
 export type PayPalOrder = z.output<typeof PayPalOrder>;
 
 export type Intent = 'AUTHORIZE' | 'CAPTURE';

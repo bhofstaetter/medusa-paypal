@@ -292,18 +292,22 @@ describe('abandonTargetOf of a stuck payment whose authorization is gone', () =>
   });
 });
 
-describe('abandonTargetOf with a PayPal answer that does not have the shape it reads', () => {
+const targetWithAnswer = (body: unknown) => {
+  mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } }, { specChecked: false });
+  return abandonTargetOf(queryOfLink(), new PayPalClient('id', 'secret', 'sandbox'), 'paycol_1');
+};
+
+describe('abandonTargetOf with a PayPal answer that lacks fields or has them in another type', () => {
   it('refuses with an unclear status when the authorization has no status', async () => {
     const authorizationStatus = ['purchase_units', 0, 'payments', 'authorizations', 0, 'status'];
-    mockPayPal({
-      'GET /v2/checkout/orders/ORDER1': {
-        body: brokenAt(paypalOrder({ authorizations: [recordedAuthorization('CREATED')] }), authorizationStatus),
-      },
-    });
-    const paypal = new PayPalClient('id', 'secret', 'sandbox');
+    const order = paypalOrder({ authorizations: [recordedAuthorization('CREATED')] });
 
-    await expect(abandonTargetOf(queryOfLink(), paypal, 'paycol_1')).rejects.toThrow(
+    await expect(targetWithAnswer(brokenAt(order, authorizationStatus))).rejects.toThrow(
       'The status of the authorization at PayPal (undefined) is unclear. Nothing was changed.',
     );
+  });
+
+  it('fails when PayPal answers the order with null', async () => {
+    await expect(targetWithAnswer(null)).rejects.toThrow('PayPal answered in a form the plugin cannot read');
   });
 });

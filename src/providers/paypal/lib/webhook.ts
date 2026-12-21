@@ -4,7 +4,8 @@ import { z } from '@medusajs/framework/zod';
 
 import { BigNumberInstance } from '../../../shared/queried-money';
 import { isRecord } from '../../../shared/record';
-import type { WebhookAlert } from './alerts';
+import type { RawAlert } from './alerts';
+import { fieldOf } from './answer';
 import { isMedusaRefund } from './refunds';
 
 export const WebhookEvent = z.preprocess(
@@ -14,11 +15,7 @@ export const WebhookEvent = z.preprocess(
 export type WebhookEvent = z.output<typeof WebhookEvent>;
 
 function optionalChainOf(value: unknown, ...path: (string | number)[]): unknown {
-  let current = value;
-  for (const key of path) {
-    current = current === null || current === undefined ? undefined : Reflect.get(new Object(current), key);
-  }
-  return current;
+  return path.reduce<unknown>(fieldOf, value);
 }
 
 const field = (event: WebhookEvent, ...path: (string | number)[]) => optionalChainOf(event['resource'], ...path);
@@ -146,7 +143,7 @@ export function deletedSessionAlertOf(
   sessionId: string,
   orderId: unknown,
   holdsMoney: boolean,
-): WebhookAlert | undefined {
+): RawAlert | undefined {
   const reference = holdsMoney ? orderId : approvedOrderIdOf(event, orderId);
   if (!reference) {
     return undefined;
@@ -200,7 +197,7 @@ export function unsignedWebhookLogOf(event: WebhookEvent): string {
   return `[paypal] Webhook dropped: no PayPal signature headers; if PayPal sent it, check that the reverse proxy forwards the paypal-* headers ${loggedEventOf(event)}`;
 }
 
-export function webhookAlertOf(event: WebhookEvent): WebhookAlert {
+export function webhookAlertOf(event: WebhookEvent): RawAlert {
   return {
     kind: event.event_type ?? '',
     reference: field(event, 'id') ?? event['id'] ?? '',

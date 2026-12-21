@@ -1,7 +1,7 @@
 import type { AuthorizePaymentOutput } from '@medusajs/framework/types';
 import type { z } from '@medusajs/framework/zod';
 
-import type { PayPalAlert } from './alerts';
+import type { RawAlert } from './alerts';
 import { authorizeResultOf, awaitsPayment } from './orders';
 import type { PayPalApiError } from './paypal-client';
 import type { RefusedOrder } from './response-schemas';
@@ -13,7 +13,7 @@ function receivingLimitAlertOf(
   error: PayPalApiError,
   order: Order | undefined,
   data: Record<string, unknown>,
-): PayPalAlert | undefined {
+): RawAlert | undefined {
   if (!error.hasIssue('TRANSACTION_RECEIVING_LIMIT_EXCEEDED')) {
     return undefined;
   }
@@ -52,7 +52,7 @@ async function orderOrUndefined(readOrder: () => Promise<Order>): Promise<Order 
   }
 }
 
-export type Gateway = { readOrder: () => Promise<Order>; emit: (alert: PayPalAlert) => Promise<void> };
+export type Gateway = { readOrder: () => Promise<Order>; emit: (alert: RawAlert) => Promise<void> };
 
 export async function resultAfterRefusal(
   error: PayPalApiError,

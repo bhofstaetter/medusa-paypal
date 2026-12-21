@@ -47,7 +47,7 @@ export async function releaseAuthorization(
     });
     throw new MedusaError(
       MedusaError.Types.NOT_ALLOWED,
-      `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${held.id} (${held.status}); this payment cannot be replaced while PayPal holds the money; do not pay again`,
+      `PayPal order ${orderId} holds ${capture ? 'capture' : 'authorization'} ${String(held.id)} (${String(held.status)}); this payment cannot be replaced while PayPal holds the money; do not pay again`,
       MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
     );
   }
@@ -58,7 +58,7 @@ export async function releaseAuthorization(
   if (active) {
     try {
       await voidAuthorization(client, requireString(data, 'session_id'), active.id);
-      logger.info(`[paypal] Voided authorization ${active.id} of deleted session ${session_id}`);
+      logger.info(`[paypal] Voided authorization ${String(active.id)} of deleted session ${session_id}`);
     } catch (error) {
       failed(error);
     }

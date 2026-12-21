@@ -1,7 +1,14 @@
 import type { Logger, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
-import { PayPalApiError, PayPalClient, errorMessageOf, pathId } from '../../../providers/paypal/client';
+import {
+  PayPalApiError,
+  PayPalClient,
+  errorMessageOf,
+  listOf,
+  pathId,
+  present,
+} from '../../../providers/paypal/client';
 import { emitPayPalAlert } from '../../paypal-checkout';
 import { findPayPalSessionsByIds, findPayPalSessionsByPayPalIds } from './sessions';
 import { classifyTransactions, isAlreadyBookedInMedusa, latestVersionsOf, sessionIdOf } from './transactions';
@@ -67,8 +74,9 @@ async function searchWindow(logger: Logger, client: PayPalClient, start: Date, e
   for (let page = 1; page <= totalPages; page++) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- pages sequentially, to spare PayPal rate limits
-      const body = await searchPage(client, { start, end }, page);
-      transactions.push(...(body.transaction_details ?? []).flatMap(({ transaction_info }) => transaction_info ?? []));
+      const body = present(await searchPage(client, { start, end }, page));
+      const rows = listOf(body.transaction_details);
+      transactions.push(...rows.flatMap((row) => present(row).transaction_info ?? []));
       totalPages = Number(body.total_pages ?? 1);
     } catch (error) {
       if (isSearchNotPermitted(error)) {
@@ -107,9 +115,10 @@ async function reportTransactionFinding(
   const isAuthorization = finding.kind === 'authorization-without-session';
   if (isAuthorization) {
     const authorizationPath = `/v2/payments/authorizations/${pathId('payment', transaction.transaction_id)}`;
-    const { status } = await client.request('get authorization', 'GET', authorizationPath, {
+    const authorization = await client.request('get authorization', 'GET', authorizationPath, {
       schema: AuthorizationStatus,
     });
+    const { status } = authorization;
     if (status !== 'CREATED') {
       return;
     }
@@ -128,8 +137,8 @@ async function reportTransactionFinding(
 
 function sessionOf(
   transaction: TransactionInfo,
-  byId: Map<string, SessionState>,
-  byPayPalId: Map<string, SessionState>,
+  byId: Map<unknown, SessionState>,
+  byPayPalId: Map<unknown, SessionState>,
 ) {
   const sessionId = sessionIdOf(transaction);
   return sessionId === undefined ? byPayPalId.get(transaction.paypal_reference_id ?? '') : byId.get(sessionId);
@@ -155,8 +164,8 @@ export async function changedSessionsOf(
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
   const sessionIds = new Set(transactions.flatMap((transaction) => sessionIdOf(transaction) ?? []));
   const paypalIds = referencedPayPalIdsWithoutSessionId(transactions);
-  let byId: Map<string, SessionState>;
-  let byPayPalId: Map<string, SessionState>;
+  let byId: Map<unknown, SessionState>;
+  let byPayPalId: Map<unknown, SessionState>;
   try {
     const sessions = await findPayPalSessionsByIds(query, [...sessionIds]);
     byId = new Map(sessions.map((session) => [session.id, session]));
@@ -172,7 +181,7 @@ export async function changedSessionsOf(
       await reportTransactionFinding(container, logger, client, finding);
     } catch (error) {
       logger.error(
-        `[paypal] transaction-search failed for transaction ${finding.transaction.transaction_id}: ${errorMessageOf(error)}`,
+        `[paypal] transaction-search failed for transaction ${String(finding.transaction.transaction_id)}: ${errorMessageOf(error)}`,
       );
     }
   }

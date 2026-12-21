@@ -7,11 +7,12 @@ import {
   PayPalApiError,
   errorMessageOf,
   formatAmount,
+  optionalText,
   pathId,
   recordedRefundKeyOf,
   voidAuthorization,
 } from '../../../providers/paypal/client';
-import type { PayPalAlert, PayPalClient, ReconcileRequest } from '../../../providers/paypal/client';
+import type { PayPalClient, RawAlert, ReconcileRequest } from '../../../providers/paypal/client';
 import {
   emitPayPalAlert,
   executeOnce,
@@ -43,9 +44,9 @@ function holdingOrSettledCaptureOf(order: PayPalOrderState) {
   return holdingCapture ?? settledCapture;
 }
 
-function activeOrLastListedAuthorizationIdOf(order: PayPalOrderState) {
-  const { activeAuthorization } = paypalFactsOf(order);
-  return activeAuthorization?.id ?? order.purchase_units?.[0]?.payments?.authorizations?.at(-1)?.id ?? null;
+function activeOrLastListedAuthorizationIdOf(order: PayPalOrderState): unknown {
+  const { activeAuthorization, authorizations } = paypalFactsOf(order);
+  return activeAuthorization?.id ?? authorizations.at(-1)?.id ?? null;
 }
 
 function referencesOf(session: SessionState, order: PayPalOrderState) {
@@ -107,9 +108,9 @@ function findingAlertOf(
   session: SessionState,
   order: PayPalOrderState,
   open = openAmountOf(kind, session, order),
-): PayPalAlert {
-  const currencyCode = (
-    session.payment?.currency_code ?? holdingOrSettledCaptureOf(order)?.amount?.currency_code
+): RawAlert {
+  const currencyCode = optionalText(
+    session.payment?.currency_code ?? holdingOrSettledCaptureOf(order)?.amount?.currency_code,
   )?.toUpperCase();
   const amount =
     open === undefined || currencyCode === undefined
@@ -154,7 +155,7 @@ async function releaseAuthorizationOfCanceledOrder(
   try {
     await container.resolve<IPaymentModuleService>(Modules.PAYMENT).cancelPayment(fresh.payment.id);
     logger.info(
-      `[paypal] reconciliation voided authorization ${referencesOf(session, order).authorization_id} of session ${session.id}: its order is canceled`,
+      `[paypal] reconciliation voided authorization ${String(referencesOf(session, order).authorization_id)} of session ${session.id}: its order is canceled`,
     );
   } catch (error) {
     logger.error(
@@ -185,7 +186,7 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
               payment_id: paymentId,
               amount,
               idempotency_key: recordedRefundKeyOf(refund.id, refund.amount?.value),
-              note: `PayPal refund ${refund.id} recorded from PayPal`,
+              note: `PayPal refund ${String(refund.id)} recorded from PayPal`,
             },
           });
         },
@@ -193,11 +194,11 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
       );
       recordedTotal += amount;
       logger.info(
-        `[paypal] reconciliation recorded PayPal refund ${refund.id} of ${refund.amount?.value} ${refund.amount?.currency_code} on payment ${paymentId}`,
+        `[paypal] reconciliation recorded PayPal refund ${String(refund.id)} of ${String(refund.amount?.value)} ${String(refund.amount?.currency_code)} on payment ${paymentId}`,
       );
     } catch (error) {
       logger.warn(
-        `[paypal] reconciliation could not record PayPal refund ${refund.id} on payment ${paymentId}: ${errorMessageOf(error)}`,
+        `[paypal] reconciliation could not record PayPal refund ${String(refund.id)} on payment ${paymentId}: ${errorMessageOf(error)}`,
       );
     }
   }
@@ -238,7 +239,7 @@ async function voidAuthorizationWithoutOrder(
     return;
   }
   logger.info(
-    `[paypal] reconciliation voided authorization ${references.authorization_id} of session ${session.id}: no Medusa order exists`,
+    `[paypal] reconciliation voided authorization ${String(references.authorization_id)} of session ${session.id}: no Medusa order exists`,
   );
   await emitPayPalAlert(container, findingAlertOf(kind, session, order));
 }

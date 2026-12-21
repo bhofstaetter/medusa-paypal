@@ -27,8 +27,9 @@ import type { z } from '@medusajs/framework/zod';
 
 import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../call-budgets';
 import { PAYPAL_ALERT_EVENT } from './alerts';
-import type { PayPalAlert, WebhookAlert } from './alerts';
+import type { RawAlert } from './alerts';
 import { formatAmount } from './amount';
+import { present } from './answer';
 import { createOrder } from './create-order';
 import { DeletedSessions } from './deleted-sessions';
 import { errorMessageOf } from './error-message';
@@ -174,7 +175,8 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   async capturePayment(input: CapturePaymentInput): Promise<CapturePaymentOutput> {
     const data = input.data ?? {};
-    const order = await getOrder(this.client, requireString(data, 'paypal_order_id'), CapturableOrder);
+    const orderId = requireString(data, 'paypal_order_id');
+    const order = await getOrder(this.client, orderId, CapturableOrder);
     const existing = firstCaptureOf(order);
     const { capture, authorizationId } = existing
       ? { capture: existing, authorizationId: optionalString(data, 'authorization_id') ?? null }
@@ -183,8 +185,8 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
         capture.status === 'PENDING'
-          ? `PayPal capture ${capture.id} is still pending at PayPal; Medusa will record it when PayPal confirms it (PAYMENT.CAPTURE.COMPLETED webhook)`
-          : `PayPal capture ${capture.id} was declined (status ${capture.status})`,
+          ? `PayPal capture ${String(capture.id)} is still pending at PayPal; Medusa will record it when PayPal confirms it (PAYMENT.CAPTURE.COMPLETED webhook)`
+          : `PayPal capture ${String(capture.id)} was declined (status ${String(capture.status)})`,
       );
     }
     return {
@@ -198,7 +200,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   private async captureAuthorization(
     data: Record<string, unknown>,
     order: z.output<typeof CapturableOrder>,
-  ): Promise<{ capture: z.output<typeof SettledPayment>; authorizationId: string }> {
+  ): Promise<{ capture: z.output<typeof SettledPayment>; authorizationId: unknown }> {
     const sessionId = requireString(data, 'session_id');
     const found = capturableAuthorizationOf(order);
     if (!found) {
@@ -216,7 +218,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
         {
           schema: SettledPayment,
           body: { final_capture: true },
-          requestId: `${sessionId}-capture-${authorizationId}`,
+          requestId: `${sessionId}-capture-${String(authorizationId)}`,
           representation: true,
         },
       );
@@ -249,7 +251,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
         ...sessionDataOf(data),
         paypal_refund_ids: [...new Set([...refundIdsOf(data), refund.id])],
         ...(booked !== undefined && {
-          paypal_refund_booked_values: { ...bookedRefundValuesOf(data), [booked.id]: value },
+          paypal_refund_booked_values: { ...bookedRefundValuesOf(data), [String(booked.id)]: value },
         }),
         ...payableFeesOf(data, refund),
       },
@@ -264,7 +266,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       return { data: sessionDataOf(data) };
     }
     const paymentId = input.context.idempotency_key;
-    const order = await getOrder(this.client, orderId, CancelableOrder).catch(async (error: unknown) => {
+    const answer = await getOrder(this.client, orderId, CancelableOrder).catch(async (error: unknown) => {
       const ids = {
         session_id: sessionId,
         paypal_order_id: orderId,
@@ -273,6 +275,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       await this.alertVoidFailed(ids, paymentId, error);
       throw error;
     });
+    const order = present(answer);
     this.refuseCancelOfCapturedOrder(order, sessionId, orderId);
     const authorizationId = authorizationToVoidOf(order, data);
     if (!authorizationId) {
@@ -286,25 +289,25 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   private refuseCancelOfCapturedOrder(
-    order: z.output<typeof CancelableOrder>,
+    order: NonNullable<z.output<typeof CancelableOrder>>,
     sessionId: string,
     orderId: string,
   ): void {
     const capture = firstCaptureOf(order);
     if (capture) {
       this.logger.error(
-        `[paypal] Cancel refused for session ${sessionId}: PayPal order ${orderId} has capture ${capture.id} with status ${capture.status}; check whether Medusa refunded it, and if the capture is PENDING or no refund follows, reconcile manually in PayPal`,
+        `[paypal] Cancel refused for session ${sessionId}: PayPal order ${orderId} has capture ${String(capture.id)} with status ${String(capture.status)}; check whether Medusa refunded it, and if the capture is PENDING or no refund follows, reconcile manually in PayPal`,
       );
       throw new MedusaError(
         MedusaError.Types.NOT_ALLOWED,
-        `PayPal order ${orderId} has capture ${capture.id} (${capture.status}), cancel refused; refund it instead`,
+        `PayPal order ${orderId} has capture ${String(capture.id)} (${String(capture.status)}), cancel refused; refund it instead`,
       );
     }
   }
 
   private async voidOrAlert(
-    order: z.output<typeof CancelableOrder>,
-    ids: { sessionId: string; orderId: string; authorizationId: string; paymentId: string },
+    order: NonNullable<z.output<typeof CancelableOrder>>,
+    ids: { sessionId: string; orderId: string; authorizationId: unknown; paymentId: string },
   ): Promise<void> {
     const { sessionId, orderId, authorizationId, paymentId } = ids;
     try {
@@ -317,10 +320,10 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   private async alertVoidFailed(
-    ids: { session_id: string; paypal_order_id: string; authorization_id: string | undefined },
+    ids: { session_id: string; paypal_order_id: string; authorization_id: unknown },
     paymentId: string,
     error: unknown,
-    amount?: PayPalAlert['amount'],
+    amount?: RawAlert['amount'],
   ): Promise<void> {
     // Alert before the caller can swallow or rethrow the failure; it must not depend on what the caller does
     this.logger.error(`[paypal] ALERT void-failed ${JSON.stringify({ ...ids, error: errorMessageOf(error) })}`);
@@ -349,7 +352,8 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 
   async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
-    const order = await getOrder(this.client, requireString(input.data, 'paypal_order_id'), SettledOrder);
+    const orderId = requireString(input.data, 'paypal_order_id');
+    const order = await getOrder(this.client, orderId, SettledOrder);
     const extra = this.retrievedFields.size > 0 ? pickedOf(order, this.retrievedFields) : undefined;
     return { data: { ...paymentDataOf(order, input.data ?? {}), ...(extra !== undefined && { paypal_order: extra }) } };
   }
@@ -454,7 +458,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     return { action: PaymentActions.NOT_SUPPORTED };
   }
 
-  private async emitAlert(alert: WebhookAlert): Promise<void> {
+  private async emitAlert(alert: RawAlert): Promise<void> {
     try {
       await this.eventBus.emit({ name: PAYPAL_ALERT_EVENT, data: alert });
     } catch (error) {
@@ -472,7 +476,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   }
 }
 
-function authorizationToVoidOf(order: z.output<typeof CancelableOrder>, data: Record<string, unknown>) {
+function authorizationToVoidOf(order: NonNullable<z.output<typeof CancelableOrder>>, data: Record<string, unknown>) {
   const authorization = authorizationOf(order);
   return capturableAuthorizationOf(order)?.id ?? optionalString(data, 'authorization_id') ?? authorization?.id;
 }

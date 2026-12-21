@@ -7,4 +7,4 @@ export type PayPalAlert = {
   amount?: { currency_code?: string | undefined; value?: string | undefined } | null | undefined;
 };
 
-export type WebhookAlert = Pick<PayPalAlert, 'kind'> & { [Key in keyof Omit<PayPalAlert, 'kind'>]: unknown };
+export type RawAlert = Pick<PayPalAlert, 'kind'> & { [Key in keyof Omit<PayPalAlert, 'kind'>]: unknown };

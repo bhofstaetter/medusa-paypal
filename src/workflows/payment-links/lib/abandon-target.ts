@@ -3,7 +3,7 @@ import { BigNumber, MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { CHECK_LIMITS } from '../../../providers/paypal/call-budgets';
-import { AbandonableOrder, PayPalApiError, pathId } from '../../../providers/paypal/client';
+import { AbandonableOrder, PayPalApiError, pathId, present } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
 import type { Nullish, QueriedRow } from '../../../shared/queried-money';
@@ -103,7 +103,10 @@ export async function abandonTargetOf(query: Query, paypal: PayPal | undefined, 
     throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Payment link not found');
   }
   const stuck = stuckPaymentOf(collection, (order.canceled_at ?? null) !== null);
-  const refusal = lostAuthorizationRefusalOf(await freshPayPalOrderOf(paypal, stuck.paypal_order_id), new Date());
+  const refusal = lostAuthorizationRefusalOf(
+    present(await freshPayPalOrderOf(paypal, stuck.paypal_order_id)),
+    new Date(),
+  );
   if (refusal) {
     throw paymentLinkRefusal(`${refusal} ${NOTHING_CHANGED}`);
   }
