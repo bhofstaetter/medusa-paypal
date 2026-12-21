@@ -325,30 +325,6 @@
         "eslint/no-restricted-globals": "off"
       }
     },
-    // .github/next-release.mjs is in no TypeScript project (tsconfig.tooling.json include), so its imports and process are error-typed
-    // geparkt (4): typescript/no-unsafe-member-access
-    {
-      "files": [".github/*"],
-      "rules": {
-        "typescript/no-unsafe-member-access": "off"
-      }
-    },
-    // .github/next-release.mjs is in no TypeScript project (tsconfig.tooling.json include), so its imports and process are error-typed
-    // geparkt (1): typescript/no-unsafe-assignment
-    {
-      "files": [".github/*"],
-      "rules": {
-        "typescript/no-unsafe-assignment": "off"
-      }
-    },
-    // .github/next-release.mjs is in no TypeScript project (tsconfig.tooling.json include), so its imports and process are error-typed
-    // geparkt (2): typescript/no-unsafe-call
-    {
-      "files": [".github/*"],
-      "rules": {
-        "typescript/no-unsafe-call": "off"
-      }
-    },
     // paypal-client.ts parseBody<T>: the generic request<T>() of 17 callers asserts PayPal's answer; ending it needs a response schema per call
     // geparkt (1): typescript/no-unsafe-return
     {
