@@ -6,6 +6,8 @@ import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer 
 import { service as LocalEventBusService } from '@medusajs/medusa/event-bus-local';
 import { vi } from 'vitest';
 
+import { isRecord } from '../../../shared/record';
+
 type Locking = Pick<ILockingModule, 'execute' | 'acquire' | 'release'>;
 let unsharedLockingModules = 0;
 
@@ -46,11 +48,9 @@ export function heldLocksOf(locking: Locking, keys: string[]): Promise<string[]>
 }
 
 export type Row = Record<string, unknown>;
-export const isRow = (value: unknown): value is Row =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 export const rowAt = (row: Row | undefined, field: string) => {
   const value = row?.[field];
-  return isRow(value) ? value : undefined;
+  return isRecord(value) ? value : undefined;
 };
 
 export const lockKeysOf = (rows: Row[]) => [

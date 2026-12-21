@@ -2,6 +2,8 @@
 // by fixed placeholders, numbered in order of appearance, and times are moved to a fixed epoch keeping their distances.
 // Re-recording the same scenario then changes only what PayPal changed.
 
+import { isRecord } from '../../../../shared/record';
+
 type RecordedRequest = { method: string; path: string; headers: Record<string, string>; body?: unknown };
 type RecordedResponse = { status: number; headers: Record<string, string>; body?: unknown };
 export type Exchange = { name: string; request: RecordedRequest; response: RecordedResponse };
@@ -73,9 +75,6 @@ const FIXED: Record<string, string> = {
   nonce: 'nonce1',
 };
 
-const isObject = (value: unknown): value is Record<string, Json> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 export class Sanitizer {
   private readonly replacements = new Map<string, string>();
   private readonly counters = new Map<string, number>();
@@ -142,7 +141,7 @@ export class Sanitizer {
         }
       } else if (Array.isArray(value)) {
         value.forEach(collect);
-      } else if (isObject(value)) {
+      } else if (isRecord(value)) {
         Object.values(value).forEach(collect);
       }
     };
@@ -165,7 +164,7 @@ export class Sanitizer {
 
   private learnResponse({ request, response }: Exchange) {
     const body = response.body;
-    if (isObject(body) && typeof body['id'] === 'string' && response.status < 300) {
+    if (isRecord(body) && typeof body['id'] === 'string' && response.status < 300) {
       const pathname = request.path.split('?')[0] ?? '';
       const kind = KIND_OF_PATH.find(([pattern]) => pattern.test(pathname))?.[1];
       if (kind && /^[A-Z0-9]{17}$/.test(body['id'])) {
@@ -184,7 +183,7 @@ export class Sanitizer {
       value.forEach((item) => this.learn(item, kind, parentKey));
       return;
     }
-    if (!isObject(value)) {
+    if (!isRecord(value)) {
       return;
     }
     const resourceKind = resourceKindOf(value);
@@ -232,7 +231,7 @@ export class Sanitizer {
     if (Array.isArray(value)) {
       return value.map((item) => this.value(item, key));
     }
-    if (isObject(value)) {
+    if (isRecord(value)) {
       return Object.fromEntries(
         Object.entries(value).map(([childKey, child]) => [childKey, this.value(child, childKey)]),
       );

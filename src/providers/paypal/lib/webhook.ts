@@ -2,8 +2,8 @@ import type { BigNumberRawValue, IBigNumber, WebhookActionResult } from '@medusa
 import { BigNumber, MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
+import { isRecord } from '../../../shared/record';
 import type { WebhookAlert } from './alerts';
-import { isRecord } from './record';
 import { isMedusaRefund } from './refunds';
 
 export const WebhookEvent = z.preprocess(

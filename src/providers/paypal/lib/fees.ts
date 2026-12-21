@@ -1,4 +1,4 @@
-import { isRecord } from './record';
+import { isRecord } from '../../../shared/record';
 
 type Reader = (value: unknown) => unknown;
 
