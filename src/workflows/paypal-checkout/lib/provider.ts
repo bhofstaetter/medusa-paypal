@@ -11,7 +11,7 @@ const PROVIDER_RESOLVE = '@bhofstaetter/medusa-paypal/providers/paypal';
 const PROVIDER_CONFIG_ID = 'paypal';
 
 const PaymentModuleConfig = z.object({
-  options: z.object({ providers: z.array(z.looseObject({ resolve: z.unknown(), id: z.unknown().default('') })) }),
+  options: z.object({ providers: z.array(z.looseObject({ resolve: z.unknown(), id: z.unknown().optional() })) }),
 });
 // Medusa has checked these options with validateOptions of the provider before the plugin runs
 const ProviderOptions = z.object({
@@ -29,7 +29,7 @@ const clients = new WeakMap<ConfigModule, Map<Limits, PayPalClient>>();
 function providerEntryOf(config: ConfigModule) {
   const payment = PaymentModuleConfig.safeParse(config.modules?.[Modules.PAYMENT]);
   const entry = payment.data?.options.providers.find(
-    ({ resolve, id }) => resolve === PROVIDER_RESOLVE || id === PROVIDER_CONFIG_ID,
+    (candidate) => 'id' in candidate && (candidate.resolve === PROVIDER_RESOLVE || candidate.id === PROVIDER_CONFIG_ID),
   );
   if (!entry) {
     return undefined;

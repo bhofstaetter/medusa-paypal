@@ -77,7 +77,7 @@ describe('payPalClientOf', () => {
   it.each([
     ['another id', { id: 'shop' }, 'shop'],
     ['an empty id', { id: '' }, ''],
-    ['an undefined id', { id: undefined }, ''],
+    ['an undefined id', { id: undefined }, 'undefined'],
   ])('refuses a PayPal provider registered with %s', (_name, entry, foundId) => {
     const container = containerOf(configModuleOf(providerEntryOf({}, entry)));
 
@@ -86,12 +86,10 @@ describe('payPalClientOf', () => {
     );
   });
 
-  it('refuses a PayPal provider registered without id', () => {
+  it('finds no PayPal for a PayPal provider registered without id, so the checkout of such a shop keeps working', () => {
     const { id: _id, ...entry } = providerEntryOf();
 
-    expect(() => payPalClientOf(containerOf(configModuleOf(entry)))).toThrow(
-      'Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id ""',
-    );
+    expect(payPalClientOf(containerOf(configModuleOf(entry)))).toBeUndefined();
   });
 
   it('finds PayPal next to a payment provider without id', () => {
