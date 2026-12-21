@@ -207,6 +207,7 @@ describe('a PayPal answer that lacks fields or has them in another type', () => 
     await createService().service.updatePayment({ amount: 20, currency_code: 'EUR', data: sessionData() });
 
     const unit = "/purchase_units/@reference_id=='default'";
+    expect(paths(stub)).toEqual(['GET /v2/checkout/orders/ORDER1', 'PATCH /v2/checkout/orders/ORDER1']);
     expect(stub.apiRequests().map(({ method, body }) => [method, body])).toEqual([
       ['GET', undefined],
       [
@@ -280,7 +281,7 @@ describe('a refund answer that lacks fields or has them in another type', () => 
 
     const recorded = createService().service.refundPayment({ amount: 3, data: capturedData, ...RECORDED_REF1 });
 
-    await expect(recorded).rejects.toMatchObject({ name: 'TypeError', message: 'Invalid URL' });
+    await expect(recorded).rejects.toThrow(UNREADABLE);
   });
 
   it.each([

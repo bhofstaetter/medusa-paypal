@@ -42,12 +42,12 @@ export function present<T>(value: T): NonNullable<T> {
   return value;
 }
 
-export function optionalText(value: unknown): string | undefined {
+export function optionalText(value: unknown, refusal = unreadable): string | undefined {
   if (value === null || value === undefined) {
     return undefined;
   }
   if (typeof value !== 'string') {
-    throw unreadable();
+    throw refusal();
   }
   return value;
 }

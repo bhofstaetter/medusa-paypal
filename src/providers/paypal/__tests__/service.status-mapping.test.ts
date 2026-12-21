@@ -53,6 +53,7 @@ describe('authorizePayment on an order PayPal already settled', () => {
     ['FAILED capture', captures('FAILED'), 'error', null],
     ['PENDING capture', captures('PENDING'), 'pending', null],
     ['PENDING authorization', authorizations('PENDING'), 'pending', null],
+    ['PARTIALLY_CAPTURED authorization', authorizations('PARTIALLY_CAPTURED'), 'pending', null],
     ['VOIDED authorization', authorizations('VOIDED'), 'canceled', null],
     ['DENIED authorization', authorizations('DENIED'), 'error', null],
     ['CREATED authorization', authorizations('CREATED'), 'authorized', null],

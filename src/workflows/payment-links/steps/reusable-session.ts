@@ -13,9 +13,9 @@ type Input = { payment_collection_id: string; token: string };
 
 const ReportedOrderStatus = readable(z.object({ status: z.unknown() }));
 
-const OPEN_ORDER_STATUSES = new Set<unknown>(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED']);
+const OPEN_ORDER_STATUSES = new Set<string | undefined>(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED']);
 
-async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: string): Promise<unknown> {
+async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: string): Promise<string | undefined> {
   if (!client) {
     return undefined;
   }
@@ -23,7 +23,7 @@ async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: st
     const order = await client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, {
       schema: ReportedOrderStatus,
     });
-    return order.status;
+    return typeof order.status === 'string' ? order.status : undefined;
   } catch (error) {
     if (error instanceof PayPalApiError && error.httpStatus === 404) {
       return undefined;

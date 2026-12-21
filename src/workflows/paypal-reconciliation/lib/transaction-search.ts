@@ -10,6 +10,7 @@ import {
   present,
 } from '../../../providers/paypal/client';
 import { emitPayPalAlert } from '../../paypal-checkout';
+import { emitRawAlert } from '../../paypal-checkout/alerts';
 import { findPayPalSessionsByIds, findPayPalSessionsByPayPalIds } from './sessions';
 import { classifyTransactions, isAlreadyBookedInMedusa, latestVersionsOf, sessionIdOf } from './transactions';
 import { AuthorizationStatus, SearchPage } from './types';
@@ -127,7 +128,7 @@ async function reportTransactionFinding(
   logger.error(
     `[paypal] ALERT transaction-search ${finding.kind} ${JSON.stringify({ custom_field: customField, transaction_id: transaction.transaction_id, ...reference, amount: transaction.transaction_amount })}`,
   );
-  await emitPayPalAlert(container, {
+  await emitRawAlert(container, {
     kind: finding.kind,
     reference: isAuthorization ? transaction.transaction_id : customField,
     ids: { transaction_id: transaction.transaction_id, ...reference, custom_field: customField },

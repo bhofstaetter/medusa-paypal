@@ -325,7 +325,6 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     error: unknown,
     amount?: RawAlert['amount'],
   ): Promise<void> {
-    // Alert before the caller can swallow or rethrow the failure; it must not depend on what the caller does
     this.logger.error(`[paypal] ALERT void-failed ${JSON.stringify({ ...ids, error: errorMessageOf(error) })}`);
     await this.emitAlert({
       kind: 'void-failed',

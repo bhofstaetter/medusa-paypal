@@ -5,7 +5,7 @@ import { z } from '@medusajs/framework/zod';
 import { BigNumberInstance } from '../../../shared/queried-money';
 import { isRecord } from '../../../shared/record';
 import type { RawAlert } from './alerts';
-import { fieldOf } from './answer';
+import { fieldOf, optionalText } from './answer';
 import { isMedusaRefund } from './refunds';
 
 export const WebhookEvent = z.preprocess(
@@ -30,12 +30,8 @@ function bigNumberInputOf(value: unknown): string | number | BigNumberRawValue {
   throw new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid BigNumber value: ${JSON.stringify(value)}`);
 }
 
-function textOrNoneOf(name: string, value: unknown): string | undefined {
-  if (typeof value === 'string' || value === null || value === undefined) {
-    return value ?? undefined;
-  }
-  throw new MedusaError(MedusaError.Types.INVALID_DATA, `${name} is no text`);
-}
+const customIdTextOf = (customId: unknown) =>
+  optionalText(customId, () => new MedusaError(MedusaError.Types.INVALID_DATA, 'custom_id is no text'));
 
 export const idTextOf = (value: unknown) => z.coerce.string().parse(value);
 
@@ -87,7 +83,7 @@ export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | unde
     return undefined;
   }
   const paypalIds = paypalIdsOf(event);
-  const sessionId = customId ? textOrNoneOf('custom_id', customId) : undefined;
+  const sessionId = customId ? customIdTextOf(customId) : undefined;
   return {
     session_ids: sessionId && !isMedusaRefund({ custom_id: sessionId }) ? [sessionId] : [],
     paypal_ids: paypalIds,
@@ -97,7 +93,7 @@ export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | unde
 const isOwnCompletedRefund = (event: WebhookEvent, customId: unknown) =>
   event.event_type === 'PAYMENT.CAPTURE.REFUNDED' &&
   field(event, 'status') === 'COMPLETED' &&
-  isMedusaRefund({ custom_id: textOrNoneOf('custom_id', customId) });
+  isMedusaRefund({ custom_id: customIdTextOf(customId) });
 
 function captureIdOfRefundLink(event: WebhookEvent): string | undefined {
   const links = field(event, 'links');

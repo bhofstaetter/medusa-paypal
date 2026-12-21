@@ -19,7 +19,6 @@ const isOlderThan = (since: unknown, ageMs: number, now: Date) =>
 
 const isUpTo = (latest: unknown, date: unknown) => primitiveOf(date ?? '') <= primitiveOf(latest ?? '');
 
-// Transaction Search lists every state of a transaction at the time it changed; only the newest one is current
 export function latestVersionsOf(transactions: TransactionInfo[]): TransactionInfo[] {
   const latest = new Map<unknown, TransactionInfo>();
   for (const transaction of transactions) {

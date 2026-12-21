@@ -195,7 +195,6 @@ function settledStatusOf(paymentStatus: unknown): AuthorizePaymentOutput['status
     case 'DENIED':
     case 'FAILED':
       return 'error';
-    // PENDING, and an authorization CAPTURED/PARTIALLY_CAPTURED without a listed capture: never claim money
     default:
       return 'pending';
   }

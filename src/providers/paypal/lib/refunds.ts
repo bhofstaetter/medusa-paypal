@@ -117,7 +117,7 @@ function assertUnbookedCompletedRefundOfCapture(refund: RecordableRefund, expect
   const capturePath = `/v2/payments/captures/${expected.captureId}`;
   const belongsToCapture = listOf(refund.links).some((listedLink) => {
     const link = present(listedLink);
-    return link.rel === 'up' && new URL(String(link.href)).pathname === capturePath;
+    return link.rel === 'up' && present(URL.parse(String(link.href))).pathname === capturePath;
   });
   if (!belongsToCapture) {
     throw refusal(refund, `it does not belong to capture ${expected.captureId}`);

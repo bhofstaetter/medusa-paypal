@@ -14,7 +14,6 @@ import {
 } from '../../../providers/paypal/client';
 import type { PayPalClient, RawAlert, ReconcileRequest } from '../../../providers/paypal/client';
 import {
-  emitPayPalAlert,
   executeOnce,
   isOrderOfPaymentCanceled,
   payPalClientOf,
@@ -22,6 +21,7 @@ import {
   refundPaymentOfCanceledOrderWorkflow,
   withCompletionOfCollectionLocked,
 } from '../../paypal-checkout';
+import { emitRawAlert } from '../../paypal-checkout/alerts';
 import { flagOf } from '../env-flag';
 import { REFUND_TOLERANCE, classify, canceledOrderVoidVerdictOf, paypalFactsOf, refundsToRecordOf } from './classify';
 import {
@@ -128,7 +128,7 @@ async function alertFinding(
   container
     .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
     .error(`[paypal] ALERT reconciliation ${kind} ${JSON.stringify(referencesOf(session, order))}`);
-  await emitPayPalAlert(container, findingAlertOf(kind, session, order));
+  await emitRawAlert(container, findingAlertOf(kind, session, order));
 }
 
 async function releaseAuthorizationOfCanceledOrder(
@@ -211,7 +211,7 @@ async function alertVoidDisabled(container: MedusaContainer, session: SessionSta
     .error(
       `[paypal] ALERT reconciliation authorization-void-disabled ${JSON.stringify(referencesOf(session, order))}: no Medusa order exists, PAYPAL_RECONCILIATION_AUTO_VOID=false keeps the authorization`,
     );
-  await emitPayPalAlert(container, {
+  await emitRawAlert(container, {
     ...findingAlertOf('authorization-without-order', session, order),
     kind: 'authorization-void-disabled',
   });
@@ -241,7 +241,7 @@ async function voidAuthorizationWithoutOrder(
   logger.info(
     `[paypal] reconciliation voided authorization ${String(references.authorization_id)} of session ${session.id}: no Medusa order exists`,
   );
-  await emitPayPalAlert(container, findingAlertOf(kind, session, order));
+  await emitRawAlert(container, findingAlertOf(kind, session, order));
 }
 
 async function recordRefundsMissingInMedusa(
@@ -257,7 +257,7 @@ async function recordRefundsMissingInMedusa(
     container
       .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
       .error(`[paypal] ALERT reconciliation ${kind} ${JSON.stringify(references)}`);
-    await emitPayPalAlert(container, findingAlertOf(kind, session, order, stillMissing));
+    await emitRawAlert(container, findingAlertOf(kind, session, order, stillMissing));
   }
 }
 
@@ -273,12 +273,12 @@ async function actOnFinding(kind: FindingKind, run: ReconcileRun, session: Sessi
     logger.warn(
       `[paypal] Payment ${references.payment_id} is still not captured; PayPal's 3-day honor period ends soon, capture it in Medusa admin or it can no longer be collected (the authorization expires after 29 days)`,
     );
-    await emitPayPalAlert(container, findingAlertOf(kind, session, order));
+    await emitRawAlert(container, findingAlertOf(kind, session, order));
   } else if (kind === 'authorization-expiring' || kind === 'authorization-expiring-payment-link') {
     logger.warn(
       `[paypal] Payment ${references.payment_id} is still not captured and its authorization expires within a day; capture it in Medusa admin now or it can no longer be collected`,
     );
-    await emitPayPalAlert(container, findingAlertOf(kind, session, order));
+    await emitRawAlert(container, findingAlertOf(kind, session, order));
   } else if (kind === 'refund-not-recorded') {
     await recordRefundsMissingInMedusa(container, session, order);
   } else if (kind === 'canceled-order-authorization-open') {
