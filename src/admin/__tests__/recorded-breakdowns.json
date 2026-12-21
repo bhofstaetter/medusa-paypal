@@ -1,0 +1,60 @@
+{
+  "capture": {
+    "gross_amount": {
+      "currency_code": "EUR",
+      "value": "10.50"
+    },
+    "paypal_fee": {
+      "currency_code": "EUR",
+      "value": "0.55"
+    },
+    "net_amount": {
+      "currency_code": "EUR",
+      "value": "9.95"
+    }
+  },
+  "refund": {
+    "gross_amount": {
+      "currency_code": "EUR",
+      "value": "3.00"
+    },
+    "paypal_fee": {
+      "currency_code": "EUR",
+      "value": "0.06"
+    },
+    "platform_fees": [
+      {
+        "amount": {
+          "currency_code": "EUR",
+          "value": "0.00"
+        }
+      }
+    ],
+    "net_amount": {
+      "currency_code": "EUR",
+      "value": "2.94"
+    },
+    "total_refunded_amount": {
+      "currency_code": "EUR",
+      "value": "3.00"
+    }
+  },
+  "refundRest": {
+    "gross_amount": {
+      "currency_code": "EUR",
+      "value": "7.50"
+    },
+    "paypal_fee": {
+      "currency_code": "EUR",
+      "value": "0.14"
+    },
+    "net_amount": {
+      "currency_code": "EUR",
+      "value": "7.36"
+    },
+    "total_refunded_amount": {
+      "currency_code": "EUR",
+      "value": "10.50"
+    }
+  }
+}

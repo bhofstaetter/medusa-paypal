@@ -4,9 +4,9 @@ import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { adminI18nIn } from '../admin/__tests__/admin-i18n';
-import OrderPaypalFees from '../admin/widgets/order-paypal-fees';
-import { breakdownOf, recordedBody, recordedCapture, recordedRefund } from '../providers/paypal/_testing';
+import OrderPaypalFees from '../widgets/order-paypal-fees';
+import { adminI18nIn } from './admin-i18n';
+import recordedBreakdowns from './recorded-breakdowns.json';
 
 const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 
@@ -32,11 +32,9 @@ const renderWidget = (language = 'de') => {
 const money = (value: string, currency_code = 'EUR') => ({ currency_code, value });
 
 // The fees PayPal sent for the recorded capture (10.50 EUR gross, 0.55 fee, 9.95 net) and its two refunds
-const breakdown = breakdownOf(recordedCapture('COMPLETED'));
-const REFUND1 = breakdownOf(recordedRefund());
-const REFUND2 = breakdownOf(recordedBody('authorize-capture-refund', 'refund rest'));
+const { capture: breakdown, refund: REFUND1, refundRest: REFUND2 } = recordedBreakdowns;
 // Deliberately partial: PayPal lists no fee yet
-const grossOnly = { gross_amount: breakdown['gross_amount'] };
+const grossOnly = { gross_amount: breakdown.gross_amount };
 
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
@@ -103,7 +101,7 @@ describe('OrderPaypalFees', () => {
             REFUND1,
             REFUND2,
             // Deliberately partial: a refund without a fee
-            REFUND3: { gross_amount: REFUND1['gross_amount'] },
+            REFUND3: { gross_amount: REFUND1.gross_amount },
           },
         },
       },
