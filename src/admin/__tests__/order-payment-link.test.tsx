@@ -49,6 +49,13 @@ const renderWidget = (language = 'de') => {
   return client;
 };
 
+const orderLoadsAfterAbandon = () => {
+  const paths = fetchMock.mock.calls.map(([path]) => path);
+  return paths
+    .slice(paths.findIndex((path) => path.endsWith('/abandon')) + 1)
+    .filter((path) => path.startsWith('/admin/orders/'));
+};
+
 const openCollection: Collection = { status: 'not_paid', amount: 40, currency_code: 'eur' };
 
 beforeEach(() => {
@@ -264,13 +271,14 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
   it('lädt nach dem Aufgeben alle Abfragen der Bestellseite neu', async () => {
     stubBackend([authorized], undefined, stuckPayment);
     const client = renderWidget();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    client.setQueryData(['payment_collections', 'paycol_1'], {});
     fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
 
     fireEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Link-Zahlung aufgeben' }),
     );
 
-    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledExactlyOnceWith());
+    await vi.waitFor(() => expect(client.getQueryState(['payment_collections', 'paycol_1'])?.isInvalidated).toBe(true));
+    await vi.waitFor(() => expect(orderLoadsAfterAbandon()).toHaveLength(1));
   });
 });

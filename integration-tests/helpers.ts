@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
@@ -282,6 +284,35 @@ export async function eventually<T>(read: () => Promise<T | undefined>, timeoutM
     // oxlint-disable-next-line no-await-in-loop -- see above
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
+}
+
+type LogLine = { level: string; message: string };
+
+function isLogLine(entry: unknown): entry is LogLine {
+  return (
+    typeof entry === 'object' &&
+    entry !== null &&
+    'level' in entry &&
+    'message' in entry &&
+    typeof entry.level === 'string' &&
+    typeof entry.message === 'string'
+  );
+}
+
+export function loggedFromNow(): (level: string) => string[] {
+  const file = process.env['LOG_FILE'] ?? '';
+  const start = existsSync(file) ? statSync(file).size : 0;
+  return (level) => {
+    const written = existsSync(file) ? readFileSync(file).subarray(start).toString('utf8') : '';
+    // The last piece is empty or a line the logger is still writing
+    return written
+      .split('\n')
+      .slice(0, -1)
+      .map((line): unknown => JSON.parse(line))
+      .filter(isLogLine)
+      .filter((entry) => entry.level === level)
+      .map((entry) => entry.message);
+  };
 }
 
 type Routes = Parameters<typeof mockPayPal>[0];

@@ -274,7 +274,6 @@ describe('reconcilePayPalPayments', () => {
     vi.stubGlobal('fetch', fetchStub);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers lockingOf()
     const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
-    const execute = vi.spyOn(locking, 'execute');
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers a graph function
     const graph = registrations[ContainerRegistrationKeys.QUERY] as { graph: () => Promise<unknown> };
     graph.graph = async () => {
@@ -284,7 +283,7 @@ describe('reconcilePayPalPayments', () => {
     await expect(reconcilePayPalPayments(container, ENV)).rejects.toThrow('database down');
 
     // execute, not acquire: on Postgres a row of an acquire that a restart left would stop every later run
-    expect({ keys: execute.mock.calls.map(([key]) => key), held: [...locking.held] }).toEqual({
+    expect({ keys: locking.executed, held: [...locking.held] }).toEqual({
       keys: ['paypal-reconciliation'],
       held: [],
     });

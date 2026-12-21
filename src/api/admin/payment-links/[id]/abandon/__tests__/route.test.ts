@@ -1,74 +1,105 @@
-import { MedusaError } from '@medusajs/framework/utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { asValue } from '@medusajs/framework/awilix';
+import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { paymentLinkBusy, paymentLinkRefusal } from '../../../../../../workflows/payment-links';
+import { mockPayPal } from '../../../../../../providers/paypal/_testing';
+import { configRegistrationOf, providerEntryOf } from '../../../../../../workflows/paypal-checkout/_testing';
+import { ORDER_PATH, voidedAtPayPal } from '../../../../../../workflows/paypal-reconciliation/_testing';
 import { POST } from '../route';
 
-// A plain function instead of vi.fn: vitest fails the test when a vi.fn returns a rejected promise
-const workflow = vi.hoisted(() => ({
-  inputs: [] as object[],
-  outcome: async (): Promise<void> => {},
-}));
+const stuckLinkCollection = {
+  id: 'paycol_1',
+  status: 'authorized',
+  amount: 40,
+  currency_code: 'eur',
+  metadata: { payment_link_token: 'tok' },
+  cart: null,
+  payments: [{ id: 'pay_1', provider_id: 'pp_paypal_paypal', data: { paypal_order_id: 'ORDER1' } }],
+  order: { id: 'order_1', canceled_at: null },
+};
 
-vi.mock('../../../../../../workflows/payment-links', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  abandonPaymentLinkPaymentWorkflow: () => ({
-    run: async ({ input }: { input: object }) => {
-      workflow.inputs.push(input);
-      await workflow.outcome();
+const lockedUntilTimeout = {
+  acquire: () => {
+    vi.setSystemTime(Date.now() + 10_000);
+    return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, 'Failed to acquire lock'));
+  },
+  release: () => Promise.resolve(true),
+};
+
+function call(collection: object = stuckLinkCollection, locking: object = lockedUntilTimeout) {
+  const info: string[] = [];
+  const changes: unknown[][] = [];
+  const query = {
+    graph: ({ entity }: { entity: string }) =>
+      Promise.resolve({
+        data: entity === 'order' ? [{ id: 'order_1', summary: { pending_difference: 0 } }] : [collection],
+      }),
+  };
+  const registrations: Record<string, unknown> = {
+    ...configRegistrationOf(providerEntryOf()),
+    [ContainerRegistrationKeys.QUERY]: query,
+    [ContainerRegistrationKeys.LOGGER]: {
+      info: (message: string) => info.push(message),
+      warn: () => {},
+      error: () => {},
     },
-  }),
-}));
-
-function call() {
-  const info = vi.fn<(message: string) => void>();
+    [Modules.LOCKING]: locking,
+    [Modules.PAYMENT]: {
+      cancelPayment: (id: string) => Promise.resolve(void changes.push(['cancel payment', id])),
+      updatePaymentCollections: (id: string, data: object) =>
+        Promise.resolve(void changes.push(['update collection', id, data])),
+    },
+  };
+  const container = createMedusaContainer();
+  for (const [key, value] of Object.entries(registrations)) container.register(key, asValue(value));
   const json = vi.fn<(body: object) => void>();
   const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
-  const req = { params: { id: 'paycol_1' }, scope: { resolve: () => ({ info }) } };
+  const req = { params: { id: 'paycol_1' }, scope: container };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
   const result = POST(req as never, { json, status } as never);
-  return { result, info, json, status };
+  return { result, info, json, status, changes };
 }
 
-beforeEach(() => {
-  workflow.inputs.length = 0;
-  workflow.outcome = async () => {};
+const free = { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) };
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('POST /admin/payment-links/:id/abandon', () => {
   it('runs the workflow for the collection and answers with its id', async () => {
-    const { result, json, status } = call();
+    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
+    const { result, json, status, changes } = call(stuckLinkCollection, free);
     await result;
 
-    expect({ inputs: workflow.inputs, status: status.mock.calls, body: json.mock.calls }).toEqual({
-      inputs: [{ payment_collection_id: 'paycol_1' }],
+    expect({ changes, status: status.mock.calls, body: json.mock.calls }).toEqual({
+      changes: [
+        ['cancel payment', 'pay_1'],
+        ['update collection', 'paycol_1', { status: 'canceled' }],
+      ],
       status: [],
       body: [[{ payment_collection_id: 'paycol_1' }]],
     });
   });
 
   it('answers a lock conflict with 409 and the admin busy message', async () => {
-    workflow.outcome = async () => {
-      throw paymentLinkBusy();
-    };
+    vi.useFakeTimers({ toFake: ['Date'] });
 
     const { result, json, status, info } = call();
     await result;
 
     const message = 'The payment is being processed by another request. Please try again shortly.';
-    expect({ status: status.mock.calls, body: json.mock.calls, logged: info.mock.calls }).toEqual({
+    expect({ status: status.mock.calls, body: json.mock.calls, logged: info }).toEqual({
       status: [[409]],
       body: [[{ code: 'payment_link_busy', type: 'conflict', message }]],
-      logged: [[message]],
+      logged: [message],
     });
   });
 
   it('answers a refusal with its own text', async () => {
-    workflow.outcome = async () => {
-      throw paymentLinkRefusal('The order is canceled. Nothing was changed.');
-    };
-
-    const { result, json, status } = call();
+    const canceled = { ...stuckLinkCollection, order: { id: 'order_1', canceled_at: '2026-01-01T00:00:00Z' } };
+    const { result, json, status } = call(canceled, free);
     await result;
 
     expect({ status: status.mock.calls, body: json.mock.calls }).toEqual({
@@ -80,13 +111,9 @@ describe('POST /admin/payment-links/:id/abandon', () => {
   });
 
   it('rethrows other errors to Medusa', async () => {
-    workflow.outcome = async () => {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'boom');
-    };
+    const { result, json } = call({ ...stuckLinkCollection, order: null }, free);
 
-    const { result, json } = call();
-
-    await expect(result).rejects.toThrow('boom');
+    await expect(result).rejects.toThrow('Payment link not found');
     expect(json.mock.calls).toEqual([]);
   });
 });

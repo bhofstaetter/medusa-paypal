@@ -322,10 +322,12 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
 
 const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
   const events: string[] = [];
+  const filters: unknown[] = [];
   const graph = query.graph.bind(query);
   const recorded = {
-    graph: async (args: { entity: string; fields: string[] }) => {
+    graph: async (args: { entity: string; fields: string[]; filters?: object }) => {
       events.push(`read ${args.fields.join(',')}`);
+      filters.push(args.filters);
       return graph(args);
     },
   };
@@ -345,7 +347,7 @@ const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
   const logger = { error: vi.fn<(message: string) => void>() };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph, which the function uses
   const deps = { query: recorded as unknown as typeof query, locking, payment, logger };
-  return { deps, events, locking, payment, logger };
+  return { deps, events, filters, locking, payment, logger };
 };
 
 const PAYPAL_SESSIONS = 'payment_collection.payment_sessions.provider_id';
@@ -429,16 +431,11 @@ describe('restoreCollectionAmountOfCart', () => {
   });
 
   it('asks every read for the cart of the request only', async () => {
-    const { deps } = restoreDeps(raisedCart);
-    const graph = vi.spyOn(deps.query, 'graph');
+    const { deps, filters } = restoreDeps(raisedCart);
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
-    expect(graph.mock.calls.map(([args]) => args.filters)).toEqual([
-      { id: 'cart_1' },
-      { id: 'cart_1' },
-      { id: 'cart_1' },
-    ]);
+    expect(filters).toEqual([{ id: 'cart_1' }, { id: 'cart_1' }, { id: 'cart_1' }]);
   });
 
   it.each([

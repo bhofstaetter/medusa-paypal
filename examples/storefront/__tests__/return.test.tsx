@@ -1,26 +1,21 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { completeWithOneRetry, MESSAGES } from '../PayPalCheckout';
+import { MESSAGES } from '../PayPalCheckout';
 import { Route } from '../routes/paypal/return';
+import { answer, CART, COMPLETE, completeRequests, json, refusal, sentRequests } from './_medusa-backend';
 
 const loaderData = vi.hoisted(() => ({ value: undefined as unknown }));
 
-vi.mock('../checkout', () => ({
-  completePayPalCheckout: vi.fn<() => void>(),
-  startPayPalPayment: vi.fn<() => void>(),
-}));
-vi.mock('../PayPalCheckout', async (importActual) => ({
-  ...(await importActual<typeof import('../PayPalCheckout')>()),
-  completeWithOneRetry: vi.fn<(id: string, funding: string | undefined) => Promise<unknown>>(),
-}));
+// oxlint-disable-next-line vitest/no-restricted-vi-methods -- ausgehender Request: createServerFn ist der Aufruf vom Browser an den Server
+vi.mock('@tanstack/react-start', () => import('./_server-fn'));
+// oxlint-disable-next-line vitest/no-restricted-vi-methods -- Navigation: Route, ihre Loader-Daten, redirect und Link
 vi.mock('@tanstack/react-router', async (importActual) => ({
   createFileRoute: (path: string) => (options: object) => ({ ...options, path, useLoaderData: () => loaderData.value }),
   redirect: (await importActual<typeof import('@tanstack/react-router')>()).redirect,
   Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
 }));
 
-const completeMock = vi.mocked(completeWithOneRetry);
 const {
   path,
   validateSearch,
@@ -38,7 +33,21 @@ const {
 
 describe('paypal return loader', () => {
   beforeEach(() => {
-    completeMock.mockResolvedValue({ orderId: 'order_1' });
+    answer(
+      CART,
+      json({
+        cart: {
+          id: 'cart_1',
+          completed_at: null,
+          payment_collection: {
+            payment_sessions: [
+              { provider_id: 'pp_paypal_paypal', status: 'pending', data: { paypal_order_id: 'PP-1' } },
+            ],
+          },
+        },
+      }),
+    );
+    answer(COMPLETE, json({ type: 'order', order: { id: 'order_1' } }));
   });
 
   it('is the route PayPal returns to and takes the token from its search', () => {
@@ -55,17 +64,17 @@ describe('paypal return loader', () => {
       statusCode: 307,
     });
 
-    expect(completeMock).not.toHaveBeenCalled();
+    expect(sentRequests).toEqual([]);
   });
 
   it('completes with the token and returns the result', async () => {
     await expect(loader({ deps: { token: 'PP-1' } })).resolves.toEqual({ orderId: 'order_1' });
 
-    expect(completeMock).toHaveBeenCalledExactlyOnceWith('PP-1', undefined);
+    expect(completeRequests()).toEqual([{ route: COMPLETE, body: {} }]);
   });
 
   it('reports paymentPending when completing keeps failing', async () => {
-    completeMock.mockRejectedValue(new Error('down'));
+    answer(COMPLETE, refusal(500, 'down'));
 
     await expect(loader({ deps: { token: 'PP-1' } })).resolves.toBe('paymentPending');
   });

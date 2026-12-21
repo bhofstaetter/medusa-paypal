@@ -1,16 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { startPayPalPayment as start } from '../checkout';
 import { MESSAGES } from '../PayPalCheckout';
 import { PayPalRedirect } from '../PayPalRedirect';
+import { answer, CART, cartIsPlaced, cartReads, noSessionBecause, paymentStarts, refusal } from './_medusa-backend';
 
-vi.mock('../checkout', () => ({
-  startPayPalPayment: vi.fn<() => Promise<unknown>>(),
-  completePayPalCheckout: vi.fn<() => void>(),
-}));
-
-const startMock = vi.mocked(start);
+// oxlint-disable-next-line vitest/no-restricted-vi-methods -- ausgehender Request: createServerFn ist der Aufruf vom Browser an den Server
+vi.mock('@tanstack/react-start', () => import('./_server-fn'));
 const assign = vi.fn<(url: string) => void>();
 const reload = vi.fn<() => void>();
 const onPaid = vi.fn<(orderId: string) => void>();
@@ -43,17 +39,13 @@ describe('PayPalRedirect', () => {
   });
 
   it('sends the buyer to the approve url and keeps the button disabled', async () => {
-    startMock.mockResolvedValue({
-      paypalOrderId: 'PP-1',
-      intent: 'CAPTURE',
-      approveUrl: 'https://paypal.test/approve',
-    });
+    paymentStarts({ paypal_order_id: 'PP-1', intent: 'CAPTURE', approve_url: 'https://paypal.test/approve' });
 
     clickButton();
 
     await vi.waitFor(() => expect(assign.mock.calls).toHaveLength(1));
     expect(assign.mock.calls).toEqual([['https://paypal.test/approve']]);
-    expect(startMock.mock.calls).toHaveLength(1);
+    expect(cartReads()).toBe(1);
     expect(screen.getByRole('button', { name: 'Weiter zu PayPal' }).hasAttribute('disabled')).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -61,7 +53,7 @@ describe('PayPalRedirect', () => {
   it.each(['cartExpired', 'paymentHeld'] as const)(
     'shows the %s message and enables the button again',
     async (reason) => {
-      startMock.mockResolvedValue(reason);
+      noSessionBecause[reason]();
 
       clickButton();
 
@@ -72,7 +64,7 @@ describe('PayPalRedirect', () => {
   );
 
   it('reports a placed order through onPaid', async () => {
-    startMock.mockResolvedValue({ orderId: 'order_1' });
+    cartIsPlaced('order_1');
 
     clickButton();
 
@@ -82,7 +74,7 @@ describe('PayPalRedirect', () => {
   });
 
   it('tells that the redirect is not set up when there is no approve url', async () => {
-    startMock.mockResolvedValue({ paypalOrderId: 'PP-1', intent: 'CAPTURE' });
+    paymentStarts({ paypal_order_id: 'PP-1', intent: 'CAPTURE' });
 
     clickButton();
 
@@ -92,7 +84,7 @@ describe('PayPalRedirect', () => {
   });
 
   it('shows a retry message when starting throws', async () => {
-    startMock.mockRejectedValue(new Error('boom'));
+    answer(CART, refusal(500, 'boom'));
 
     clickButton();
 
@@ -103,26 +95,26 @@ describe('PayPalRedirect', () => {
   });
 
   it('clears the previous message on the next click', async () => {
-    startMock.mockResolvedValueOnce('cartExpired');
     clickButton();
     await screen.findByRole('alert');
-    startMock.mockReturnValueOnce(new Promise(() => undefined));
+    answer(CART, () => new Promise(() => undefined));
 
     clickButton();
 
-    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(startMock.mock.calls).toHaveLength(2);
+    await vi.waitFor(() => expect([screen.queryByRole('alert'), cartReads()]).toEqual([null, 2]));
   });
 });
 
-// Stryker turns the effect's [] into a constant non-empty list; both register the listener once, as this shows
-it('registers its pageshow listener once across renders', () => {
+// Stryker turns the effect's [] into a constant non-empty list; both keep one listener across renders, as this shows
+it('keeps one pageshow listener across renders', () => {
   cleanup();
-  const added = vi.spyOn(window, 'addEventListener');
+  vi.stubGlobal('location', { assign, reload });
   const { rerender } = render(<PayPalRedirect onPaid={onPaid} />);
   for (const next of [vi.fn<(orderId: string) => void>(), vi.fn<(orderId: string) => void>()]) {
     rerender(<PayPalRedirect onPaid={next} />);
   }
 
-  expect(added.mock.calls.filter(([type]) => type === 'pageshow')).toHaveLength(1);
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+  expect(reload.mock.calls).toHaveLength(1);
 });

@@ -493,6 +493,7 @@ describe('path ids', () => {
 
 const abortTimeouts = () => {
   const timeouts: number[] = [];
+  // oxlint-disable-next-line vitest/no-restricted-vi-methods -- Uhr: Zeitlimit des ausgehenden PayPal-Requests (AbortSignal.timeout)
   vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
     timeouts.push(ms);
     return new AbortController().signal;
@@ -596,6 +597,7 @@ describe('call limits of the provider clients', () => {
       // the rest of the 10 s is left for Medusa's own steps under the same lock
       expect(3 * DELETE_LIMITS.budgetMs + 2500).toBeLessThanOrEqual(10_000);
       let timeoutMs = 0;
+      // oxlint-disable-next-line vitest/no-restricted-vi-methods -- Uhr: Zeitlimit des ausgehenden PayPal-Requests (AbortSignal.timeout)
       vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
         timeoutMs = ms;
         const controller = new AbortController();

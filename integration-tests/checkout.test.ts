@@ -2,7 +2,7 @@ import {
   addCompleteCartValidation,
   refundPaymentOfCanceledOrderWorkflow,
 } from '@bhofstaetter/medusa-paypal/paypal-checkout';
-import type { IEventBusModuleService, ILockingModule, IOrderModuleService } from '@medusajs/framework/types';
+import type { IEventBusModuleService, ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import {
   addToCartWorkflowId,
@@ -13,7 +13,7 @@ import {
   updateRegionsWorkflow,
 } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import { errorBody } from '../src/providers/paypal/_testing';
@@ -644,6 +644,22 @@ medusaIntegrationTestRunner({
       return { payment, orderId, refundCalls, refundTransactions, eventsSettled };
     }
 
+    async function refuseOrderTransactionBookings(onTestFinished: (fn: () => Promise<void>) => void) {
+      const pg = getContainer().resolve(ContainerRegistrationKeys.PG_CONNECTION);
+      await pg.raw(
+        "create function refuse_booking() returns trigger language plpgsql as $$ begin raise exception 'database gone'; end $$",
+      );
+      await pg.raw(
+        'create trigger refuse_booking before insert on order_transaction for each statement execute function refuse_booking()',
+      );
+      const lift = async () => {
+        await pg.raw('drop trigger if exists refuse_booking on order_transaction');
+        await pg.raw('drop function if exists refuse_booking()');
+      };
+      onTestFinished(lift);
+      return lift;
+    }
+
     it('refunds the PayPal capture of a canceled order through the admin refund route, which Medusa refuses, once per idempotency key', async ({
       onTestFinished,
     }) => {
@@ -674,12 +690,11 @@ medusaIntegrationTestRunner({
       onTestFinished,
     }) => {
       const { payment, refundCalls, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
-      const orders = getContainer().resolve<IOrderModuleService>(Modules.ORDER);
-      const failOnce = vi.spyOn(orders, 'addOrderTransactions').mockRejectedValueOnce(new Error('database gone'));
-      onTestFinished(() => failOnce.mockRestore());
+      const allowBookings = await refuseOrderTransactionBookings(onTestFinished);
       const input = { payment_id: payment.id, amount: 30, idempotency_key: 'reconcile-REF1' };
 
       const first = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
+      await allowBookings();
       const retried = await refundPaymentOfCanceledOrderWorkflow(getContainer()).run({ input, throwOnError: false });
 
       expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);
@@ -733,17 +748,16 @@ medusaIntegrationTestRunner({
       onTestFinished,
     }) => {
       const { payment, refundTransactions, eventsSettled } = await canceledOrderPayment(onTestFinished);
-      const orders = getContainer().resolve<IOrderModuleService>(Modules.ORDER);
       const run = (idempotency_key: string) =>
         refundPaymentOfCanceledOrderWorkflow(getContainer()).run({
           input: { payment_id: payment.id, amount: 30, idempotency_key },
           throwOnError: false,
         });
       await run('key-a');
-      const failOnce = vi.spyOn(orders, 'addOrderTransactions').mockRejectedValueOnce(new Error('database gone'));
-      onTestFinished(() => failOnce.mockRestore());
+      const allowBookings = await refuseOrderTransactionBookings(onTestFinished);
 
       const first = await run('key-b');
+      await allowBookings();
       const retried = await run('key-b');
 
       expect([first.errors.length > 0, retried.errors]).toEqual([true, []]);

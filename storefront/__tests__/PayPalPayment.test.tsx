@@ -13,6 +13,7 @@ const script = { isRejected: false };
 const buttonProps = vi.fn<(props: object) => void>();
 const click: { data: Record<string, unknown> } = { data: {} };
 
+// oxlint-disable-next-line vitest/no-restricted-vi-methods -- ausgehender Request: das PayPal-SDK lädt sein Skript von paypal.com und spricht mit PayPal
 vi.mock('@paypal/react-paypal-js/sdk-v5', () => ({
   usePayPalScriptReducer: () => [{ isRejected: script.isRejected }, vi.fn<() => void>()],
   PayPalScriptProvider: ({ options, children }: { options: ProviderOptions; children: ReactNode }) => {

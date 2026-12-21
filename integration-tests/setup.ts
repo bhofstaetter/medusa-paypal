@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { register } from 'ts-node';
 import { beforeAll } from 'vitest';
@@ -18,6 +19,8 @@ Object.assign(process.env, {
   PAYPAL_ENVIRONMENT: 'sandbox',
   STOREFRONT_URL: 'http://localhost:8000',
   MEDUSA_DISABLE_TELEMETRY: 'true',
+  // Medusa's logger reads LOG_FILE once when it loads and appends each line as JSON; loggedFromNow() reads it
+  LOG_FILE: join(tmpdir(), `medusa-paypal-integration-${process.pid}.log`),
 });
 
 // Files share one Redis, a retry job a previous file's app left queued must not run in this file's app.

@@ -372,7 +372,7 @@
         "typescript/no-unsafe-assignment": "off"
       }
     },
-    // geparkt (171): typescript/require-await
+    // geparkt (160): typescript/require-await
     {
       "files": [
         "integration-tests/*",
@@ -444,21 +444,9 @@
         "typescript/no-unsafe-argument": "off"
       }
     },
-    // geparkt (41): vitest/no-restricted-vi-methods
+    // geparkt (6): vitest/no-restricted-vi-methods
     {
-      "files": [
-        "examples/storefront/__tests__/*.test.{ts,tsx}",
-        "integration-tests/*.test.{ts,tsx}",
-        "src/admin/__tests__/*.test.{ts,tsx}",
-        "src/api/__tests__/*.test.{ts,tsx}",
-        "src/api/admin/payment-links/\\[id\\]/abandon/__tests__/*.test.{ts,tsx}",
-        "src/api/admin/payment-links/__tests__/*.test.{ts,tsx}",
-        "src/api/admin/paypal/status/__tests__/*.test.{ts,tsx}",
-        "src/providers/paypal/__tests__/*.test.{ts,tsx}",
-        "src/workflows/paypal-checkout/__tests__/*.test.{ts,tsx}",
-        "src/workflows/paypal-reconciliation/__tests__/*.test.{ts,tsx}",
-        "storefront/__tests__/*.test.{ts,tsx}"
-      ],
+      "files": ["integration-tests/*.test.{ts,tsx}", "src/workflows/paypal-reconciliation/__tests__/*.test.{ts,tsx}"],
       "rules": {
         "vitest/no-restricted-vi-methods": "off"
       },

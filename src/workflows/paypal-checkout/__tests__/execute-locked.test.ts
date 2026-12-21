@@ -15,7 +15,7 @@ import { executeLocked } from '../lib/execute-locked';
 
 afterEach(() => vi.useRealTimers());
 
-type Call = { keys: string | string[]; ownerId: string | undefined };
+type Call = { keys: string | string[]; ownerId: string | undefined; expire?: number | undefined };
 const OUTAGE = new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'connect ECONNREFUSED 127.0.0.1:6379');
 
 function lockingOf(refusals: Error[] = []) {
@@ -24,8 +24,8 @@ function lockingOf(refusals: Error[] = []) {
   return {
     acquired,
     released,
-    acquire: async (keys: string | string[], args?: { ownerId?: string }) => {
-      acquired.push({ keys, ownerId: args?.ownerId });
+    acquire: async (keys: string | string[], args?: { ownerId?: string; expire?: number }) => {
+      acquired.push({ keys, ownerId: args?.ownerId, expire: args?.expire });
       const refusal = refusals.shift();
       if (refusal) throw refusal;
     },
@@ -41,7 +41,6 @@ const busy = () => new MedusaError(MedusaError.Types.CONFLICT, 'busy', 'x_busy')
 describe('executeLocked', () => {
   it('runs the job between acquire and release of the same owner, with an explicit ttl', async () => {
     const locking = lockingOf();
-    const acquire = vi.spyOn(locking, 'acquire');
 
     await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 30 })).resolves.toBe('done');
 
@@ -52,7 +51,7 @@ describe('executeLocked', () => {
       acquired: 1,
       same: true,
     });
-    expect(acquire.mock.calls[0]?.[1]).toMatchObject({ expire: 120 });
+    expect(locking.acquired[0]?.expire).toBe(120);
     expect(locking.released[0]?.ownerId).toEqual(expect.any(String));
   });
 

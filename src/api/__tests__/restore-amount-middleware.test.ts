@@ -1,20 +1,20 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({
-  restores: [] as unknown[][],
+const state = {
+  restores: [] as unknown[],
   endError: undefined as Error | undefined,
   finishRestore: () => {},
-}));
+};
 
-vi.mock('../../workflows/paypal-checkout', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  restoreCollectionAmountOfCart: async (deps: unknown, cartId: string) => {
-    state.restores.push([deps, cartId]);
+const query = {
+  graph: async ({ filters }: { filters: { id: string } }) => {
+    state.restores.push(filters.id);
     await new Promise<void>((resolve) => {
       state.finishRestore = resolve;
     });
+    return { data: [] };
   },
-}));
+};
 
 const logger = { error: vi.fn<(message: string) => void>() };
 
@@ -50,7 +50,7 @@ function call(statusCode: number, params: Record<string, string> = { id: 'cart_1
       return res;
     },
   };
-  const req = { params, scope: { resolve: (key: string) => (key === 'logger' ? logger : key) } };
+  const req = { params, scope: { resolve: (key: string) => ({ logger, query })[key] ?? key } };
   const next = vi.fn<() => void>();
   restoreMiddleware?.(req, res, next);
   return { res, ended, next };
@@ -62,7 +62,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     res.getHeaders = () => ({ 'content-length': '22', etag: undefined });
 
     res.end('x');
-    expect(state.restores.map(([, cartId]) => cartId)).toEqual(['']);
+    expect(state.restores).toEqual(['']);
     state.finishRestore();
 
     await vi.waitFor(() => expect(ended).toStrictEqual([['x', 400, { 'content-length': '22' }]]));
@@ -84,7 +84,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     const callback = vi.fn<() => void>();
 
     expect(res.end('{"type":"not_allowed"}', 'utf8', callback)).toBe(res);
-    expect([ended, state.restores.map(([, cartId]) => cartId)]).toEqual([[], ['cart_1']]);
+    expect([ended, state.restores]).toEqual([[], ['cart_1']]);
 
     state.finishRestore();
     await vi.waitFor(() =>

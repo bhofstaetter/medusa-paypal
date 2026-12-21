@@ -1,7 +1,7 @@
-import type { IEventBusModuleService, Logger } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import type { IEventBusModuleService } from '@medusajs/framework/types';
+import { Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
 import { recordedBody, recordedReply, refundOf } from '../src/providers/paypal/_testing';
@@ -13,6 +13,7 @@ import {
   createCart,
   eventually,
   fakePayPal,
+  loggedFromNow,
   loginAsAdmin,
   paymentOfCart,
   seedStore,
@@ -76,16 +77,14 @@ medusaIntegrationTestRunner({
         'webhook-events-simulated',
         'verify forged signature',
       );
-      const errors = vi.spyOn(getContainer().resolve<Logger>(ContainerRegistrationKeys.LOGGER), 'error');
+      const logged = loggedFromNow();
 
       const hook = await api.post(HOOK, webhookEvent('WH-1', 'CHECKOUT.ORDER.APPROVED', paypal.orderBody()), {
         headers: SIGNED_HEADERS,
       });
 
       expect(hook.status).toBe(200);
-      await eventually(async () =>
-        errors.mock.calls.some(([message]) => String(message).includes('WH-1')) ? true : undefined,
-      );
+      await eventually(async () => (logged('error').some((message) => message.includes('WH-1')) ? true : undefined));
       const cart = await sessionsOfCart(getContainer(), cartId);
       expect([cart.order, cart.completed_at]).toEqual([undefined, null]);
       expect(paypal.calls.filter((call) => call.path.endsWith('/capture'))).toEqual([]);
@@ -120,7 +119,7 @@ medusaIntegrationTestRunner({
     });
 
     it('records a refund made in PayPal from its PAYMENT.CAPTURE.REFUNDED event', async () => {
-      const logged = vi.spyOn(getContainer().resolve<Logger>(ContainerRegistrationKeys.LOGGER), 'info');
+      const logged = loggedFromNow();
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
@@ -141,11 +140,7 @@ medusaIntegrationTestRunner({
       expect(hook.status).toBe(200);
       // Medusa writes the refund row before it asks the provider; wait for the end of the booking, not the row
       await eventually(async () =>
-        logged.mock.calls.some(
-          ([message]) => typeof message === 'string' && message.includes('recorded PayPal refund REF1'),
-        )
-          ? true
-          : undefined,
+        logged('info').some((message) => message.includes('recorded PayPal refund REF1')) ? true : undefined,
       );
       const payment = await paymentOfCart(getContainer(), cartId);
       expect(payment.refunds.map((booked: { amount: unknown }) => Number(booked.amount))).toEqual([30]);

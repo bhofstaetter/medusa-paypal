@@ -1,7 +1,5 @@
-import type { Logger } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 
 import { errorBody, VERIFIED } from '../src/providers/paypal/_testing';
 import type { Call } from '../src/providers/paypal/_testing';
@@ -11,6 +9,7 @@ import {
   createCart,
   eventually,
   fakePayPal,
+  loggedFromNow,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
@@ -81,12 +80,12 @@ medusaIntegrationTestRunner({
     );
 
     it.skipIf(process.env['REDIS_URL'])('drops the webhook without Redis, as Medusa does not retry it', async () => {
-      const errors = vi.spyOn(getContainer().resolve<Logger>(ContainerRegistrationKeys.LOGGER), 'error');
+      const logged = loggedFromNow();
       const { paypal, cartId } = await approvedOnce();
 
       // Medusa's local event bus logs the thrown error and ends there
       await eventually(async () =>
-        errors.mock.calls.some(([message]) => String(message).includes('payment.webhook_received')) ? true : undefined,
+        logged('error').some((message) => message.includes('payment.webhook_received')) ? true : undefined,
       );
       const cart = await sessionsOfCart(getContainer(), cartId);
       expect({

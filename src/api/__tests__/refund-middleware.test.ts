@@ -1,39 +1,45 @@
-import { MedusaError } from '@medusajs/framework/utils';
+import { asValue } from '@medusajs/framework/awilix';
+import { MedusaError, createMedusaContainer } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({
+const state = {
   canceled: false,
-  canceledChecks: [] as unknown[],
-  workflowInputs: [] as unknown[],
-  workflowError: undefined as Error | undefined,
-  graphCalls: [] as unknown[],
+  refunds: [] as unknown[],
+  refundError: undefined as Error | undefined,
+  graphCalls: [] as { fields: string[] }[],
   events: [] as string[],
   releaseError: undefined as Error | undefined,
   acquireError: undefined as Error | undefined,
   warnings: [] as string[],
   payment: undefined as { provider_id: string } | undefined,
-}));
+};
 
-vi.mock('../../workflows/paypal-checkout', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  isOrderOfPaymentCanceled: async (query: unknown, id: string) => {
-    state.canceledChecks.push([query, id]);
-    return state.canceled;
-  },
-  refundPaymentOfCanceledOrderWorkflow: () => ({
-    run: async (args: unknown) => {
-      state.workflowInputs.push(args);
-      if (state.workflowError) throw state.workflowError;
-    },
-  }),
-}));
+const CANCELED_CHECK = { entity: 'payment', fields: ['payment_collection.order.status'], filters: { id: 'pay_1' } };
 
+const paymentRowOf = (fields: string[]) => {
+  if (fields.includes('payment_collection.order.status')) {
+    return { payment_collection: { order: { status: state.canceled ? 'canceled' : 'pending' } } };
+  }
+  if (fields.includes('refunds.id')) {
+    return { refunds: [], payment_collection: { order: { id: 'order_1', transactions: [] } } };
+  }
+  return { id: 'pay_1', amount: 10, ...state.payment };
+};
 const query = {
-  graph: async (args: unknown) => {
+  graph: (args: { fields: string[] }) => {
     state.graphCalls.push(args);
-    return { data: state.payment ? [{ id: 'pay_1', amount: 10, ...state.payment }] : [] };
+    return Promise.resolve({ data: state.payment ? [paymentRowOf(args.fields)] : [] });
   },
 };
+const paymentModule = {
+  refundPayment: (input: unknown) => {
+    state.refunds.push(input);
+    return state.refundError
+      ? Promise.reject(state.refundError)
+      : Promise.resolve({ id: 'pay_1', currency_code: 'eur', refunds: [] });
+  },
+};
+const eventBus = { emit: async () => {}, releaseGroupedEvents: async () => {}, clearGroupedEvents: async () => {} };
 const locking = {
   execute: async <T>(_key: string, job: () => Promise<T>) => {
     if (state.acquireError) throw state.acquireError;
@@ -91,15 +97,24 @@ function call(
     state.events.push('next');
     setTimeout(() => medusaAnswers(res), 5);
   });
+  const scope = createMedusaContainer();
+  const logger = { warn: (message: string) => state.warnings.push(message), info: () => {}, error: () => {} };
+  for (const [key, value] of Object.entries({
+    locking,
+    query,
+    logger,
+    payment: paymentModule,
+    order: {},
+    event_bus: eventBus,
+  })) {
+    scope.register(key, asValue(value));
+  }
   const req = {
     params,
     auth_context: { actor_id: 'user_1' },
     validatedBody: { amount: 5, note: 'n' },
     queryConfig: { fields: ['id', 'amount'] },
-    scope: {
-      resolve: (key: string) =>
-        ({ locking, query, logger: { warn: (message: string) => state.warnings.push(message) } })[key],
-    },
+    scope,
   };
   const result = refundRoute?.middlewares?.[0]?.(req, res, next);
   return { result, sent, next };
@@ -111,9 +126,8 @@ beforeEach(async () => {
   const { routes } = (await import('../middlewares.js')).default as unknown as { routes: Route[] };
   refundRoute = routes.find((route) => route.matcher === '/admin/payments/:id/refund');
   state.canceled = false;
-  state.canceledChecks = [];
-  state.workflowInputs = [];
-  state.workflowError = undefined;
+  state.refunds = [];
+  state.refundError = undefined;
   state.graphCalls = [];
   state.events = [];
   state.releaseError = undefined;
@@ -131,10 +145,13 @@ describe('POST /admin/payments/:id/refund', () => {
     const { result, sent } = call();
     await result;
 
-    expect(state.canceledChecks).toEqual([[query, 'pay_1']]);
+    expect(state.graphCalls).toEqual([
+      { entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } },
+      CANCELED_CHECK,
+    ]);
     expect(state.events).toEqual(['acquire', 'next', 'answer 200', 'release']);
     expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
-    expect(state.workflowInputs).toEqual([]);
+    expect(state.refunds).toEqual([]);
   });
 
   it.each([
@@ -170,11 +187,21 @@ describe('POST /admin/payments/:id/refund', () => {
     await result;
 
     expect(next).not.toHaveBeenCalled();
-    expect(state.workflowInputs).toEqual([
-      { input: { payment_id: 'pay_1', created_by: 'user_1', amount: 5, note: 'n' } },
-    ]);
+    expect(state.refunds).toEqual([{ payment_id: 'pay_1', created_by: 'user_1', amount: 5, note: 'n' }]);
     expect(state.graphCalls).toEqual([
       { entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } },
+      CANCELED_CHECK,
+      {
+        entity: 'payment',
+        fields: [
+          'refunds.id',
+          'refunds.idempotency_key',
+          'payment_collection.order.id',
+          'payment_collection.order.transactions.reference',
+          'payment_collection.order.transactions.reference_id',
+        ],
+        filters: { id: 'pay_1' },
+      },
       { entity: 'payment', fields: ['id', 'amount'], filters: { id: 'pay_1' } },
     ]);
     expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10, provider_id: 'pp_paypal_paypal' } }]]);
@@ -210,10 +237,15 @@ describe('POST /admin/payments/:id/refund', () => {
   ])('rethrows %s of the refund of a canceled order without answering', async (_name, error) => {
     // the refund started, so the error does not come from a lock that was not acquired
     state.canceled = true;
-    state.workflowError = error;
+    state.refundError = error;
     const { result, sent } = call();
 
-    await expect(result).rejects.toBe(error);
+    // Medusa's workflow engine hands the error on serialized: same fields, not the same object
+    await expect(result).rejects.toMatchObject({
+      ...Object.fromEntries(Object.entries(error)),
+      name: error.name,
+      message: error.message,
+    });
     expect(sent).toEqual([]);
     expect(state.events).toEqual(['acquire', 'release']);
   });
@@ -240,8 +272,8 @@ describe('POST /admin/payments/:id/refund', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
 
     expect(state.events).toEqual(['next', 'answer 200']);
-    expect(state.canceledChecks).toEqual([]);
-    expect(state.workflowInputs).toEqual([]);
+    expect(state.graphCalls).toEqual([{ entity: 'payment', fields: ['provider_id'], filters: { id: 'pay_1' } }]);
+    expect(state.refunds).toEqual([]);
   });
 
   it('refuses a third refund while two run, without the lock, and takes refunds again when one ended', async () => {
@@ -276,9 +308,9 @@ describe('POST /admin/payments/:id/refund', () => {
 
   it('frees the place of a refund that failed', async () => {
     state.canceled = true;
-    state.workflowError = new Error('boom');
+    state.refundError = new Error('boom');
     await Promise.allSettled([call().result, call().result]);
-    state.workflowError = undefined;
+    state.refundError = undefined;
 
     const { result, sent } = call();
     await result;

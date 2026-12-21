@@ -1,47 +1,57 @@
-import { MedusaError } from '@medusajs/framework/utils';
+import { asValue } from '@medusajs/framework/awilix';
+import { ContainerRegistrationKeys, Modules, createMedusaContainer } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { paymentLinkRefusal } from '../../../../workflows/payment-links';
 import { POST } from '../route';
 
-// A plain function instead of vi.fn: vitest fails the test when a vi.fn returns a rejected promise
-const workflow = vi.hoisted(() => ({
-  runs: 0,
-  outcome: async (): Promise<object> => ({
-    payment_collection_id: 'paycol_1',
-    amount: 40,
-    currency_code: 'eur',
-    token: 'tok',
-  }),
-}));
+type Session = { id: string; provider_id: string; status: string; amount: number; currency_code: string };
 
-vi.mock('../../../../workflows/payment-links', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createPaymentLinkWorkflow: () => ({
-    run: async () => {
-      workflow.runs += 1;
-      return { result: await workflow.outcome() };
+const linkCollection = (sessions: Session[]) => ({
+  id: 'paycol_1',
+  status: 'not_paid',
+  amount: 40,
+  currency_code: 'eur',
+  metadata: { payment_link_token: 'tok' },
+  payment_sessions: sessions,
+});
+
+function call(collections = [linkCollection([])]) {
+  const queries: string[] = [];
+  const events: string[] = [];
+  const query = {
+    graph: ({ entity }: { entity: string }) => {
+      queries.push(entity);
+      const data = entity === 'order' ? [{ id: 'order_1', payment_collections: collections }] : [{ cart: null }];
+      return Promise.resolve({ data });
     },
-  }),
-}));
-
-function call() {
-  const info = vi.fn<(message: string) => void>();
+  };
+  const container = createMedusaContainer();
+  const registrations: Record<string, unknown> = {
+    [ContainerRegistrationKeys.QUERY]: query,
+    [ContainerRegistrationKeys.LOGGER]: { info: () => {}, warn: () => {}, error: () => {} },
+    [Modules.PAYMENT]: {},
+    [Modules.LOCKING]: { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) },
+    [Modules.EVENT_BUS]: {
+      emit: (messages: { name: string }[] | { name: string }) =>
+        Promise.resolve(void events.push(...[messages].flat().map(({ name }) => name))),
+      releaseGroupedEvents: async () => {},
+      clearGroupedEvents: async () => {},
+    },
+  };
+  for (const [key, value] of Object.entries(registrations)) container.register(key, asValue(value));
   const json = vi.fn<(body: object) => void>();
   const status = vi.fn<(code: number) => { json: typeof json }>(() => ({ json }));
-  const req = { body: { order_id: 'order_1' }, scope: { resolve: () => ({ info }) } };
+  const req = { body: { order_id: 'order_1' }, scope: container };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake request and response fill only what the handler uses
   const result = POST(req as never, { json, status } as never);
-  return { result, json, status };
+  return { result, json, status, queries, events };
 }
 
-const refusal = 'The open payment already has a payment session of pp_stripe_stripe (status pending) …';
-const linkIssued = workflow.outcome;
+const refusal =
+  'The open payment already has a payment session of pp_stripe_stripe (status authorized) that can still take money; a payment link could make the buyer pay twice. Let that payment finish or fail first. Nothing was changed.';
 
 beforeEach(() => {
   vi.stubEnv('STOREFRONT_URL', 'https://shop.example');
-  workflow.outcome = linkIssued;
-  workflow.runs = 0;
 });
 
 afterEach(() => {
@@ -71,11 +81,14 @@ describe('POST /admin/payment-links', () => {
   });
 
   it('answers a refusal with 409 and its own text instead of Medusa’s generic conflict message', async () => {
-    workflow.outcome = async () => {
-      throw paymentLinkRefusal(refusal);
+    const stripe = {
+      id: 'payses_2',
+      provider_id: 'pp_stripe_stripe',
+      status: 'authorized',
+      amount: 40,
+      currency_code: 'eur',
     };
-
-    const { result, json, status } = call();
+    const { result, json, status } = call([linkCollection([stripe])]);
     await result;
 
     expect({ status: status.mock.calls, body: json.mock.calls }).toEqual({
@@ -86,17 +99,14 @@ describe('POST /admin/payment-links', () => {
 
   it('refuses an invalid STOREFRONT_URL before the workflow stores a token', async () => {
     vi.stubEnv('STOREFRONT_URL', 'shop.example');
+    const { result, queries, events } = call();
 
-    await expect(call().result).rejects.toThrow('STOREFRONT_URL must be an absolute http(s) URL');
-    expect(workflow.runs).toBe(0);
+    await expect(result).rejects.toThrow('STOREFRONT_URL must be an absolute http(s) URL');
+    expect({ queries, events }).toEqual({ queries: [], events: [] });
   });
 
   it('rethrows other errors to Medusa', async () => {
-    workflow.outcome = async () => {
-      throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Order order_1 has no open payment collection');
-    };
-
-    const { result, json } = call();
+    const { result, json } = call([]);
 
     await expect(result).rejects.toThrow('Order order_1 has no open payment collection');
     expect(json.mock.calls).toEqual([]);
