@@ -8,6 +8,8 @@ import {
   NOW,
   authorization,
   capture,
+  heldLocksOf,
+  lockKeysOf,
   outcomesOf,
   paymentRow,
   paypalOrder,
@@ -30,6 +32,8 @@ const ANY_FIELDS: unknown = expect.any(Array);
 const hour = (hoursAgo: number) => ({ $gte: HOURS_AGO(hoursAgo), $lt: HOURS_AGO(hoursAgo - 1) });
 
 const ORPHAN_AUTH = paypalOrder({ authorizations: [authorization('CREATED')] });
+
+const letOtherJobsStart = async () => vi.advanceTimersByTimeAsync(20);
 
 describe('reconcilePayPalPayments', () => {
   beforeEach(() => {
@@ -271,51 +275,36 @@ describe('reconcilePayPalPayments', () => {
   });
 
   it('releases the lock after the run, also after a failure', async () => {
-    const { container, registrations, locking, fetchStub } = setup([sessionRow()], { ORDER1: paypalOrder({}) });
+    const rows = [sessionRow()];
+    const { container, registrations, locking, fetchStub } = setup(rows, { ORDER1: paypalOrder({}) });
     vi.stubGlobal('fetch', fetchStub);
-    const executed: (string | string[])[] = [];
-    const execute = locking.execute.bind(locking);
-    locking.execute = async (keys, job, args) => {
-      executed.push(keys);
-      return execute(keys, job, args);
-    };
+    const heldAtRead: string[][] = [];
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers a graph function
     const graph = registrations[ContainerRegistrationKeys.QUERY] as { graph: () => Promise<unknown> };
-    graph.graph = () => Promise.reject(new MedusaError(MedusaError.Types.DB_ERROR, 'database down'));
+    graph.graph = async () => {
+      heldAtRead.push(await heldLocksOf(locking, lockKeysOf(rows)));
+      return Promise.reject(new MedusaError(MedusaError.Types.DB_ERROR, 'database down'));
+    };
 
     await expect(reconcilePayPalPayments(container, ENV)).rejects.toThrow('database down');
 
-    // execute, not acquire: on Postgres a row of an acquire that a restart left would stop every later run
-    await expect(locking.acquire('paypal-reconciliation')).resolves.toBeUndefined();
-    expect(executed).toEqual(['paypal-reconciliation']);
+    expect({ heldAtRead, heldAfter: await heldLocksOf(locking, lockKeysOf(rows)) }).toEqual({
+      heldAtRead: [['paypal-reconciliation']],
+      heldAfter: [],
+    });
   });
 
-  // With the Postgres locking provider every running execute pins a connection of the pool (knex default max 10) for its
-  // whole job. The plugin holds a fixed share whatever mix of hourly run and webhooks runs: the run key, and at most
-  // 2 chains of sessions (execute-once.ts)
-  it('runs at most 3 locked jobs at once while the run and several webhooks reconcile sessions', async () => {
+  // Each running execute pins a connection of the Postgres locking provider's pool (knex default max 10)
+  it('holds at most 3 locks at once, the run key and 2 chains of sessions (execute-once.ts), while the run and several webhooks reconcile sessions', async () => {
     const ids = ['payses_1', 'payses_2', 'payses_3', 'payses_4', 'payses_5', 'payses_6'];
-    const { container, locking, fetchStub } = setup(
-      ids.map((id) => sessionRow({ id })),
-      { ORDER1: paypalOrder({}) },
-    );
+    const rows = ids.map((id) => sessionRow({ id }));
+    const { container, locking, fetchStub } = setup(rows, { ORDER1: paypalOrder({}) });
+    let most = 0;
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      // timers are faked here: let the other jobs start meanwhile
-      await vi.advanceTimersByTimeAsync(20);
+      await letOtherJobsStart();
+      most = Math.max(most, (await heldLocksOf(locking, lockKeysOf(rows))).length);
       return fetchStub(url, init);
     });
-    const execute = locking.execute.bind(locking);
-    let running = 0;
-    let most = 0;
-    locking.execute = async (keys, job, args) => {
-      running++;
-      most = Math.max(most, running);
-      try {
-        return await execute(keys, job, args);
-      } finally {
-        running--;
-      }
-    };
     const webhook = (id: string) =>
       reconcilePayPalSessionsOf(container, { session_ids: [id], paypal_ids: [] }, ENV, new Date());
 

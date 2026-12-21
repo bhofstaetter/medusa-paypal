@@ -13,7 +13,8 @@ import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testi
 import { eventBusOf, inMemoryLocking, type Event } from './__tests__/medusa-modules';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
-export { inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
+export { eventBusOf, heldLocksOf, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
+export type { Event } from './__tests__/medusa-modules';
 
 export const NOW = new Date('2026-01-10T12:00:00Z');
 export const HOURS_AGO = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000);
@@ -296,6 +297,21 @@ function refundBookingOf(rows: Row[]) {
     refundPayment,
   };
 }
+
+export const lockKeysOf = (rows: Row[], cartIds = ['cart_1']) => [
+  ...new Set([
+    'paypal-reconciliation',
+    ...cartIds,
+    ...rows.flatMap((row) => {
+      const payment = rowAt(row, 'payment');
+      return [
+        `paypal-reconciliation:${String(row['id'])}`,
+        `paypal:payment-collection:${String(rowAt(row, 'payment_collection')?.['id'])}`,
+        ...(payment ? [`payment-refund:${String(payment['id'])}`] : []),
+      ];
+    }),
+  ]),
+];
 
 export function lockingOf() {
   const held = new Set<string>();

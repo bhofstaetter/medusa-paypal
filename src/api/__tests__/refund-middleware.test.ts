@@ -1,10 +1,9 @@
-import { logger as medusaLogger } from '@medusajs/framework/logger';
-import { createMedusaContainer, MedusaError } from '@medusajs/framework/utils';
-import { service as LocalEventBusService } from '@medusajs/medusa/event-bus-local';
+import { MedusaError } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { containerOf, projectedRow } from '../../workflows/payment-links/_testing';
 import type { Row } from '../../workflows/payment-links/_testing';
+import { eventBusOf, type Event } from '../../workflows/paypal-reconciliation/_testing';
 
 const state = {
   canceled: false,
@@ -13,7 +12,7 @@ const state = {
   orderTransactions: [] as unknown[],
   bookedTransactions: [] as Row[],
   idempotencyKey: undefined as string | undefined,
-  emitted: [] as string[],
+  emitted: [] as Event[],
   events: [] as string[],
   releaseError: undefined as Error | undefined,
   acquireError: undefined as Error | undefined,
@@ -53,14 +52,7 @@ const orderModule = {
     );
   },
 };
-const eventBus = new LocalEventBusService(
-  Object.assign(createMedusaContainer(), { logger: medusaLogger }),
-  {},
-  {
-    scope: 'internal',
-  },
-);
-eventBus.subscribe('*', ({ name }) => Promise.resolve(void state.emitted.push(name)));
+const eventBus = eventBusOf(state.emitted, undefined);
 const locking = {
   execute: async <T>(_key: string, job: () => Promise<T>) => {
     if (state.acquireError) throw state.acquireError;
@@ -153,7 +145,7 @@ beforeEach(async () => {
   state.orderTransactions = [];
   state.bookedTransactions = [];
   state.idempotencyKey = undefined;
-  state.emitted = [];
+  state.emitted.length = 0;
   state.events = [];
   state.releaseError = undefined;
   state.acquireError = undefined;
@@ -253,7 +245,7 @@ describe('POST /admin/payments/:id/refund', () => {
     await result;
 
     expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
-    expect(state.emitted).toEqual(emitted);
+    expect(state.emitted.map(({ name }) => name)).toEqual(emitted);
   });
 
   it('answers a refund held up by another refund with 409 as JSON that keeps its own text', async () => {

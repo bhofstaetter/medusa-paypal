@@ -61,7 +61,7 @@ describe('reconciliation on a webhook Medusa does not book', () => {
     ]);
   });
 
-  it('skips a session the hourly run is reconciling right now', async () => {
+  it('skips a session the hourly run is reconciling right now and names its key and reason, so that an error of the lock is not mistaken for a busy session', async () => {
     const world = setup([authorizedOutsideHourlyWindows()], {});
     const calls = mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
     await world.locking.acquire('paypal-reconciliation:payses_1');
@@ -69,7 +69,6 @@ describe('reconciliation on a webhook Medusa does not book', () => {
     await reconcilePayPalSessionsOf(world.container, { session_ids: ['payses_1'], paypal_ids: [] }, ENV, NOW);
 
     expect(calls).toEqual([]);
-    // a skip names its key and reason, so that an error of the lock is not mistaken for a busy session
     expect(world.logs).toEqual([
       'warn [paypal] lock paypal-reconciliation:payses_1 not acquired: Error: Timed-out acquiring lock.',
     ]);

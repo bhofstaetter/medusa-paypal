@@ -7,7 +7,7 @@ import { service as LocalEventBusService } from '@medusajs/medusa/event-bus-loca
 import { vi } from 'vitest';
 
 type Locking = Pick<ILockingModule, 'execute' | 'acquire' | 'release'>;
-let lockingModules = 0;
+let unsharedLockingModules = 0;
 
 export function inMemoryLocking(): Locking {
   const sharedContainer = createMedusaContainer();
@@ -16,8 +16,7 @@ export function inMemoryLocking(): Locking {
     moduleKey: Modules.LOCKING,
     defaultPath: '@medusajs/medusa/locking',
     sharedContainer,
-    // MedusaModule keeps one instance per declaration: a new one starts without held locks
-    declaration: { scope: 'internal', options: { instance: ++lockingModules } },
+    declaration: { scope: 'internal', options: { unsharedInstance: ++unsharedLockingModules } },
   }).then(
     ({ [Modules.LOCKING]: locking }) =>
       locking ?? Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'the locking module did not load')),
@@ -33,6 +32,18 @@ export const isLockHeld = (locking: Locking, key: string) =>
     async () => !(await locking.release(key)),
     () => true,
   );
+let probesInTurn = Promise.resolve();
+export function heldLocksOf(locking: Locking, keys: string[]): Promise<string[]> {
+  const probed = probesInTurn.then(async () => {
+    const held = await Promise.all(keys.map(async (key) => isLockHeld(locking, key)));
+    return keys.filter((_key, index) => held[index]);
+  });
+  probesInTurn = probed.then(
+    () => undefined,
+    () => undefined,
+  );
+  return probed;
+}
 
 export type Event = Pick<EventBusTypes.Event, 'name' | 'data'>;
 

@@ -1,7 +1,18 @@
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { ENV, NOW, authorization, graphOf, isLockHeld, paymentRow, paypalOrder, sessionRow, setup } from '../_testing';
+import {
+  ENV,
+  NOW,
+  authorization,
+  graphOf,
+  heldLocksOf,
+  lockKeysOf,
+  paymentRow,
+  paypalOrder,
+  sessionRow,
+  setup,
+} from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 
 afterEach(() => {
@@ -14,44 +25,52 @@ function world(cart: { id: string } | null = { id: 'cart_1' }) {
   const row = sessionRow();
   const made = setup([row], { ORDER1: paypalOrder({ authorizations: [authorization('CREATED', 3)] }) });
   const graph = graphOf([row]);
-  // the collection of the session belongs to a cart, as for every authorization without order
-  made.registrations[ContainerRegistrationKeys.QUERY] = {
-    graph: async (query: Parameters<typeof graph>[0]) =>
-      query.entity === 'payment_collection' ? { data: [{ cart }] } : graph(query),
-  };
-  const lockKeys: string[] = [];
+  const graphWithCartOfCollection = async (query: Parameters<typeof graph>[0]) =>
+    query.entity === 'payment_collection' ? { data: [{ cart }] } : graph(query);
+  made.registrations[ContainerRegistrationKeys.QUERY] = { graph: graphWithCartOfCollection };
+  const lockKeys = lockKeysOf([row]);
+  const heldAtVoids: string[][] = [];
   const fetchStub = async (url: string, init: RequestInit) => {
     if (url.endsWith(VOID_PATH)) {
-      const keys = ['cart_1', 'paypal:payment-collection:pay_col_1'];
-      const held = await Promise.all(keys.map(async (key) => isLockHeld(made.locking, key)));
-      lockKeys.push(...keys.filter((_key, index) => held[index]));
+      heldAtVoids.push(await heldLocksOf(made.locking, lockKeys));
     }
     return made.fetchStub(url, init);
   };
-  return { ...made, fetchStub, row, lockKeys };
+  const heldAfter = async () => heldLocksOf(made.locking, lockKeys);
+  return { ...made, fetchStub, row, heldAtVoids, heldAfter };
 }
 
 it('voids an authorization without an order under the lock of the cart completion', async () => {
-  const { container, fetchStub, requests, lockKeys } = world();
+  const { container, fetchStub, requests, heldAtVoids, heldAfter } = world();
   vi.stubGlobal('fetch', fetchStub);
 
   await reconcilePayPalPayments(container, ENV, NOW);
 
-  expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
+  expect({
+    voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length,
+    heldAtVoids,
+    heldAfter: await heldAfter(),
+  }).toEqual({
     voids: 1,
-    lockKeys: ['cart_1'],
+    heldAtVoids: [['paypal-reconciliation', 'cart_1', 'paypal-reconciliation:payses_1']],
+    heldAfter: [],
   });
 });
 
 it('voids an authorization of a cartless collection under the plugin key of the collection', async () => {
-  const { container, fetchStub, requests, lockKeys } = world(null);
+  const { container, fetchStub, requests, heldAtVoids, heldAfter } = world(null);
   vi.stubGlobal('fetch', fetchStub);
 
   await reconcilePayPalPayments(container, ENV, NOW);
 
-  expect({ voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length, lockKeys }).toEqual({
+  expect({
+    voids: requests.filter(({ url }) => url.endsWith(VOID_PATH)).length,
+    heldAtVoids,
+    heldAfter: await heldAfter(),
+  }).toEqual({
     voids: 1,
-    lockKeys: ['paypal:payment-collection:pay_col_1'],
+    heldAtVoids: [['paypal-reconciliation', 'paypal-reconciliation:payses_1', 'paypal:payment-collection:pay_col_1']],
+    heldAfter: [],
   });
 });
 

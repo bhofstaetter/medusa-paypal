@@ -26,6 +26,20 @@ const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
   return { deps, events, locking, payment, logger };
 };
 
+const failuresWithCartLockHeldElsewhere = async (query: Pick<RemoteQueryFunction, 'graph'>) => {
+  const { deps, locking, logger } = restoreDeps(query);
+  await locking.acquire('cart_1', { ownerId: 'cart-workflow' });
+  vi.useFakeTimers();
+  try {
+    const restored = restoreCollectionAmountOfCart(deps, 'cart_1');
+    await vi.advanceTimersByTimeAsync(2500);
+    await restored;
+  } finally {
+    vi.useRealTimers();
+  }
+  return logger.error.mock.calls;
+};
+
 const PAYPAL_SESSIONS = 'payment_collection.payment_sessions.provider_id';
 const AMOUNTS = 'total,raw_total,payment_collection.id,payment_collection.raw_amount';
 const raw = (value: string) => ({ value, precision: 20 });
@@ -128,11 +142,13 @@ describe('restoreCollectionAmountOfCart', () => {
     ['empty session entry next to a PayPal one', [null, session()], 1],
   ])('takes the lock for a %s only when a PayPal session is there', async (_name, sessions, locks) => {
     const cart = { ...raised, payment_collection: { ...raised.payment_collection, payment_sessions: sessions } };
-    const { deps, events } = restoreDeps(queryOf({ cart: [cart] }));
+    const { deps, events, locking } = restoreDeps(queryOf({ cart: [cart] }));
 
     await restoreCollectionAmountOfCart(deps, 'cart_1');
 
     expect(events.filter((event) => event.startsWith('read') && event.endsWith(UNDER_CART_LOCK))).toHaveLength(locks);
+    expect(await isLockHeld(locking, 'cart_1')).toBe(false);
+    expect(await failuresWithCartLockHeldElsewhere(queryOf({ cart: [cart] }))).toHaveLength(locks);
   });
 
   it.each([
@@ -159,6 +175,7 @@ describe('restoreCollectionAmountOfCart', () => {
       payment.updatePaymentCollections.mock.calls,
       logger.error.mock.calls,
     ]).toEqual([[], [], []]);
+    expect(await failuresWithCartLockHeldElsewhere(queryOf(rows))).toEqual([]);
   });
 
   it("gives up within Medusa's 2 s when the cart lock stays busy, writes nothing and logs it", async () => {

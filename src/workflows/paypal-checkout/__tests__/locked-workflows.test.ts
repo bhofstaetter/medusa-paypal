@@ -328,14 +328,16 @@ describe('locked workflows follow Medusa', () => {
     expect(LOCKED_WORKFLOW_IDS.filter((id) => !registeredWorkflows().has(id) || !isLocked(id))).toEqual([]);
   });
 
-  // complete-cart runs the validate hook itself, the others refuse a PayPal session (integration-tests/payment-link.collection.test.ts)
   it.each([
     completeCartWorkflowId,
     authorizePaymentSessionForOrderWorkflowId,
     updatePaymentSessionClientDataWorkflowId,
-  ])('leaves %s runnable', (id) => {
-    expect(isLocked(id)).toBe(false);
-  });
+  ])(
+    'leaves %s runnable: complete-cart runs the validate hook itself, the others refuse a PayPal session (integration-tests/payment-link.collection.test.ts)',
+    (id) => {
+      expect(isLocked(id)).toBe(false);
+    },
+  );
 
   // no admin route runs create-cart-credit-lines, so the text names no route
   it.each([
