@@ -5,7 +5,7 @@ import { withCompletionOfCollectionLocked } from '../index';
 
 function queryOf(collection: object | undefined) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
-  return { graph: async () => ({ data: collection ? [collection] : [] }) } as unknown as Pick<
+  return { graph: () => Promise.resolve({ data: collection ? [collection] : [] }) } as unknown as Pick<
     RemoteQueryFunction,
     'graph'
   >;
@@ -14,12 +14,13 @@ function queryOf(collection: object | undefined) {
 async function lockedKeysFor(collection: object | undefined) {
   const locked: (string | string[])[] = [];
   const locking = {
-    acquire: async (keys: string | string[]) => void locked.push(keys),
-    release: async () => true,
+    acquire: (keys: string | string[]) => Promise.resolve(void locked.push(keys)),
+    release: () => Promise.resolve(true),
   };
   let changed = false;
-  await withCompletionOfCollectionLocked({ query: queryOf(collection), locking }, 'paycol_1', async () => {
+  await withCompletionOfCollectionLocked({ query: queryOf(collection), locking }, 'paycol_1', () => {
     changed = true;
+    return Promise.resolve();
   });
   return { locked, changed };
 }
@@ -45,9 +46,9 @@ const busy = () => new Error('busy');
 describe('withCompletionOfCollectionLocked while the lock is taken', () => {
   it('gives up after 30 seconds with the error of the caller and logs it', async () => {
     const warn = vi.fn<(message: string) => void>();
-    const locking = { acquire: async () => Promise.reject(new Error('taken')), release: async () => true };
+    const locking = { acquire: async () => Promise.reject(new Error('taken')), release: () => Promise.resolve(true) };
     vi.useFakeTimers();
-    const change = vi.fn<() => Promise<void>>(async () => {});
+    const change = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const run = withCompletionOfCollectionLocked(
       { query: queryOf({ cart: { id: 'cart_1' } }), locking, busy, logger: { warn } },
       'paycol_1',

@@ -128,19 +128,19 @@ export function createService(options: ServiceOptions = {}) {
   const sessionLookups: unknown[] = [];
   const sessionWrites: unknown[] = [];
   const paymentSessionService = {
-    list: async (filters: { id: string }, config: unknown) => {
+    list: (filters: { id: string }, config: unknown) => {
       sessionLookups.push([filters, config]);
       if (failingSessionLookup) {
-        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down');
+        return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down'));
       }
-      return missingSessions.includes(filters.id) ? [] : [{ id: filters.id }];
+      return Promise.resolve(missingSessions.includes(filters.id) ? [] : [{ id: filters.id }]);
     },
-    update: async (data: unknown) => {
+    update: (data: unknown) => {
       if (failingSessionWrite) {
-        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down');
+        return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'database down'));
       }
       sessionWrites.push(data);
-      return data;
+      return Promise.resolve(data);
     },
   };
   const logged: string[] = [];
@@ -151,11 +151,12 @@ export function createService(options: ServiceOptions = {}) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only the logger methods used by the service
   const logger = { error: log, warn: log, info: log } as unknown as Logger;
   const eventBus = {
-    emit: async (message: { name: string; data: unknown }) => {
+    emit: (message: { name: string; data: unknown }) => {
       if (failingEventBus) {
-        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'event bus down');
+        return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'event bus down'));
       }
       emitted.push(message);
+      return Promise.resolve();
     },
   };
   const service = new PayPalProviderService(

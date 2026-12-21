@@ -192,7 +192,10 @@ export function sandboxService(options: {
   const container = {
     logger: { error: log, warn: log, info: log },
     event_bus: { emit: ignore },
-    paymentSessionService: { list: async ({ id }: { id: string }) => [{ id }], update: async (data: unknown) => data },
+    paymentSessionService: {
+      list: ({ id }: { id: string }) => Promise.resolve([{ id }]),
+      update: (data: unknown) => Promise.resolve(data),
+    },
   };
   return new PayPalProviderService(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only what the provider calls

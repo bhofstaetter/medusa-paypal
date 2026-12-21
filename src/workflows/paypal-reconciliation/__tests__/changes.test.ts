@@ -30,7 +30,7 @@ import { reconcilePayPalPayments } from '../index';
 
 vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  refundPaymentWorkflow: () => ({ run: async () => ({}) }),
+  refundPaymentWorkflow: () => ({ run: () => Promise.resolve({}) }),
 }));
 
 const SESSION = 'payses_1';

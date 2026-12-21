@@ -84,7 +84,9 @@ medusaIntegrationTestRunner({
       });
 
       expect(hook.status).toBe(200);
-      await eventually(async () => (logged('error').some((message) => message.includes('WH-1')) ? true : undefined));
+      await eventually(() =>
+        Promise.resolve(logged('error').some((message) => message.includes('WH-1')) ? true : undefined),
+      );
       const cart = await sessionsOfCart(getContainer(), cartId);
       expect([cart.order, cart.completed_at]).toEqual([undefined, null]);
       expect(paypal.calls.filter((call) => call.path.endsWith('/capture'))).toEqual([]);
@@ -139,8 +141,10 @@ medusaIntegrationTestRunner({
 
       expect(hook.status).toBe(200);
       // Medusa writes the refund row before it asks the provider; wait for the end of the booking, not the row
-      await eventually(async () =>
-        logged('info').some((message) => message.includes('recorded PayPal refund REF1')) ? true : undefined,
+      await eventually(() =>
+        Promise.resolve(
+          logged('info').some((message) => message.includes('recorded PayPal refund REF1')) ? true : undefined,
+        ),
       );
       const payment = await paymentOfCart(getContainer(), cartId);
       expect(payment.refunds.map((booked: { amount: unknown }) => Number(booked.amount))).toEqual([30]);
@@ -165,7 +169,7 @@ medusaIntegrationTestRunner({
       const alerts: unknown[] = [];
       getContainer()
         .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
-        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+        .subscribe('paypal.alert', (event) => Promise.resolve(void alerts.push(event.data)), {
           subscriberId: 'test-paypal-alert-dispute',
         });
       const orderReads = () => paypal.calls.filter((call) => call.path === `/v2/checkout/orders/${PAYPAL_ORDER_ID}`);

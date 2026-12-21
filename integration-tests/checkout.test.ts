@@ -199,7 +199,7 @@ medusaIntegrationTestRunner({
         captureStarted?.();
         // Without a lock the new session replaces this one at once and creates its PayPal order; under Medusa's cart lock
         // it waits, and the capture ends after 1.5 s, well within the 5 s Medusa's create-payment-sessions waits
-        await eventually(async () => (orderCreations() > before ? true : undefined), 1500).catch(() => false);
+        await eventually(() => Promise.resolve(orderCreations() > before ? true : undefined), 1500).catch(() => false);
         return capture();
       };
 
@@ -618,7 +618,7 @@ medusaIntegrationTestRunner({
       paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
       const refundedEvents: unknown[] = [];
       const eventBus = getContainer().resolve<IEventBusModuleService>(Modules.EVENT_BUS);
-      const subscriber = async (event: { data: unknown }) => void refundedEvents.push(event.data);
+      const subscriber = (event: { data: unknown }) => Promise.resolve(void refundedEvents.push(event.data));
       const context = { subscriberId: `test-payment-refunded-${orderId}` };
       eventBus.subscribe('payment.refunded', subscriber, context);
       onTestFinished(() => eventBus.unsubscribe('payment.refunded', subscriber, context));
@@ -637,7 +637,7 @@ medusaIntegrationTestRunner({
       };
       // the event bus delivers after the workflow; a second event would come as late as the first
       const eventsSettled = async () => {
-        await eventually(async () => (refundedEvents.length > 0 ? true : undefined));
+        await eventually(() => Promise.resolve(refundedEvents.length > 0 ? true : undefined));
         await new Promise((resolve) => setTimeout(resolve, 1000));
         return refundedEvents;
       };

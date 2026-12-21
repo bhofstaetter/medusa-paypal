@@ -130,7 +130,7 @@ function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
 type OrderOfRow = { id: string; canceled_at?: unknown };
 
 export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
-  return async (query: GraphQuery) => {
+  return (query: GraphQuery) => {
     queries.push(query);
     if (query.entity === 'order') {
       const canceledSince = query.filters.canceled_at ?? {};
@@ -141,9 +141,9 @@ export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
           ? [{ id: order.id, payment_collections: [{ payment_sessions: [{ id: row.id }] }] }]
           : [];
       });
-      return { data: orders };
+      return Promise.resolve({ data: orders });
     }
-    return { data: rows.filter(postgresFilterMatcherOf(query.filters)) };
+    return Promise.resolve({ data: rows.filter(postgresFilterMatcherOf(query.filters)) });
   };
 }
 
@@ -164,13 +164,14 @@ export function lockingOf() {
         held.delete(key);
       }
     },
-    acquire: async (key: string) => {
+    acquire: (key: string) => {
       if (held.has(key)) {
-        throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
+        return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`));
       }
       held.add(key);
+      return Promise.resolve();
     },
-    release: async (key: string) => held.delete(key),
+    release: (key: string) => Promise.resolve(held.delete(key)),
     held,
     executed,
   };
@@ -181,9 +182,10 @@ export function cacheOf() {
   const entries = new Map<string, { data: unknown; ttl: number | undefined }>();
   return {
     entries,
-    get: async ({ key }: { key: string }) => entries.get(key)?.data ?? null,
-    set: async ({ key, data, ttl }: { key: string; data: unknown; ttl?: number }) => {
+    get: ({ key }: { key: string }) => Promise.resolve(entries.get(key)?.data ?? null),
+    set: ({ key, data, ttl }: { key: string; data: unknown; ttl?: number }) => {
       entries.set(key, { data, ttl });
+      return Promise.resolve();
     },
   };
 }
@@ -283,8 +285,9 @@ export function setup(
     [Modules.EVENT_BUS]: {
       emit:
         emitFailure === undefined
-          ? async (event: { name: string; data: unknown }) => {
+          ? (event: { name: string; data: unknown }) => {
               events.push(event);
+              return Promise.resolve();
             }
           : vi.fn<(event: { name: string; data: unknown }) => Promise<void>>().mockRejectedValue(emitFailure),
     },
@@ -297,18 +300,20 @@ export function setup(
     [Modules.LOCKING]: lockingOf(),
     [Modules.CACHING]: cacheOf(),
   };
-  const fetchStub = async (url: string, init: RequestInit) => {
+  const fetchStub = (url: string, init: RequestInit) => {
     const headers = new Headers(init.headers);
     requests.push({ method: init.method ?? 'GET', url, requestId: headers.get('PayPal-Request-Id') });
     if (url.endsWith('/v1/oauth2/token')) {
-      return new Response(JSON.stringify(recordedBody('order-created', 'token')));
+      return Promise.resolve(new Response(JSON.stringify(recordedBody('order-created', 'token'))));
     }
     const order = Object.entries(orders).find(([id]) => url.endsWith(`/v2/checkout/orders/${id}`))?.[1];
     // The only POST is the void of an authorization, answered as recorded in void-authorization
     if (init.method === 'POST') {
-      return new Response(null, { status: recordedReply('void-authorization', 'void').status });
+      return Promise.resolve(new Response(null, { status: recordedReply('void-authorization', 'void').status }));
     }
-    return typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order));
+    return Promise.resolve(
+      typeof order === 'number' ? new Response('{}', { status: order }) : new Response(JSON.stringify(order)),
+    );
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container fills only resolve
   const container = { resolve: (key: string) => registrations[key] } as MedusaContainer;

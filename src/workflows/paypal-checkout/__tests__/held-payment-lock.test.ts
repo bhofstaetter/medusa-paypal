@@ -17,17 +17,16 @@ type Session = {
 
 function queryOf(rows: Record<string, unknown[]>) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
-  return { graph: async ({ entity }: { entity: string }) => ({ data: rows[entity] ?? [] }) } as unknown as Pick<
-    RemoteQueryFunction,
-    'graph'
-  >;
+  return {
+    graph: ({ entity }: { entity: string }) => Promise.resolve({ data: rows[entity] ?? [] }),
+  } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
 function depsOf(query: Pick<RemoteQueryFunction, 'graph'>, paypal: ReturnType<typeof payPalWith> | undefined) {
   const lockKeys: string[] = [];
   const locking = {
-    acquire: async (key: string | string[]) => void lockKeys.push(String(key)),
-    release: async () => true,
+    acquire: (key: string | string[]) => Promise.resolve(void lockKeys.push(String(key))),
+    release: () => Promise.resolve(true),
   };
   return { deps: { query, paypal, locking }, lockKeys };
 }
@@ -45,7 +44,9 @@ const cartWith = (...sessions: Session[]) =>
 function payPalWith(payments: NonNullable<PayPalOrder['purchase_units']>[number]['payments']) {
   const order: PayPalOrder = paypalOrder(payments);
   return {
-    request: vi.fn<(operation: string, method: 'GET', path: string) => Promise<PayPalOrder>>(async () => order),
+    request: vi.fn<(operation: string, method: 'GET', path: string) => Promise<PayPalOrder>>(() =>
+      Promise.resolve(order),
+    ),
   };
 }
 
@@ -208,7 +209,7 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       const rows = [[marked()], [session({ data: { paypal_order_id: 'ORDER1', status: 'APPROVED' } })]];
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph
       const query = {
-        graph: async () => ({ data: [{ payment_collection: { payment_sessions: rows.shift() } }] }),
+        graph: () => Promise.resolve({ data: [{ payment_collection: { payment_sessions: rows.shift() } }] }),
       } as unknown as Pick<RemoteQueryFunction, 'graph'>;
       const paypal = payPalWithCapture('COMPLETED');
       const { deps, lockKeys } = depsOf(query, paypal);
@@ -248,7 +249,7 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
       try {
         const taken = new Error('taken');
         const { deps } = depsOf(cartWith(marked()), payPalWithCapture());
-        const locking = { acquire: async () => Promise.reject(taken), release: async () => true };
+        const locking = { acquire: async () => Promise.reject(taken), release: () => Promise.resolve(true) };
         let outcome: unknown;
         void assertPayPalHoldsNoPaymentOf({ ...deps, locking }, 'cart', 'cart_1').catch((error: unknown) => {
           outcome = error;
@@ -332,16 +333,18 @@ const restoreDeps = (query: Pick<RemoteQueryFunction, 'graph'>) => {
     },
   };
   const locking = {
-    acquire: vi.fn<(key: string | string[]) => Promise<void>>(async (key) => void events.push(`lock ${String(key)}`)),
-    release: async () => {
+    acquire: vi.fn<(key: string | string[]) => Promise<void>>((key) =>
+      Promise.resolve(void events.push(`lock ${String(key)}`)),
+    ),
+    release: () => {
       events.push('release');
-      return true;
+      return Promise.resolve(true);
     },
   };
   const payment = {
-    updatePaymentCollections: vi.fn<(id: string, data: object) => Promise<unknown>>(async (id, data) => {
+    updatePaymentCollections: vi.fn<(id: string, data: object) => Promise<unknown>>((id, data) => {
       events.push(`update ${id} ${JSON.stringify(data)}`);
-      return {};
+      return Promise.resolve({});
     }),
   };
   const logger = { error: vi.fn<(message: string) => void>() };
@@ -359,7 +362,7 @@ const scripted = (...answers: Record<string, unknown>[][]) => {
   const rows = [...answers];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub fills only graph
   return {
-    graph: async () => ({ data: rows.length > 1 ? rows.shift() : (rows[0] ?? []) }),
+    graph: () => Promise.resolve({ data: rows.length > 1 ? rows.shift() : (rows[0] ?? []) }),
   } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 };
 

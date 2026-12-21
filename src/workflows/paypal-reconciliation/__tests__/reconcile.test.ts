@@ -276,9 +276,7 @@ describe('reconcilePayPalPayments', () => {
     const locking = registrations[Modules.LOCKING] as ReturnType<typeof lockingOf>;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setup registers a graph function
     const graph = registrations[ContainerRegistrationKeys.QUERY] as { graph: () => Promise<unknown> };
-    graph.graph = async () => {
-      throw new MedusaError(MedusaError.Types.DB_ERROR, 'database down');
-    };
+    graph.graph = () => Promise.reject(new MedusaError(MedusaError.Types.DB_ERROR, 'database down'));
 
     await expect(reconcilePayPalPayments(container, ENV)).rejects.toThrow('database down');
 

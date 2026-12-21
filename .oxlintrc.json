@@ -372,31 +372,6 @@
         "typescript/no-unsafe-assignment": "off"
       }
     },
-    // geparkt (160): typescript/require-await
-    {
-      "files": [
-        "integration-tests/*",
-        "src/__tests__/*",
-        "src/admin/__tests__/*",
-        "src/api/__tests__/*",
-        "src/api/admin/payment-links/\\[id\\]/abandon/__tests__/*",
-        "src/api/admin/payment-links/__tests__/*",
-        "src/api/admin/paypal/status/__tests__/*",
-        "src/providers/paypal/*",
-        "src/providers/paypal/__tests__/*",
-        "src/providers/paypal/__tests__/recorder/*",
-        "src/workflows/payment-links/__tests__/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-notifications/*",
-        "src/workflows/paypal-reconciliation/*",
-        "src/workflows/paypal-reconciliation/__tests__/*",
-        "storefront/*",
-        "storefront/__tests__/*"
-      ],
-      "rules": {
-        "typescript/require-await": "off"
-      }
-    },
     // geparkt (141): typescript/no-unsafe-call
     {
       "files": [

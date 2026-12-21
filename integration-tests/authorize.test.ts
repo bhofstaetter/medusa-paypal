@@ -70,7 +70,7 @@ medusaIntegrationTestRunner({
       const alerts: unknown[] = [];
       getContainer()
         .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
-        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+        .subscribe('paypal.alert', (event) => Promise.resolve(void alerts.push(event.data)), {
           subscriberId: 'test-paypal-alert-cancel',
         });
       const headers = await loginAsAdmin(api, getContainer());
@@ -114,7 +114,7 @@ medusaIntegrationTestRunner({
       const alerts: unknown[] = [];
       getContainer()
         .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
-        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+        .subscribe('paypal.alert', (event) => Promise.resolve(void alerts.push(event.data)), {
           subscriberId: 'test-paypal-alert-void',
         });
       // The merchant voids the authorization in PayPal; the order stays COMPLETED there, as recorded
@@ -128,7 +128,7 @@ medusaIntegrationTestRunner({
       );
 
       expect(hook.status).toBe(200);
-      const [alert] = await eventually(async () => (alerts.length > 0 ? alerts : undefined));
+      const [alert] = await eventually(() => Promise.resolve(alerts.length > 0 ? alerts : undefined));
       expect(alert).toMatchObject({ kind: 'authorization-lost-at-paypal', ids: { authorization_id: 'AUTH1' } });
     });
   },

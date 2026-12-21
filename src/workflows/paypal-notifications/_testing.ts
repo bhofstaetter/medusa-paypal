@@ -10,11 +10,12 @@ export function setup(rows: Record<string, Row[]> = {}, failure?: Error) {
   const queries: { entity: string; filters: unknown }[] = [];
   const registrations: Record<string, unknown> = {
     [Modules.NOTIFICATION]: {
-      createNotifications: async (notifications: CreateNotificationDTO[]) => {
+      createNotifications: (notifications: CreateNotificationDTO[]) => {
         if (failure) {
-          throw failure;
+          return Promise.reject(failure);
         }
         sent.push(...notifications);
+        return Promise.resolve();
       },
     },
     [ContainerRegistrationKeys.LOGGER]: {
@@ -26,9 +27,9 @@ export function setup(rows: Record<string, Row[]> = {}, failure?: Error) {
       },
     },
     [ContainerRegistrationKeys.QUERY]: {
-      graph: async (query: { entity: string; filters: unknown }) => {
+      graph: (query: { entity: string; filters: unknown }) => {
         queries.push(query);
-        return { data: rows[query.entity] ?? [] };
+        return Promise.resolve({ data: rows[query.entity] ?? [] });
       },
     },
   };

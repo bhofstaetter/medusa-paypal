@@ -219,11 +219,7 @@ describe('voiding the authorization of a canceled order', () => {
     const world = setup(
       [canceledRow(), second],
       { ORDER1: openAuthorization, ORDER2: { ...openAuthorization, id: 'ORDER2' } },
-      async (id) => {
-        if (id === 'pay_1') {
-          throw databaseDown();
-        }
-      },
+      (id) => (id === 'pay_1' ? Promise.reject(databaseDown()) : Promise.resolve()),
     );
     vi.stubGlobal('fetch', world.fetchStub);
 
@@ -234,8 +230,9 @@ describe('voiding the authorization of a canceled order', () => {
 
   it('has no effect on a second run once the payment is canceled', async () => {
     const row = canceledRow();
-    const world = setup([row], { ORDER1: openAuthorization }, async () => {
+    const world = setup([row], { ORDER1: openAuthorization }, () => {
       Object.assign(row, { payment: paymentRow({ canceled_at: NOW.toISOString() }) });
+      return Promise.resolve();
     });
     vi.stubGlobal('fetch', world.fetchStub);
 

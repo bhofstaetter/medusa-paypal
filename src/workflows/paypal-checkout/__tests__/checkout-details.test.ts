@@ -22,7 +22,7 @@ function cartOf(overrides: Cart = {}): Cart {
 
 async function detailsOf(cart: Cart) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-  const query = { graph: async () => ({ data: [{ cart }] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+  const query = { graph: () => Promise.resolve({ data: [{ cart }] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
   const data = await paymentSessionDataWithCartDetails(query, 'pay_col_1', 'pp_paypal_paypal', {
     paypal_checkout: 'forged',
   });
@@ -55,7 +55,7 @@ describe('paymentSessionDataWithCartDetails', () => {
 
   it('drops every client data key for PayPal and keeps them for other providers', async () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-    const query = { graph: async () => ({ data: [{ cart: cartOf() }] }) } as unknown as Pick<
+    const query = { graph: () => Promise.resolve({ data: [{ cart: cartOf() }] }) } as unknown as Pick<
       RemoteQueryFunction,
       'graph'
     >;
@@ -72,7 +72,10 @@ describe('paymentSessionDataWithCartDetails', () => {
 
   it('sends empty data for PayPal when the collection has no cart', async () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-    const query = { graph: async () => ({ data: [{ cart: null }] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+    const query = { graph: () => Promise.resolve({ data: [{ cart: null }] }) } as unknown as Pick<
+      RemoteQueryFunction,
+      'graph'
+    >;
 
     expect(
       await paymentSessionDataWithCartDetails(query, 'pay_col_1', 'pp_paypal_paypal', { paypal_order_id: 'FORGED' }),
@@ -148,7 +151,10 @@ describe('paymentSessionDataWithCartDetails', () => {
 describe('paymentSessionDataWithOrderDetails', () => {
   it('breaks an order down like a cart', async () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-    const query = { graph: async () => ({ data: [cartOf()] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+    const query = { graph: () => Promise.resolve({ data: [cartOf()] }) } as unknown as Pick<
+      RemoteQueryFunction,
+      'graph'
+    >;
 
     expect(await paymentSessionDataWithOrderDetails(query, 'order_1')).toMatchObject({
       paypal_checkout: { items: [{ title: 'Ofen', quantity: 2, unit_price: '100' }], totals: { item_subtotal: '200' } },
@@ -157,7 +163,7 @@ describe('paymentSessionDataWithOrderDetails', () => {
 
   it('sends empty data when the order is unknown', async () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-    const query = { graph: async () => ({ data: [] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+    const query = { graph: () => Promise.resolve({ data: [] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 
     expect(await paymentSessionDataWithOrderDetails(query, 'order_1')).toEqual({});
   });

@@ -262,7 +262,7 @@ const routeFileOf = (matcher: string) =>
   join(medusaRoot, 'dist/api', ...matcher.replace(/:(\w+)/g, '[$1]').split('/'), 'route.js');
 
 describe('routes of Medusa that the plugin extends', () => {
-  it('serves every middleware matcher of the plugin, for its methods, with the same parameter names', async () => {
+  it('serves every middleware matcher of the plugin, for its methods, with the same parameter names', () => {
     const { routes } = defineMiddlewares as unknown as { routes: { matcher: string; methods?: string[] }[] };
     const missing = routes.flatMap(({ matcher, methods = [] }) => {
       const file = routeFileOf(matcher);

@@ -84,8 +84,10 @@ medusaIntegrationTestRunner({
       const { paypal, cartId } = await approvedOnce();
 
       // Medusa's local event bus logs the thrown error and ends there
-      await eventually(async () =>
-        logged('error').some((message) => message.includes('payment.webhook_received')) ? true : undefined,
+      await eventually(() =>
+        Promise.resolve(
+          logged('error').some((message) => message.includes('payment.webhook_received')) ? true : undefined,
+        ),
       );
       const cart = await sessionsOfCart(getContainer(), cartId);
       expect({

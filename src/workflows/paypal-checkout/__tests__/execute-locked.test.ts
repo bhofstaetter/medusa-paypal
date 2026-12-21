@@ -24,14 +24,14 @@ function lockingOf(refusals: Error[] = []) {
   return {
     acquired,
     released,
-    acquire: async (keys: string | string[], args?: { ownerId?: string; expire?: number }) => {
+    acquire: (keys: string | string[], args?: { ownerId?: string; expire?: number }) => {
       acquired.push({ keys, ownerId: args?.ownerId, expire: args?.expire });
       const refusal = refusals.shift();
-      if (refusal) throw refusal;
+      return refusal ? Promise.reject(refusal) : Promise.resolve();
     },
-    release: async (keys: string | string[], args?: { ownerId?: string }) => {
+    release: (keys: string | string[], args?: { ownerId?: string }) => {
       released.push({ keys, ownerId: args?.ownerId });
-      return true;
+      return Promise.resolve(true);
     },
   };
 }
@@ -42,7 +42,7 @@ describe('executeLocked', () => {
   it('runs the job between acquire and release of the same owner, with an explicit ttl', async () => {
     const locking = lockingOf();
 
-    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 30 })).resolves.toBe('done');
+    await expect(executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 30 })).resolves.toBe('done');
 
     expect({
       acquired: locking.acquired.length,
@@ -58,8 +58,8 @@ describe('executeLocked', () => {
   it('uses another owner for every run', async () => {
     const locking = lockingOf();
 
-    await executeLocked(locking, 'k', async () => 1, { timeout: 30 });
-    await executeLocked(locking, 'k', async () => 1, { timeout: 30 });
+    await executeLocked(locking, 'k', () => Promise.resolve(1), { timeout: 30 });
+    await executeLocked(locking, 'k', () => Promise.resolve(1), { timeout: 30 });
 
     expect(locking.released[0]?.ownerId).not.toBe(locking.released[1]?.ownerId);
   });
@@ -76,20 +76,20 @@ describe('executeLocked', () => {
     const warn = vi.fn<(message: string) => void>();
     const locking = { ...lockingOf(), release: () => Promise.reject(OUTAGE) };
 
-    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 30, logger: { warn } })).resolves.toBe(
-      'done',
-    );
+    await expect(
+      executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 30, logger: { warn } }),
+    ).resolves.toBe('done');
     expect(warn.mock.calls[0]?.[0]).toContain('not released');
   });
 
   it('keeps the result of the job when the lock was lost before its release, and says so', async () => {
     const warn = vi.fn<(message: string) => void>();
     // every locking provider answers false when the lock expired or another owner holds it
-    const locking = { ...lockingOf(), release: async () => false };
+    const locking = { ...lockingOf(), release: () => Promise.resolve(false) };
 
-    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 30, logger: { warn } })).resolves.toBe(
-      'done',
-    );
+    await expect(
+      executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 30, logger: { warn } }),
+    ).resolves.toBe('done');
     expect(warn.mock.calls).toEqual([
       ['[paypal] lock of k was lost before the job ended, the job ran partly without it'],
     ]);
@@ -99,7 +99,7 @@ describe('executeLocked', () => {
     vi.useFakeTimers();
     const locking = lockingOf([OUTAGE, OUTAGE]);
 
-    const run = executeLocked(locking, 'k', async () => 'done', { timeout: 30 });
+    const run = executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 30 });
     await vi.advanceTimersByTimeAsync(1000);
 
     await expect(run).resolves.toBe('done');
@@ -113,7 +113,7 @@ describe('executeLocked', () => {
     const warn = vi.fn<(message: string) => void>();
     const locking = { ...lockingOf(), acquire: () => Promise.reject(taken) };
 
-    const run = executeLocked(locking, 'k', async () => 'done', { timeout: 2, busy, logger: { warn } });
+    const run = executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 2, busy, logger: { warn } });
     const refused = run.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(3000);
 
@@ -125,7 +125,7 @@ describe('executeLocked', () => {
     vi.useFakeTimers();
     const locking = { ...lockingOf(), acquire: vi.fn<() => Promise<void>>(() => Promise.reject(new Error('taken'))) };
 
-    const refused = executeLocked(locking, 'k', async () => 'done', { timeout: 0.9, busy }).catch(
+    const refused = executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0.9, busy }).catch(
       (error: unknown) => error,
     );
     await vi.advanceTimersByTimeAsync(5000);
@@ -138,24 +138,24 @@ describe('executeLocked', () => {
   it('shows an outage as the original error when the caller names no busy error', async () => {
     const locking = { ...lockingOf(), acquire: () => Promise.reject(OUTAGE) };
 
-    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 0 })).rejects.toBe(OUTAGE);
+    await expect(executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0 })).rejects.toBe(OUTAGE);
   });
 
   it('releases the keys a failed acquire of several keys may hold', async () => {
     const locking = lockingOf([OUTAGE]);
 
-    await executeLocked(locking, ['a', 'b'], async () => 1, { timeout: 0 }).catch(() => undefined);
+    await executeLocked(locking, ['a', 'b'], () => Promise.resolve(1), { timeout: 0 }).catch(() => undefined);
 
     expect(locking.released).toEqual([{ keys: ['a', 'b'], ownerId: locking.acquired[0]?.ownerId }]);
   });
 
   it('warns when the release finds the lock gone (ttl over, job too slow)', async () => {
     const warn = vi.fn<(message: string) => void>();
-    const locking = { ...lockingOf(), release: async () => false };
+    const locking = { ...lockingOf(), release: () => Promise.resolve(false) };
 
-    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 0, logger: { warn } })).resolves.toBe(
-      'done',
-    );
+    await expect(
+      executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0, logger: { warn } }),
+    ).resolves.toBe('done');
 
     expect(warn.mock.calls).toEqual([
       ['[paypal] lock of k was lost before the job ended, the job ran partly without it'],
@@ -168,21 +168,22 @@ describe('executeLocked', () => {
     const events: string[] = [];
     let bFree = false;
     const locking = {
-      acquire: async (keys: string | string[]) => {
+      acquire: (keys: string | string[]) => {
         for (const key of [keys].flat()) {
-          if (key === 'b' && !bFree) throw new MedusaError(MedusaError.Types.CONFLICT, 'taken');
+          if (key === 'b' && !bFree) return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, 'taken'));
           held.add(key);
           events.push(`take ${key}`);
         }
+        return Promise.resolve();
       },
-      release: async (keys: string | string[]) => {
+      release: (keys: string | string[]) => {
         for (const key of [keys].flat()) held.delete(key);
         events.push(`give ${[keys].flat().join()}`);
-        return true;
+        return Promise.resolve(true);
       },
     };
 
-    const run = executeLocked(locking, ['b', 'a'], async () => 'done', { timeout: 30 });
+    const run = executeLocked(locking, ['b', 'a'], () => Promise.resolve('done'), { timeout: 30 });
     await vi.advanceTimersByTimeAsync(100);
     const heldWhileWaiting = [...held];
     bFree = true;
@@ -195,11 +196,11 @@ describe('executeLocked', () => {
 describe('a release that fails', () => {
   it.each([
     ['fails', () => Promise.reject(OUTAGE)],
-    ['finds the lock gone', async () => false],
+    ['finds the lock gone', () => Promise.resolve(false)],
   ])('leaves the result alone without a logger when the release %s', async (_name, release) => {
     const locking = { ...lockingOf(), release };
 
-    await expect(executeLocked(locking, 'k', async () => 'done', { timeout: 0 })).resolves.toBe('done');
+    await expect(executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0 })).resolves.toBe('done');
   });
 
   it('is tried once more, then named with key and owner and the SQL that removes a Postgres row', async () => {
@@ -207,7 +208,7 @@ describe('a release that fails', () => {
     const release = vi.fn<() => Promise<boolean>>(() => Promise.reject(OUTAGE));
     const locking = { ...lockingOf(), release };
 
-    await executeLocked(locking, 'k', async () => 'done', { timeout: 0, logger: { warn } });
+    await executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 0, logger: { warn } });
 
     expect(release.mock.calls.length).toBe(2);
     // a failed release is not also reported as a lost lock

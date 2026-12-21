@@ -32,9 +32,7 @@ const runCancel = (canceled: boolean, cancelPayment: (id: string) => Promise<voi
     input: { payment_id: 'pay_1', canceled },
   });
 
-const failing = async () => {
-  throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'payment is captured');
-};
+const failing = () => Promise.reject(new MedusaError(MedusaError.Types.NOT_ALLOWED, 'payment is captured'));
 
 const cancelCollectionWorkflow = createWorkflow(
   'cancel-collection',
@@ -95,19 +93,20 @@ describe('reusablePaymentLinkSessionStep', () => {
     const registrations = {
       ...configRegistrationOf(...(configured ? [providerEntryOf()] : [])),
       [ContainerRegistrationKeys.QUERY]: {
-        graph: async () => ({
-          data: [
-            {
-              id: COLLECTION,
-              status: 'not_paid',
-              amount: 25.5,
-              currency_code: 'eur',
-              metadata: { payment_link_token: 'tok' },
-              payment_sessions: sessions,
-              order: { id: 'order_1' },
-            },
-          ],
-        }),
+        graph: () =>
+          Promise.resolve({
+            data: [
+              {
+                id: COLLECTION,
+                status: 'not_paid',
+                amount: 25.5,
+                currency_code: 'eur',
+                metadata: { payment_link_token: 'tok' },
+                payment_sessions: sessions,
+                order: { id: 'order_1' },
+              },
+            ],
+          }),
       },
     };
     const { result } = await reusableWorkflow(containerOf(registrations)).run({
@@ -202,37 +201,43 @@ const collectionOf = (id: string) => ({ id, status: 'not_paid', amount: 40, curr
 
 function runIssue(sessions: Session[], { failingDelete = false, openCollectionIds = ['paycol_1'] } = {}) {
   const events: string[] = [];
-  const updatePaymentCollections = vi.fn<(id: string, data: unknown) => Promise<void>>(async () => {
+  const updatePaymentCollections = vi.fn<(id: string, data: unknown) => Promise<void>>(() => {
     events.push('write token');
+    return Promise.resolve();
   });
   let reads = 0;
   const query = {
-    graph: async ({ entity }: { entity: string }) => {
+    graph: ({ entity }: { entity: string }) => {
       if (entity === 'payment_collection') {
-        return { data: [{ cart: null }] };
+        return Promise.resolve({ data: [{ cart: null }] });
       }
       const id = openCollectionIds[Math.min(reads, openCollectionIds.length - 1)] ?? '';
       reads += 1;
-      return { data: [{ id: 'order_1', payment_collections: [{ ...collectionOf(id), payment_sessions: sessions }] }] };
+      return Promise.resolve({
+        data: [{ id: 'order_1', payment_collections: [{ ...collectionOf(id), payment_sessions: sessions }] }],
+      });
     },
   };
   const payment = {
     updatePaymentCollections,
-    listPaymentSessions: async ({ id }: { id: string[] }) =>
-      sessions
-        .filter((candidate) => id.includes(String(candidate['id'])))
-        .map((candidate) => Object.assign({}, candidate, { payment_collection: { id: 'paycol_1' } })),
-    deletePaymentSession: async (id: string) => {
+    listPaymentSessions: ({ id }: { id: string[] }) =>
+      Promise.resolve(
+        sessions
+          .filter((candidate) => id.includes(String(candidate['id'])))
+          .map((candidate) => Object.assign({}, candidate, { payment_collection: { id: 'paycol_1' } })),
+      ),
+    deletePaymentSession: (id: string) => {
       if (failingDelete) {
-        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'provider down');
+        return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'provider down'));
       }
       events.push(`delete ${id}`);
+      return Promise.resolve();
     },
     createPaymentSession: async () => {},
   };
   const locking = {
-    acquire: async (key: string) => void events.push(`lock ${key}`),
-    release: async (key: string) => !!events.push(`unlock ${key}`),
+    acquire: (key: string) => Promise.resolve(void events.push(`lock ${key}`)),
+    release: (key: string) => Promise.resolve(!!events.push(`unlock ${key}`)),
   };
   const logger = { error: () => {}, info: () => {}, warn: () => {} };
   const run = issueWorkflow(

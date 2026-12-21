@@ -176,7 +176,7 @@ describe('abandonTargetOf', () => {
   });
 
   it('asks for the order id and its cancel date together with the collection', async () => {
-    const graph = vi.fn<(args: Graph) => Promise<{ data: object[] }>>(async () => ({ data: [] }));
+    const graph = vi.fn<(args: Graph) => Promise<{ data: object[] }>>(() => Promise.resolve({ data: [] }));
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
     const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 
@@ -218,7 +218,7 @@ function targetOfSummary(summary: unknown, openCollections: object[] = []) {
   const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only request, which the function uses
   const paypal = {
-    request: async () => orderWith({ authorizations: [authorization('VOIDED')] }),
+    request: () => Promise.resolve(orderWith({ authorizations: [authorization('VOIDED')] })),
   } as unknown as Parameters<typeof abandonTargetOf>[1];
   return abandonTargetOf(query, paypal, 'paycol_1');
 }

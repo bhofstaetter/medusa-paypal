@@ -152,9 +152,9 @@ describe('payPalStatusOf', () => {
     const { container } = world();
     const requests: string[] = [];
     const { status, body, headers } = recordedReply('order-created', 'token wrong secret');
-    vi.stubGlobal('fetch', async (url: string) => {
+    vi.stubGlobal('fetch', (url: string) => {
       requests.push(url);
-      return Response.json(body, { status, headers });
+      return Promise.resolve(Response.json(body, { status, headers }));
     });
 
     const result = await payPalStatusOf(container, NOW);

@@ -18,9 +18,9 @@ function queryOf(rows: Rows) {
   const requests: Graph[] = [];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the functions use
   const query = {
-    graph: async (request: Graph) => {
+    graph: (request: Graph) => {
       requests.push(request);
-      return { data: rows[request.entity] ?? [] };
+      return Promise.resolve({ data: rows[request.entity] ?? [] });
     },
   } as unknown as Pick<RemoteQueryFunction, 'graph'>;
   return { query, requests };

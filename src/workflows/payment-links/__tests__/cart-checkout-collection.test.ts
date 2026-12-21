@@ -5,7 +5,7 @@ import { assertStoreSessionIsAllowed } from '../lib/cart-checkout-collection';
 
 function queryOf(collections: Record<string, unknown>[]) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-  return { graph: async () => ({ data: collections }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+  return { graph: () => Promise.resolve({ data: collections }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
 const PAYPAL = 'pp_paypal_paypal';

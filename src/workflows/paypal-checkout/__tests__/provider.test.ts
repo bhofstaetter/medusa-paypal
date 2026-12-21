@@ -13,11 +13,13 @@ const containerOf = (configModule: unknown) =>
 
 function stubPayPal() {
   const requests: { url: string; authorization: string | null }[] = [];
-  const fetchStub = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async (url, init) => {
+  const fetchStub = vi.fn<(url: string, init: RequestInit) => Promise<Response>>((url, init) => {
     requests.push({ url, authorization: new Headers(init.headers).get('Authorization') });
-    return url.endsWith('/v1/oauth2/token')
-      ? new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }))
-      : new Response(JSON.stringify({ id: 'ORDER1', status: 'CREATED' }));
+    return Promise.resolve(
+      url.endsWith('/v1/oauth2/token')
+        ? new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }))
+        : new Response(JSON.stringify({ id: 'ORDER1', status: 'CREATED' })),
+    );
   });
   vi.stubGlobal('fetch', fetchStub);
   return requests;

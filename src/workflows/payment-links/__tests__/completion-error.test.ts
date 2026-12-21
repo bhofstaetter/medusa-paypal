@@ -26,21 +26,23 @@ function containerWith(sessions: Session[], collectionStatus = 'not_paid') {
     order: { id: 'order_1' },
   };
   const query = {
-    graph: async ({ entity, filters }: Graph) => {
+    graph: ({ entity, filters }: Graph) => {
       if (entity === 'payment_collection') {
-        return { data: filters['id'] === 'paycol_1' ? [collection] : [] };
+        return Promise.resolve({ data: filters['id'] === 'paycol_1' ? [collection] : [] });
       }
-      return {
+      return Promise.resolve({
         data:
           entity === 'payment_session' && filters['payment_collection_id'] === 'paycol_1'
             ? sessions.filter((session) => session.provider_id === filters['provider_id'])
             : [],
-      };
+      });
     },
   };
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: query,
-    [Modules.EVENT_BUS]: { emit: async (message: { name: string; data: unknown }) => void emitted.push(message) },
+    [Modules.EVENT_BUS]: {
+      emit: (message: { name: string; data: unknown }) => Promise.resolve(void emitted.push(message)),
+    },
     [ContainerRegistrationKeys.LOGGER]: { error: () => undefined },
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only resolve for query, event bus and logger

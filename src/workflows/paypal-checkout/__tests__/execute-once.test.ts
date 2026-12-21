@@ -30,7 +30,9 @@ describe('executeOnce', () => {
       },
     };
 
-    await expect(executeOnce(locking, 'k', async () => 'done', { timeout: 1 })).resolves.toEqual({ result: 'done' });
+    await expect(executeOnce(locking, 'k', () => Promise.resolve('done'), { timeout: 1 })).resolves.toEqual({
+      result: 'done',
+    });
   });
 
   it('runs at most 2 jobs of the plugin at once in this process, the others wait their turn', async () => {
@@ -86,7 +88,9 @@ describe('executeOnce', () => {
       },
     };
 
-    await expect(executeOnce(locking, 'k', async () => 'done', { timeout: 7 })).resolves.toEqual({ result: 'done' });
+    await expect(executeOnce(locking, 'k', () => Promise.resolve('done'), { timeout: 7 })).resolves.toEqual({
+      result: 'done',
+    });
 
     expect(asked).toEqual([['k', { timeout: 7 }]]);
   });
@@ -101,6 +105,8 @@ describe('executeOnce', () => {
       failing().catch(() => undefined),
     ]);
 
-    await expect(executeOnce(locking, 'y', async () => 'ok', { timeout: 1 })).resolves.toEqual({ result: 'ok' });
+    await expect(executeOnce(locking, 'y', () => Promise.resolve('ok'), { timeout: 1 })).resolves.toEqual({
+      result: 'ok',
+    });
   });
 });

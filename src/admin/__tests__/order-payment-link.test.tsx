@@ -64,11 +64,12 @@ beforeEach(() => {
   copied.length = 0;
   Object.defineProperty(navigator, 'clipboard', {
     value: {
-      writeText: async (text: string) => {
+      writeText: (text: string) => {
         if (clipboard.denied) {
-          throw new Error('denied');
+          return Promise.reject(new Error('denied'));
         }
         copied.push(text);
+        return Promise.resolve();
       },
     },
     configurable: true,

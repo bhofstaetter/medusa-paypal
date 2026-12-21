@@ -18,11 +18,11 @@ type Reply = { status?: number; body?: string; headers?: Record<string, string> 
 function stubPayPal(...replies: Reply[]) {
   const apiCalls: { method: string; authorization: string }[] = [];
   let tokens = 0;
-  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     if (url.endsWith('/v1/oauth2/token')) {
       tokens += 1;
-      return new Response(
-        JSON.stringify({ ...recordedBody('order-created', 'token'), access_token: `token-${tokens}` }),
+      return Promise.resolve(
+        new Response(JSON.stringify({ ...recordedBody('order-created', 'token'), access_token: `token-${tokens}` })),
       );
     }
     apiCalls.push({
@@ -31,12 +31,14 @@ function stubPayPal(...replies: Reply[]) {
     });
     const reply = replies[apiCalls.length - 1] ?? { status: 200, body: '{}' };
     if (reply === 'network-error') {
-      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'fetch failed');
+      return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'fetch failed'));
     }
-    return new Response(reply.body, {
-      status: reply.status ?? 200,
-      ...(reply.headers === undefined ? {} : { headers: reply.headers }),
-    });
+    return Promise.resolve(
+      new Response(reply.body, {
+        status: reply.status ?? 200,
+        ...(reply.headers === undefined ? {} : { headers: reply.headers }),
+      }),
+    );
   });
   return apiCalls;
 }
@@ -89,7 +91,7 @@ describe('authenticate', () => {
 
   it('fails with PayPal’s refusal of the credentials', async () => {
     const { status, body, headers } = recordedReply('order-created', 'token wrong secret');
-    vi.stubGlobal('fetch', async () => Response.json(body, { status, headers }));
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json(body, { status, headers })));
 
     await expect(client().authenticate()).rejects.toThrow(
       'PayPal authentication failed: 401 invalid_client (debug id debug2)',

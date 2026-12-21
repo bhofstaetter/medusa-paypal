@@ -170,7 +170,7 @@ export function PayPalPayment({
               onClick={(data) => {
                 fundingSource.current = typeof data['fundingSource'] === 'string' ? data['fundingSource'] : undefined;
               }}
-              createOrder={async () => session.paypalOrderId}
+              createOrder={() => Promise.resolve(session.paypalOrderId)}
               onApprove={() => handleApprove(session.paypalOrderId)}
               {...(onCancel && { onCancel })}
               onError={() => onError(controls)}

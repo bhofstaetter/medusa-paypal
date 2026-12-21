@@ -6,7 +6,7 @@ import { assertPayPalCaptureIsFull } from '../index';
 
 function queryOf(payment: Record<string, unknown>) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-  return { graph: async () => ({ data: [payment] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+  return { graph: () => Promise.resolve({ data: [payment] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
 const paypal = (captures: { amount: number }[]) => ({ provider_id: 'pp_paypal_paypal', amount: 100, captures });
@@ -31,7 +31,7 @@ describe('assertPayPalCaptureIsFull', () => {
 
   it('rejects a payment that does not exist as not found', async () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-    const query = { graph: async () => ({ data: [] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
+    const query = { graph: () => Promise.resolve({ data: [] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 
     await expect(assertPayPalCaptureIsFull(query, 'pay_missing', 100)).rejects.toMatchObject({
       type: MedusaError.Types.NOT_FOUND,

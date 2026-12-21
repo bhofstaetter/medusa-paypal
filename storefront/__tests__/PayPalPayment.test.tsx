@@ -61,7 +61,7 @@ function setup(overrides: Partial<Parameters<typeof PayPalPayment>[0]> = {}, ren
   const props = {
     clientId: 'client',
     currencyCode: 'eur',
-    start: vi.fn<() => Promise<Session | null>>(async () => session),
+    start: vi.fn<() => Promise<Session | null>>(() => Promise.resolve(session)),
     onSessionUnavailable: vi.fn<() => void>(),
     onApprove: vi.fn<() => Promise<void>>(async () => {}),
     onCompletionUnconfirmed: vi.fn<() => void>(),
@@ -94,7 +94,9 @@ describe('PayPalPayment', () => {
 
   it('hides the funding sources the session disables', async () => {
     setup({
-      start: vi.fn<() => Promise<Session | null>>(async () => ({ ...session, disableFunding: ['card', 'paylater'] })),
+      start: vi.fn<() => Promise<Session | null>>(() =>
+        Promise.resolve({ ...session, disableFunding: ['card', 'paylater'] }),
+      ),
     });
     await approveButton();
 
@@ -111,7 +113,7 @@ describe('PayPalPayment', () => {
   });
 
   it('reports an unavailable session once and shows no buttons', async () => {
-    const { props } = setup({ start: vi.fn<() => Promise<Session | null>>(async () => null) });
+    const { props } = setup({ start: vi.fn<() => Promise<Session | null>>(() => Promise.resolve(null)) });
 
     await vi.waitFor(() => {
       // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
@@ -142,10 +144,13 @@ describe('PayPalPayment', () => {
         }),
     );
     const { props, view } = setup({ start: staleStart });
-    view.rerender(<PayPalPayment {...props} start={async () => ({ paypalOrderId: 'FRESH', intent: 'CAPTURE' })} />);
+    view.rerender(
+      <PayPalPayment {...props} start={() => Promise.resolve({ paypalOrderId: 'FRESH', intent: 'CAPTURE' })} />,
+    );
     await approveButton();
-    await act(async () => {
+    await act(() => {
       resolveStale?.({ paypalOrderId: 'STALE', intent: 'AUTHORIZE' });
+      return Promise.resolve();
     });
     fireEvent.click(await approveButton());
 
@@ -261,7 +266,10 @@ describe('PayPalPayment', () => {
     });
     // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(props.start).toHaveBeenCalledTimes(1);
-    await act(async () => finishReload?.());
+    await act(() => {
+      finishReload?.();
+      return Promise.resolve();
+    });
     await vi.waitFor(() => {
       // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
       expect(props.start).toHaveBeenCalledTimes(2);
@@ -376,7 +384,7 @@ describe('PayPalPayment', () => {
   it('starts a new session when the start function changes', async () => {
     const { props, view } = setup();
     await approveButton();
-    const nextStart = vi.fn<() => Promise<Session | null>>(async () => session);
+    const nextStart = vi.fn<() => Promise<Session | null>>(() => Promise.resolve(session));
     view.rerender(<PayPalPayment {...props} start={nextStart} />);
     await approveButton();
 

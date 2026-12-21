@@ -32,7 +32,7 @@ medusaIntegrationTestRunner({
       const alerts: unknown[] = [];
       container
         .resolve<IEventBusModuleService>(Modules.EVENT_BUS)
-        .subscribe('paypal.alert', async (event) => void alerts.push(event.data), {
+        .subscribe('paypal.alert', (event) => Promise.resolve(void alerts.push(event.data)), {
           subscriberId: 'test-paypal-alert',
         });
       const logged = loggedFromNow();
@@ -43,14 +43,14 @@ medusaIntegrationTestRunner({
       const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });
       expect(hook.status).toBe(200);
 
-      const [alert] = await eventually(async () => (alerts.length > 0 ? alerts : undefined));
+      const [alert] = await eventually(() => Promise.resolve(alerts.length > 0 ? alerts : undefined));
       expect(alert).toEqual({
         kind: 'money-for-deleted-session',
         reference: PAYPAL_ORDER_ID,
         ids: { session_id: session.id, resource_id: 'CAP1' },
         amount: { currency_code: 'EUR', value: '110.00' },
       });
-      const errors = await eventually(async () => (logged('error').length > 0 ? logged('error') : undefined));
+      const errors = await eventually(() => Promise.resolve(logged('error').length > 0 ? logged('error') : undefined));
       expect(errors).toEqual([expect.stringMatching(/^\[paypal\] ALERT deleted-session /)]);
     });
   },

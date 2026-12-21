@@ -52,9 +52,7 @@ describe('reconciliation on a webhook Medusa does not book', () => {
   it('logs a failed session lookup', async () => {
     const world = setup([], {});
     world.registrations['query'] = {
-      graph: async () => {
-        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'db down');
-      },
+      graph: () => Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'db down')),
     };
 
     await reconcilePayPalSessionsOf(world.container, { session_ids: ['payses_1'], paypal_ids: [] }, ENV, NOW);

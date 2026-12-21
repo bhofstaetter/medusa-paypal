@@ -24,9 +24,9 @@ const session = (overrides: Partial<Session> = {}): Session => ({
 });
 
 function depsOf({ failing = false } = {}) {
-  const updatePaymentSession = vi.fn<(update: object) => Promise<void>>(async () => {
-    if (failing) throw new MedusaError(MedusaError.Types.DB_ERROR, 'database down');
-  });
+  const updatePaymentSession = vi.fn<(update: object) => Promise<void>>(() =>
+    failing ? Promise.reject(new MedusaError(MedusaError.Types.DB_ERROR, 'database down')) : Promise.resolve(),
+  );
   const warn = vi.fn<(message: string) => void>();
   return {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub has only the method the function uses
@@ -130,14 +130,16 @@ describe('recordPayPalFundingSource', () => {
 });
 
 function cartDepsOf(cart: object | undefined, { lockFails = false } = {}) {
-  const graph = vi.fn<(config: object) => Promise<{ data: object[] }>>(async () => ({ data: cart ? [cart] : [] }));
+  const graph = vi.fn<(config: object) => Promise<{ data: object[] }>>(() =>
+    Promise.resolve({ data: cart ? [cart] : [] }),
+  );
   const locked: (string | string[])[] = [];
   const locking = {
-    acquire: async (keys: string | string[]) => {
+    acquire: (keys: string | string[]) => {
       locked.push(keys);
-      if (lockFails) throw new MedusaError(MedusaError.Types.CONFLICT, 'timeout');
+      return lockFails ? Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, 'timeout')) : Promise.resolve();
     },
-    release: async () => true,
+    release: () => Promise.resolve(true),
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub has only graph, which the function uses
   const query = { graph } as unknown as Pick<RemoteQueryFunction, 'graph'>;

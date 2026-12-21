@@ -102,7 +102,7 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
     },
     [ContainerRegistrationKeys.LOGGER]: { info: log('info'), warn: log('warn'), error: log('error') },
     [Modules.PAYMENT]: { cancelPayment: async () => {} },
-    [Modules.EVENT_BUS]: { emit: async (event: { data: unknown }) => void events.push(event.data) },
+    [Modules.EVENT_BUS]: { emit: (event: { data: unknown }) => Promise.resolve(void events.push(event.data)) },
     [Modules.LOCKING]: lockingOf(),
     [Modules.CACHING]: cacheOf(),
   };

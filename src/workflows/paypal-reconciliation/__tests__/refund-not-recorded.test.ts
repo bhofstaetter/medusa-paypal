@@ -5,7 +5,7 @@ import { ENV, HOURS_AGO, NOW, capture, paymentRow, paypalOrder, sessionRow, setu
 import { reconcilePayPalPayments } from '../index';
 import type { PayPalRefund } from '../lib/types';
 
-const recording = vi.hoisted(() => ({ run: async (_args?: unknown): Promise<unknown> => ({}) }));
+const recording = vi.hoisted(() => ({ run: (_args?: unknown): Promise<unknown> => Promise.resolve({}) }));
 
 vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -33,7 +33,7 @@ describe('refund-not-recorded alert', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    recording.run = async () => ({});
+    recording.run = () => Promise.resolve({});
   });
 
   afterEach(() => {
@@ -47,9 +47,9 @@ describe('refund-not-recorded alert', () => {
 
   it('records a refund under a key carrying its PayPal amount', async () => {
     const inputs: unknown[] = [];
-    recording.run = async (args) => {
+    recording.run = (args) => {
       inputs.push(args);
-      return {};
+      return Promise.resolve({});
     };
 
     await alertKindsAfterReconciling([refundAt('R1', '2.00')]);
@@ -61,9 +61,9 @@ describe('refund-not-recorded alert', () => {
 
   it('does not fail on a refund PayPal answered without an amount', async () => {
     const inputs: unknown[] = [];
-    recording.run = async (args) => {
+    recording.run = (args) => {
       inputs.push(args);
-      return {};
+      return Promise.resolve({});
     };
 
     await alertKindsAfterReconciling([{ id: 'R1', status: 'COMPLETED' }, refundAt('R2', '1.00', 'PENDING')]);
@@ -86,9 +86,9 @@ describe('refund-not-recorded alert', () => {
 
   it('alerts with the excess instead of recording a refund that replaces a booked refund failed at PayPal', async () => {
     let attempts = 0;
-    recording.run = async () => {
+    recording.run = () => {
       attempts += 1;
-      return {};
+      return Promise.resolve({});
     };
     const failed = { ...refundAt('R1', '3.00', 'FAILED'), custom_id: 'medusa-refund.refund_0' };
 
@@ -104,9 +104,7 @@ describe('refund-not-recorded alert', () => {
   });
 
   it('alerts when recording fails', async () => {
-    recording.run = async () => {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'refund rejected');
-    };
+    recording.run = () => Promise.reject(new MedusaError(MedusaError.Types.NOT_ALLOWED, 'refund rejected'));
 
     expect(await alertKindsAfterReconciling([refundAt('R1', '2.00')])).toMatchObject([
       { kind: 'refund-not-recorded', amount: { value: '2.00' } },

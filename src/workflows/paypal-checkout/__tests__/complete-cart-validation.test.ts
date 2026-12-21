@@ -24,7 +24,7 @@ beforeEach(async () => {
 });
 
 // the hook passes Medusa's full input and step context; the validations only see what the test passes
-const validate = async (cart: object) =>
+const validate = (cart: object) =>
   Reflect.apply(module.validateCartCompletion, undefined, [{ cart, input: { id: 'cart_1' } }, CONTEXT]);
 
 describe('validateCartCompletion', () => {
@@ -34,8 +34,9 @@ describe('validateCartCompletion', () => {
 
   it('runs the shop validations in order with the hook input and context after the PayPal check', async () => {
     const calls: unknown[] = [];
-    module.addCompleteCartValidation(async (input, context) => {
+    module.addCompleteCartValidation((input, context) => {
       calls.push(['first', input, context]);
+      return Promise.resolve();
     });
     module.addCompleteCartValidation((input) => {
       calls.push(['second', input.cart.id]);

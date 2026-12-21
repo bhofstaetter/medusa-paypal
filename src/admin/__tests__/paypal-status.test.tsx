@@ -65,7 +65,7 @@ describe('PayPal status page', () => {
   });
 
   it('zeigt jede Prüfung mit ihrem Zustand in Worten, Grund und Details', async () => {
-    fetchMock.mockImplementation(async () => Response.json(status()));
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json(status())));
     renderPage();
 
     expect({
@@ -87,7 +87,7 @@ describe('PayPal status page', () => {
   });
 
   it('shows the settings in effect, lists joined and unset ones as a dash', async () => {
-    fetchMock.mockImplementation(async () => Response.json(status()));
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json(status())));
     renderPage('en');
 
     const settings = within((await screen.findByText('Settings')).parentElement ?? document.body);
@@ -108,12 +108,14 @@ describe('PayPal status page', () => {
   });
 
   it('names the state of a webhook without missing events and the time of the last run in English', async () => {
-    fetchMock.mockImplementation(async () =>
-      Response.json(
-        status({
-          webhook: { state: 'ok', url: 'https://shop.example/hook', subscribed: [], missing: [] },
-          last_reconciliation: { state: 'failed', at: '2026-01-10T11:00:00.000Z' },
-        }),
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        Response.json(
+          status({
+            webhook: { state: 'ok', url: 'https://shop.example/hook', subscribed: [], missing: [] },
+            last_reconciliation: { state: 'failed', at: '2026-01-10T11:00:00.000Z' },
+          }),
+        ),
       ),
     );
     renderPage('en');
@@ -130,7 +132,7 @@ describe('PayPal status page', () => {
   });
 
   it('meldet einen Ladefehler als Alert', async () => {
-    fetchMock.mockImplementation(async () => Response.json({ message: 'Unauthorized' }, { status: 401 }));
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({ message: 'Unauthorized' }, { status: 401 })));
     renderPage();
 
     expect((await screen.findByRole('alert')).textContent).toBe(

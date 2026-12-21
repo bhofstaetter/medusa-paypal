@@ -703,11 +703,11 @@ medusaIntegrationTestRunner({
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });
 
-      const refused = await executeLocked(locking, 'cart_lock_key', async () => 'ran', { timeout: 0 }).catch(
+      const refused = await executeLocked(locking, 'cart_lock_key', () => Promise.resolve('ran'), { timeout: 0 }).catch(
         (error: unknown) => error,
       );
       await locking.release('cart_lock_key', { ownerId: 'medusa-complete-cart' });
-      const ran = await executeLocked(locking, 'cart_lock_key', async () => 'ran', { timeout: 0 });
+      const ran = await executeLocked(locking, 'cart_lock_key', () => Promise.resolve('ran'), { timeout: 0 });
       // the key is free again: Medusa's own acquire gets it
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });
       await locking.release('cart_lock_key', { ownerId: 'medusa-complete-cart' });

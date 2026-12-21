@@ -12,10 +12,9 @@ type Payment = { provider_id: string; captured_at: string | null; canceled_at: s
 
 function queryOf(rows: Record<string, unknown[]>) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
-  return { graph: async ({ entity }: { entity: string }) => ({ data: rows[entity] ?? [] }) } as unknown as Pick<
-    RemoteQueryFunction,
-    'graph'
-  >;
+  return {
+    graph: ({ entity }: { entity: string }) => Promise.resolve({ data: rows[entity] ?? [] }),
+  } as unknown as Pick<RemoteQueryFunction, 'graph'>;
 }
 
 const payment = (overrides: Partial<Payment>): Payment => ({
@@ -88,9 +87,9 @@ function recordingQuery(rows: Record<string, unknown[]>) {
   const requests: unknown[] = [];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Stub füllt nur graph, das die Funktion nutzt
   const query = {
-    graph: async (request: { entity: string }) => {
+    graph: (request: { entity: string }) => {
       requests.push(request);
-      return { data: rows[request.entity] ?? [] };
+      return Promise.resolve({ data: rows[request.entity] ?? [] });
     },
   } as unknown as Pick<RemoteQueryFunction, 'graph'>;
   return { query, requests };
@@ -175,8 +174,8 @@ async function deletedSessionIdsOf(paymentCollections: unknown[]): Promise<strin
   await deleteUnauthorizedPayPalSessionsOf(
     {
       query: queryOf({ order: [{ payment_collections: paymentCollections }] }),
-      locking: { acquire: async () => {}, release: async () => true },
-      deleteSessions: async (ids) => deleted.push(...ids),
+      locking: { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) },
+      deleteSessions: (ids) => Promise.resolve(deleted.push(...ids)),
     },
     'order_1',
   );
@@ -241,8 +240,8 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
     await deleteUnauthorizedPayPalSessionsOf(
       {
         query: recording,
-        locking: { acquire: async () => {}, release: async () => true },
-        deleteSessions: async () => {},
+        locking: { acquire: () => Promise.resolve(), release: () => Promise.resolve(true) },
+        deleteSessions: () => Promise.resolve(),
       },
       'order_1',
     );
@@ -254,15 +253,16 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
     const order = { payment_collections: [collection('paycol_1', 'pending')] };
     const rows = { order: [order] };
     const events: string[] = [];
-    const deleteSessions = vi.fn<(ids: string[]) => Promise<unknown>>(async (ids) =>
-      events.push(`delete:${ids.join()}`),
+    const deleteSessions = vi.fn<(ids: string[]) => Promise<unknown>>((ids) =>
+      Promise.resolve(events.push(`delete:${ids.join()}`)),
     );
     const locking = {
-      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(async () => {
+      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(() => {
         order.payment_collections = [collection('paycol_1', 'authorized')];
         events.push('locked');
+        return Promise.resolve();
       }),
-      release: async () => true,
+      release: () => Promise.resolve(true),
     };
 
     await deleteUnauthorizedPayPalSessionsOf({ query: queryOf(rows), locking, deleteSessions }, 'order_1');
@@ -273,10 +273,10 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
 
   it('takes no lock and deletes nothing for an order without open collection', async () => {
     const locking = {
-      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(async () => {}),
-      release: async () => true,
+      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(() => Promise.resolve()),
+      release: () => Promise.resolve(true),
     };
-    const deleteSessions = vi.fn<(ids: string[]) => Promise<unknown>>(async () => []);
+    const deleteSessions = vi.fn<(ids: string[]) => Promise<unknown>>(() => Promise.resolve([]));
 
     await deleteUnauthorizedPayPalSessionsOf(
       { query: queryOf({ order: [{ payment_collections: [] }] }), locking, deleteSessions },
@@ -292,12 +292,12 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
       payment_collection: [{ cart: { id: 'cart_1' } }],
     };
     const locking = {
-      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(async () => {}),
-      release: async () => true,
+      acquire: vi.fn<(keys: string | string[]) => Promise<void>>(() => Promise.resolve()),
+      release: () => Promise.resolve(true),
     };
 
     await deleteUnauthorizedPayPalSessionsOf(
-      { query: queryOf(rows), locking, deleteSessions: async () => [] },
+      { query: queryOf(rows), locking, deleteSessions: () => Promise.resolve([]) },
       'order_1',
     );
 
@@ -308,12 +308,12 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
     const query = queryOf({ order: [{ payment_collections: [collection('paycol_1', 'pending')] }] });
     const events: string[] = [];
     const locking = {
-      acquire: async () => void events.push('lock'),
-      release: async () => !!events.push('unlock'),
+      acquire: () => Promise.resolve(void events.push('lock')),
+      release: () => Promise.resolve(!!events.push('unlock')),
     };
 
     await deleteUnauthorizedPayPalSessionsOf(
-      { query, locking, deleteSessions: async (ids) => events.push(`delete:${ids.join()}`) },
+      { query, locking, deleteSessions: (ids) => Promise.resolve(events.push(`delete:${ids.join()}`)) },
       'order_1',
     );
 

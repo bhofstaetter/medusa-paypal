@@ -13,7 +13,7 @@ const workflow = createWorkflow('workflow', (input: { payment_collection_id: str
 const run = (locking: object, timeout = 0, cart?: { id: string }) => {
   const container = createMedusaContainer();
   container.register(Modules.LOCKING, asValue(locking));
-  container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{ cart }] }) }));
+  container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{ cart }] }) }));
   container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
   return workflow(container).run({ input: { payment_collection_id: 'paycol_1', timeout } });
 };
@@ -28,19 +28,20 @@ function ownedLocking() {
   const calls: { call: string; key: string; ownerId: string | undefined; expire?: number | undefined }[] = [];
   return {
     calls,
-    acquire: async (key: string, args?: Args) => {
+    acquire: (key: string, args?: Args) => {
       calls.push({ call: 'acquire', key, ownerId: args?.ownerId, expire: args?.expire });
       if (owners.has(key) && owners.get(key) !== args?.ownerId) {
         // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:75
-        throw new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`);
+        return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, `Failed to acquire lock for key "${key}"`));
       }
       owners.set(key, args?.ownerId);
+      return Promise.resolve();
     },
-    release: async (key: string, args?: Args) => {
+    release: (key: string, args?: Args) => {
       calls.push({ call: 'release', key, ownerId: args?.ownerId });
-      if (owners.get(key) !== args?.ownerId) return false;
+      if (owners.get(key) !== args?.ownerId) return Promise.resolve(false);
       owners.delete(key);
-      return true;
+      return Promise.resolve(true);
     },
   };
 }
@@ -94,7 +95,9 @@ describe('the lock steps of a payment link', () => {
     // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:66
     const taken = new Error('"paycol_1" is already locked.');
 
-    await expect(run({ acquire: () => Promise.reject(taken), release: async () => true })).rejects.toMatchObject({
+    await expect(
+      run({ acquire: () => Promise.reject(taken), release: () => Promise.resolve(true) }),
+    ).rejects.toMatchObject({
       type: 'conflict',
       code: 'payment_link_busy',
       cause: taken,
@@ -103,11 +106,12 @@ describe('the lock steps of a payment link', () => {
 
   it('retries until the lock is free within the timeout', async () => {
     let refusals = 2;
-    const acquire = vi.fn<() => Promise<void>>(async () => {
-      if (refusals-- > 0) throw new MedusaError(MedusaError.Types.CONFLICT, 'taken');
+    const acquire = vi.fn<() => Promise<void>>(() => {
+      if (refusals-- > 0) return Promise.reject(new MedusaError(MedusaError.Types.CONFLICT, 'taken'));
+      return Promise.resolve();
     });
 
-    await run({ acquire, release: async () => true }, 5);
+    await run({ acquire, release: () => Promise.resolve(true) }, 5);
 
     expect(acquire.mock.calls.length).toBe(3);
   });
@@ -120,7 +124,7 @@ describe('the lock steps of a payment link', () => {
     };
     const container = createMedusaContainer();
     container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [] }) }));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [] }) }));
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn }));
 
     await expect(
@@ -132,9 +136,9 @@ describe('the lock steps of a payment link', () => {
 });
 
 describe('the lock steps of a payment link, failure paths', () => {
-  const failingStep = createStep('failing', async (_lock: { key: string }) => {
-    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'later step failed');
-  });
+  const failingStep = createStep('failing', (_lock: { key: string }) =>
+    Promise.reject(new MedusaError(MedusaError.Types.NOT_ALLOWED, 'later step failed')),
+  );
   const failingAfterAcquire = createWorkflow(
     'failing-after-acquire',
     (input: { payment_collection_id: string; timeout: number }) => {
@@ -147,7 +151,7 @@ describe('the lock steps of a payment link, failure paths', () => {
     const locking = ownedLocking();
     const container = createMedusaContainer();
     container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{}] }) }));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{}] }) }));
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
 
     await expect(
@@ -170,7 +174,7 @@ describe('the lock steps of a payment link, a refused acquire', () => {
     locking.calls.length = 0;
     const container = createMedusaContainer();
     container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{}] }) }));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{}] }) }));
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
 
     const { errors, transaction } = await workflow(container).run({
@@ -194,7 +198,7 @@ describe('the lock steps of a payment link, an empty transaction id', () => {
     const locking = ownedLocking();
     const container = createMedusaContainer();
     container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: async () => ({ data: [{}] }) }));
+    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{}] }) }));
     container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
 
     await expect(

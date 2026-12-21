@@ -139,7 +139,7 @@ describe('environment', () => {
         logger,
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this test neither emits nor looks up sessions
         event_bus: {} as IEventBusModuleService,
-        paymentSessionService: { list: async () => [], update: async () => ({}) },
+        paymentSessionService: { list: () => Promise.resolve([]), update: () => Promise.resolve({}) },
       },
       { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', environment: 'production' },
     );

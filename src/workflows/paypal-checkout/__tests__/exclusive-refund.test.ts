@@ -28,7 +28,7 @@ describe('refundPaymentExclusively', () => {
     const other = locking.execute('payment-refund:pay_1', () => new Promise<void>((done) => (finishOther = done)), {
       timeout: 1,
     });
-    const refund = vi.fn<() => Promise<string>>(async () => 'refunded');
+    const refund = vi.fn<() => Promise<string>>(() => Promise.resolve('refunded'));
 
     const second = refundPaymentExclusively(locking, 'pay_1', refund).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(31_000);
@@ -43,7 +43,9 @@ describe('refundPaymentExclusively', () => {
   });
 
   it('returns the result of the refund', async () => {
-    await expect(refundPaymentExclusively(lockFree, 'pay_1', async () => 'refunded')).resolves.toBe('refunded');
+    await expect(refundPaymentExclusively(lockFree, 'pay_1', () => Promise.resolve('refunded'))).resolves.toBe(
+      'refunded',
+    );
   });
 
   it('passes on an error of the refund unchanged, even if it looks like a lock text', async () => {
@@ -53,7 +55,9 @@ describe('refundPaymentExclusively', () => {
   });
 
   it('answers with a conflict that tells how to retry when the refund was not started, whatever the lock says', async () => {
-    await expect(refundPaymentExclusively(lockTimedOut, 'pay_1', async () => 'refunded')).rejects.toMatchObject({
+    await expect(
+      refundPaymentExclusively(lockTimedOut, 'pay_1', () => Promise.resolve('refunded')),
+    ).rejects.toMatchObject({
       type: MedusaError.Types.CONFLICT,
       code: 'payment_refund_busy',
       message:
@@ -68,7 +72,7 @@ describe('refundPaymentExclusively', () => {
     const refused = await refundPaymentExclusively(
       { execute: () => Promise.reject(outage) },
       'pay_1',
-      async () => 'refunded',
+      () => Promise.resolve('refunded'),
       { warn },
     ).catch((error: unknown) => error);
 
@@ -87,7 +91,7 @@ describe('refundPaymentExclusively', () => {
       },
     };
 
-    await expect(refundPaymentExclusively(locking, 'pay_1', async () => 'refunded', { warn })).resolves.toBe(
+    await expect(refundPaymentExclusively(locking, 'pay_1', () => Promise.resolve('refunded'), { warn })).resolves.toBe(
       'refunded',
     );
     expect(warn.mock.calls).toEqual([
@@ -109,7 +113,7 @@ describe('refundPaymentExclusively', () => {
       executeOnce(locking, key, () => sessionsRunning, { timeout: 1 }),
     );
     await Promise.resolve();
-    const refund = vi.fn<() => Promise<string>>(async () => 'refunded');
+    const refund = vi.fn<() => Promise<string>>(() => Promise.resolve('refunded'));
 
     const refunded = await refundPaymentExclusively(locking, 'pay_1', refund);
     finishSessions?.();
