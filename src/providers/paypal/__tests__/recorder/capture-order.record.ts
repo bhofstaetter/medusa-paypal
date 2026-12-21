@@ -34,7 +34,7 @@ it('capture-order', async () => {
     await capture('capture order again');
     await step('get order captured', () => client.request('get order', 'GET', orderPath, { schema: z.unknown() }));
     const captureId =
-      captured instanceof Error ? '' : String(captured.purchase_units?.[0]?.payments?.captures?.[0]?.id);
+      captured instanceof Error ? '' : z.string().parse(captured.purchase_units?.[0]?.payments?.captures?.[0]?.id);
     await recordEvents(scenario, [id, captureId], ['CHECKOUT.ORDER.APPROVED', 'PAYMENT.CAPTURE.COMPLETED'], since);
   });
 });

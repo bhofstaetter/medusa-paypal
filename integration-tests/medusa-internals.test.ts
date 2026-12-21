@@ -1,7 +1,8 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
-import type { IEventBusModuleService, MedusaContainer } from '@medusajs/framework/types';
+import type { IEventBusModuleService, ILockingProvider, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
+import lockingPostgres from '@medusajs/medusa/locking-postgres';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
@@ -18,6 +19,7 @@ import {
   startPayPalSession,
 } from './helpers';
 import { apiOf } from './http';
+import { advisoryLocksOf } from './lock-holders';
 import { locksAndRowChangesInOrder, orderWithOpenCollection, sessionOf } from './payment-link-order';
 
 const WRITTEN_AT = new Date('2026-01-02T03:04:05Z');
@@ -102,6 +104,20 @@ medusaIntegrationTestRunner({
         missing: await sessions.list({ id: 'payses_missing' }, { select: ['id'] }),
         stored: z.array(z.object({ data: z.record(z.string(), z.unknown()) })).parse(data)[0]?.data['w4_marker'],
       }).toStrictEqual({ keys: ['object', 'object'], found: [session.id], missing: [], stored: 'set' });
+    });
+
+    it("Medusa's Postgres locking provider holds an advisory lock while it executes a job (lock-holders.ts)", async () => {
+      const container = getContainer();
+      const { baseRepository_ } = container.resolve(Modules.PAYMENT) as unknown as {
+        baseRepository_: { getFreshManager: () => unknown };
+      };
+      const [PostgresLocking] = lockingPostgres.services as (new (dependencies: object) => ILockingProvider)[];
+      const locking = PostgresLocking && new PostgresLocking({ manager: baseRepository_.getFreshManager() });
+
+      const during = await locking?.execute('w4_key', () => advisoryLocksOf(container));
+
+      expect(during).toEqual([expect.any(String)]);
+      expect(await advisoryLocksOf(container)).toEqual([]);
     });
 
     it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (helpers.ts runReconciliationJob)', async () => {
@@ -214,7 +230,7 @@ medusaIntegrationTestRunner({
       expect(await allEvents()).toStrictEqual(['write token', `delete ${sessionId}`]);
     });
 
-    it('reads created_at, captured_at and canceled_at of a payment from the table payment and misses a deleted row (authorization-void.canceled-order.test.ts, authorization-void.test.ts, reconciliation.test.ts, stored-sessions.ts)', async () => {
+    it('reads created_at, captured_at and canceled_at of a payment from the table payment and misses a deleted row (authorization-void.canceled-order.test.ts, authorization-void.test.ts, reconciliation.test.ts, session-windows.test.ts, stored-sessions.ts)', async () => {
       const { payments, paymentId, storedPayment } = await refundedPaymentOfOrder(getContainer());
       const written = { created_at: WRITTEN_AT, captured_at: WRITTEN_AT, canceled_at: WRITTEN_AT };
 

@@ -10,7 +10,6 @@ const NOW = new Date('2026-01-10T12:00:00Z');
 const agoMs = (ms: number) => new Date(NOW.getTime() - ms);
 const SESSION = 'payses_01HZ1';
 
-// A recorded Transaction Search row of that event code and status, placed on this test's session and time
 const transactionOf = (code = 'T1300', status = 'S', overrides: Partial<TransactionInfo> = {}): TransactionInfo => ({
   ...(recordedTransactionOf(code, status) as TransactionInfo),
   transaction_id: 'TX1',

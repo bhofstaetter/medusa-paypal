@@ -113,7 +113,7 @@ describe('the schemas of the PayPal answers reconciliation reads', () => {
     expect(readAnswers.length).toBeGreaterThan(20);
   });
 
-  it.each(readAnswers)('take %s as recorded, without dropping a field', (_name, schema, body) => {
+  it.each(readAnswers)('take %s as recorded', (_name, schema, body) => {
     expect(schema.parse(body)).toStrictEqual(body);
   });
 });

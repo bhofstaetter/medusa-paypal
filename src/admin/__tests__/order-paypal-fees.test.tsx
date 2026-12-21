@@ -31,9 +31,7 @@ const renderWidget = (language = 'de') => {
 
 const money = (value: string, currency_code = 'EUR') => ({ currency_code, value });
 
-// The fees PayPal sent for the recorded capture (10.50 EUR gross, 0.55 fee, 9.95 net) and its two refunds
 const { capture: breakdown, refund: REFUND1, refundRest: REFUND2 } = recordedBreakdowns;
-// Deliberately partial: PayPal lists no fee yet
 const grossOnly = { gross_amount: breakdown.gross_amount };
 
 beforeEach(() => {
@@ -100,7 +98,6 @@ describe('OrderPaypalFees', () => {
           seller_payable_breakdowns: {
             REFUND1,
             REFUND2,
-            // Deliberately partial: a refund without a fee
             REFUND3: { gross_amount: REFUND1.gross_amount },
           },
         },

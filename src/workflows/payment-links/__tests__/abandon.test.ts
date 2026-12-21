@@ -292,8 +292,8 @@ describe('abandonTargetOf of a stuck payment whose authorization is gone', () =>
   });
 });
 
-const targetWithAnswer = (body: unknown) => {
-  mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } }, { specChecked: false });
+const targetWithAnswer = (body: unknown, options?: Parameters<typeof mockPayPal>[1]) => {
+  mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } }, options);
   return abandonTargetOf(queryOfLink(), new PayPalClient('id', 'secret', 'sandbox'), 'paycol_1');
 };
 
@@ -308,6 +308,8 @@ describe('abandonTargetOf with a PayPal answer that lacks fields or has them in 
   });
 
   it('fails when PayPal answers the order with null', async () => {
-    await expect(targetWithAnswer(null)).rejects.toThrow('PayPal answered in a form the plugin cannot read');
+    await expect(targetWithAnswer(null, { specChecked: false })).rejects.toThrow(
+      'PayPal answered in a form the plugin cannot read',
+    );
   });
 });

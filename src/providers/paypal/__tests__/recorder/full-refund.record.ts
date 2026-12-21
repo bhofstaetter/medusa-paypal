@@ -25,7 +25,7 @@ it('full-refund', async () => {
         representation: true,
       }),
     );
-    const authorizationId = String(authorized.purchase_units?.[0]?.payments?.authorizations?.[0]?.id);
+    const authorizationId = z.string().parse(authorized.purchase_units?.[0]?.payments?.authorizations?.[0]?.id);
     const captured = await step('capture', () =>
       client.request('capture', 'POST', `/v2/payments/authorizations/${authorizationId}/capture`, {
         schema: z.looseObject({ id: z.string() }),

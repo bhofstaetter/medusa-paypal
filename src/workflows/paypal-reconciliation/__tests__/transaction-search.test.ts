@@ -474,13 +474,14 @@ describe('Transaction Search answers that lack fields or have them in another ty
     ['has rows that are no list', { transaction_details: 7 }],
     ['has a row that is null', { transaction_details: [null] }],
   ])('logs the page that %s', async (_name, body) => {
-    unchecked({ [searchRoute(1)]: { body } });
+    const calls = unchecked({ [searchRoute(1)]: { body } });
 
     const logs = await run([]);
 
     expect(logs).toEqual([
       'error [paypal] transaction-search failed for page 1: PayPal answered in a form the plugin cannot read',
     ]);
+    expect(paths(calls)).toEqual([searchRoute(1), historyRoute(1)]);
   });
 
   it('reports no authorization whose status PayPal sends as no text', async () => {

@@ -23,7 +23,7 @@ it('void-authorization', async () => {
         representation: true,
       }),
     );
-    const authorizationId = String(authorized.purchase_units?.[0]?.payments?.authorizations?.[0]?.id);
+    const authorizationId = z.string().parse(authorized.purchase_units?.[0]?.payments?.authorizations?.[0]?.id);
     const authorizationPath = `/v2/payments/authorizations/${authorizationId}`;
     await step('void', () => voidAuthorization(client, session_id, authorizationId));
     await step('get authorization voided', () =>

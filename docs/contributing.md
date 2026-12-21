@@ -33,7 +33,7 @@ tests read Medusa's `dist` files on purpose.
 `pnpm run test` is `vitest run --coverage && vitest run --root storefront && vitest run --root examples/storefront`. The
 first run fails when lines, functions, branches or statements are covered below 90 % (`vitest.config.mts`). Each run
 ends with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on
-2026-12-21: 2430, 25 and 65). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
+2026-12-22: 2493, 25 and 65). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
 other runs) names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines
 than tests run.
 
@@ -73,14 +73,16 @@ Tests read PayPal answers recorded from the PayPal sandbox in `src/providers/pay
 `recorded.ts` (by recording and step, or by state such as `recordedCapture('PARTIALLY_REFUNDED')`). States the sandbox
 cannot produce for an order of ours (a `PENDING` capture, a chargeback row, a valid webhook signature) live in
 `unrecordable.ts`, the file for hand-written PayPal answers, each with the reason, most built on a recorded object.
-Tests outside the provider import both through `src/providers/paypal/_testing.ts`. A test checks every recording for
-secrets, emails and account ids, and against PayPal's spec snapshot. `handwritten-payloads.test.ts` checks single lines
-for keys of a PayPal payload: an order with purchase units (`purchase_units: [{`), a payment list (`captures`,
-`authorizations` or `refunds: [{ id:`), a webhook event (`event_type: 'PAYMENT.`, `CHECKOUT.`, `CUSTOMER.` or `RISK.`),
-a fee breakdown, a signature answer (`verification_status:`) or a Transaction Search row (`transaction_event_code:`). It
-reads `*.test.ts(x)` and `_testing.ts` files under `src/` and `integration-tests/` and every `.ts` file directly in
-`integration-tests/`, skips the folders `recorder`, `recordings` and `spec`, and exempts `recorded.ts`,
-`unrecordable.ts`, `recordings.test.ts` and itself. A payload written without these keys passes it.
+Tests outside the provider import both through `src/providers/paypal/_testing.ts`. Only the admin tests read a copy,
+`src/admin/__tests__/recorded-breakdowns.json`; `src/__tests__/recorded-breakdowns.test.ts` fails when it differs from
+the recording, so update it after a new recording. A test checks every recording for secrets, emails and account ids,
+and against PayPal's spec snapshot. `handwritten-payloads.test.ts` checks single lines for keys of a PayPal payload: an
+order with purchase units (`purchase_units: [{`), a payment list (`captures`, `authorizations` or `refunds: [{ id:`), a
+webhook event (`event_type: 'PAYMENT.`, `CHECKOUT.`, `CUSTOMER.` or `RISK.`), a fee breakdown, a signature answer
+(`verification_status:`) or a Transaction Search row (`transaction_event_code:`). It reads `*.test.ts(x)` and
+`_testing.ts` files under `src/` and `integration-tests/` and every `.ts` file directly in `integration-tests/`, skips
+the folders `recorder`, `recordings` and `spec`, and exempts `recorded.ts`, `unrecordable.ts`, `recordings.test.ts` and
+itself. A payload written without these keys passes it.
 
 The spec snapshot is PayPal's OpenAPI files in `src/providers/paypal/__tests__/spec/`: orders, payments, webhooks and
 Transaction Search. `SOURCE.json` names the repository, the commit and a SHA-256 hash per file, and
