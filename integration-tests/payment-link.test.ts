@@ -1,3 +1,4 @@
+import { executeLocked } from '@bhofstaetter/medusa-paypal/paypal-checkout';
 import type { ILockingModule, IPaymentModuleService } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
@@ -15,7 +16,6 @@ import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
 } from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
-import { executeLocked } from '../.medusa/server/src/workflows/paypal-checkout/lib/execute-locked';
 import { stringContaining } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
