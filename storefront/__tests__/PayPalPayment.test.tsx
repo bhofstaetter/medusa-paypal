@@ -17,7 +17,7 @@ vi.mock('@paypal/react-paypal-js/sdk-v5', () => ({
   usePayPalScriptReducer: () => [{ isRejected: script.isRejected }, vi.fn<() => void>()],
   PayPalScriptProvider: ({ options, children }: { options: ProviderOptions; children: ReactNode }) => {
     providerOptions(options);
-    return <>{children}</>;
+    return children;
   },
   PayPalButtons: (props: {
     createOrder: () => Promise<string>;

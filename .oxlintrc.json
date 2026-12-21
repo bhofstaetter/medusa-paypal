@@ -542,14 +542,6 @@
       "rules": {
         "typescript/prefer-promise-reject-errors": "off"
       }
-    },
-    // geparkt (2): react/jsx-no-useless-fragment
-    {
-      "files": ["examples/storefront/__tests__/*.tsx", "storefront/__tests__/*.tsx"],
-      "rules": {
-        "react/jsx-no-useless-fragment": "off"
-      },
-      "plugins": ["react", "jsx-a11y"]
     }
   ],
   // every rule of the Medusa plugin except no-non-serializable-step-return and no-workflow-call-without-container: they need

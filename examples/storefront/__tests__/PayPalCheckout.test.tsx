@@ -13,7 +13,7 @@ vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ invalidate: vi.fn
 // The real PayPalPayment (vitest aliases the storefront entry to its source) runs on top of a stubbed PayPal SDK
 vi.mock('@paypal/react-paypal-js/sdk-v5', () => ({
   usePayPalScriptReducer: () => [{ isRejected: false }, vi.fn<() => void>()],
-  PayPalScriptProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  PayPalScriptProvider: ({ children }: { children: ReactNode }) => children,
   PayPalButtons: () => <p>PayPal buttons</p>,
 }));
 
