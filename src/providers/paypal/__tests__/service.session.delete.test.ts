@@ -35,8 +35,7 @@ describe('deletePayment', () => {
     expect({ calls, logged }).toEqual({ calls: [], logged: [] });
   });
 
-  // v0.3.0 cleared the mark with null after a check, and a capture whose answer was lost could land after it
-  it('asks PayPal for a session whose mark an earlier version cleared', async () => {
+  it('asks PayPal for a session whose mark v0.3.0 cleared with null, as a capture whose answer was lost could land after it', async () => {
     const calls = mockPayPal(getOrder({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
     const { service } = createService();
 
@@ -118,7 +117,6 @@ describe('deletePayment', () => {
       const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
       const { service, logged } = createService();
 
-      // Medusa's delete step ends the workflow with this error only for the code PAYMENT_SESSION_ALREADY_PAID
       await expect(service.deletePayment({ data: markedBeforePaymentRequest })).rejects.toMatchObject({
         type: MedusaError.Types.NOT_ALLOWED,
         code: MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
@@ -192,8 +190,7 @@ describe('deletePayment', () => {
     expect(logged).toEqual([]);
   });
 
-  // An order the buyer never approved answers like this once PayPal has let it expire
-  it('deletes the session of an order PayPal no longer knows', async () => {
+  it('deletes the session of an order PayPal no longer knows, as after an unapproved order expired', async () => {
     const calls = mockPayPal(getOrder(recordedReply('order-created', 'get order unknown')));
     const { service, logged } = createService();
 
@@ -203,8 +200,7 @@ describe('deletePayment', () => {
     expect({ calls: calls.length, logged }).toEqual({ calls: 1, logged: [] });
   });
 
-  // a proxy's 404 says nothing about the order; deleting the session could leave PayPal's money without one
-  it('keeps the session when a 404 that is not from PayPal comes back', async () => {
+  it('keeps the session on the 404 of a proxy, which does not say whether PayPal holds money', async () => {
     mockPayPal({});
     const proxied = globalThis.fetch;
     let reads = 0;

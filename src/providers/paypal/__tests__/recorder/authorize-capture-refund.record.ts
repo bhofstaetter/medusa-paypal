@@ -113,7 +113,6 @@ async function refundInParts(
   return { refundId, restId: rest instanceof Error ? '' : rest.id };
 }
 
-// intent AUTHORIZE: approve, authorize, capture the authorization, refund it in two parts, and PayPal's refusals on the way
 it('authorize-capture-refund', async () => {
   await recordScenario('authorize-capture-refund', async (scenario) => {
     const run = await approveAndAuthorize(scenario);

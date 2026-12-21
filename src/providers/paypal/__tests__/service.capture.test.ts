@@ -14,13 +14,12 @@ import {
   sessionData,
   stringContaining,
 } from '../_testing';
+import { authorized, getOrder } from './order-fixtures';
 import { recordedBody, recordedReply } from './recorded';
 import { captureOf, captureWithoutBreakdown } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
-const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 const withAuthorization = (status: string) =>
   order('COMPLETED', { authorizations: [authorizationAged('AUTH1', 0, status)] });
 const captureReply = { body: recordedBody('authorize-capture-refund', 'capture') };

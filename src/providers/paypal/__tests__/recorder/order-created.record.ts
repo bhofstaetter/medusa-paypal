@@ -31,7 +31,6 @@ const checkout = (unitPrice: string) => ({
   totals: { item_subtotal: unitPrice, shipping_subtotal: '0.50', discount_subtotal: '0' },
 });
 
-// An order the buyer never approved: creating, reading and updating it, and PayPal's refusals around it
 it('order-created', async () => {
   await recordScenario('order-created', async ({ client, sessionId, step }) => {
     await step('token', () => token(requiredEnv('PAYPAL_CLIENT_SECRET')), { token: true });
@@ -87,7 +86,6 @@ it('order-created', async () => {
   });
 });
 
-// The order body the provider sends with the cart's items and shipping address, intent CAPTURE
 it('order-created-with-details', async () => {
   await recordScenario('order-created-with-details', async ({ client, sessionId, step }) => {
     const service = sandboxService({ auto_capture: true });
@@ -99,7 +97,6 @@ it('order-created-with-details', async () => {
         data: { session_id, paypal_checkout: checkout('10') },
       }),
     );
-    // S3: a new amount alone on an order with items, as the plugin sent it before it added the breakdown
     await step('update amount without breakdown', () =>
       settled(
         client.request('update order', 'PATCH', `/v2/checkout/orders/${id}`, {
@@ -133,8 +130,6 @@ it('order-created-with-details', async () => {
   });
 });
 
-// The order body with the options brand_name and soft_descriptor, and what PayPal makes of a soft descriptor
-// longer than the 22 characters its answer schema allows
 it('order-created-branded', async () => {
   await recordScenario('order-created-branded', async ({ client, sessionId, step }) => {
     const service = sandboxService({ auto_capture: true, brand_name: 'Muster Shop', soft_descriptor: 'MUSTER SHOP' });
@@ -168,7 +163,6 @@ it('order-created-branded', async () => {
   });
 });
 
-// The order body with the options return_url and cancel_url, for the checkout that sends the buyer to PayPal's page
 it('order-created-redirect', async () => {
   await recordScenario('order-created-redirect', async ({ client, sessionId, step }) => {
     const service = sandboxService({

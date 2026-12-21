@@ -4,7 +4,6 @@ import { it } from 'vitest';
 import { PayPalOrder } from '../../lib/types';
 import { recordEvents, recordScenario, sandboxService, settled } from './record';
 
-// intent CAPTURE (auto_capture): approve and capture the order in one call
 it('capture-order', async () => {
   await recordScenario('capture-order', async (scenario) => {
     const { client, sessionId, step, approve } = scenario;

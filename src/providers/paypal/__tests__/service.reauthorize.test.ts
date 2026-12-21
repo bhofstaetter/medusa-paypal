@@ -1,15 +1,8 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  authorizationAged,
-  createService,
-  errorBody,
-  mockPayPal,
-  order,
-  sessionData,
-  stringContaining,
-} from '../_testing';
+import { authorizationAged, createService, errorBody, mockPayPal, order, stringContaining } from '../_testing';
+import { authorized } from './order-fixtures';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T12:00:00Z') }));
 afterEach(() => {
@@ -27,7 +20,6 @@ const reauthorizeRoute = (reply: { status?: number; body?: unknown }) => ({
   'POST /v2/payments/authorizations/AUTH1/reauthorize': reply,
 });
 const requests = (calls: { method: string; path: string }[]) => calls.map((call) => `${call.method} ${call.path}`);
-const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 
 describe('capturePayment after the honor period', () => {
   it('reauthorizes a five day old authorization and captures the new one', async () => {

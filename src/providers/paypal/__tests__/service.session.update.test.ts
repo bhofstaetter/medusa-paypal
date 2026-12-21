@@ -45,7 +45,7 @@ describe('updatePayment', () => {
     expect(result.data).toStrictEqual(data);
   });
 
-  it('keeps disable_funding in the session data', async () => {
+  it('keeps disable_funding in the session data, as the storefront may reload the session after any provider call to hide PayPal buttons', async () => {
     mockPayPal({});
     const data = sessionData({ disable_funding: ['card'] });
 
@@ -103,7 +103,6 @@ describe('updatePayment', () => {
 
   it('patches only the amount when the PayPal order lists no purchase units', async () => {
     const calls = mockPayPal({
-      // Deliberately partial: the recorded order without its purchase units
       'GET /v2/checkout/orders/ORDER1': {
         body: (({ purchase_units: _units, ...rest }) => rest)(recordedOrder('CREATED')),
       },

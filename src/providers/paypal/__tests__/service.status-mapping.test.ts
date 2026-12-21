@@ -13,6 +13,7 @@ import {
 } from '../_testing';
 import { heldPaymentOf } from '../lib/orders';
 import { PayPalOrder } from '../lib/types';
+import { authorized, getOrder } from './order-fixtures';
 import { recordedBody, recordedReply } from './recorded';
 import { captureOf, orderOf } from './unrecordable';
 
@@ -25,7 +26,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
 const captureRoute = (id: string) => ({
   [`POST /v2/payments/authorizations/${id}/capture`]: { body: recordedBody('authorize-capture-refund', 'capture') },
 });
@@ -43,7 +43,6 @@ const withoutPurchaseUnits = (status: string) => {
   return rest;
 };
 const requests = (calls: { method: string; path: string }[]) => calls.map((call) => `${call.method} ${call.path}`);
-const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 
 describe('authorizePayment on an order PayPal already settled', () => {
   it.each([

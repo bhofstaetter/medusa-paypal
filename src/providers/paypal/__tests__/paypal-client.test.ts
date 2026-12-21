@@ -99,7 +99,7 @@ describe('authenticate', () => {
     expect(calls.map((call) => call.authorization)).toEqual(['Bearer token-1', 'Bearer token-2']);
   });
 
-  it('fails with PayPal’s refusal of the credentials', async () => {
+  it('fails with PayPal’s refusal of the credentials, which the token endpoint names in error instead of name', async () => {
     const { status, body, headers } = recordedReply('order-created', 'token wrong secret');
     vi.stubGlobal('fetch', () => Promise.resolve(Response.json(body, { status, headers })));
 

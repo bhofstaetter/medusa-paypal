@@ -230,7 +230,6 @@ async function poll<T>(read: () => Promise<T | undefined>, timeoutMs = 120_000):
 const ignore = async () => {};
 const log = () => {};
 
-// The plugin's provider against the sandbox, for the requests whose body the provider builds (create order, update)
 export function sandboxService(options: {
   auto_capture: boolean;
   brand_name?: string;
@@ -265,8 +264,6 @@ type WebhookEvent = {
   resource?: { id?: string; supplementary_data?: { related_ids?: Record<string, string> } };
 };
 
-// Records PayPal's webhook events about these ids, read from the app's event list (GET /v1/notifications/webhooks-events)
-// once PayPal has created all wanted types; steps are named "event <type>"
 export async function recordEvents(
   scenario: Scenario,
   ids: string[],

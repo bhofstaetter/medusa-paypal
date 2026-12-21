@@ -60,11 +60,10 @@ describe('access token', () => {
     });
   });
 
-  it('names the authentication when PayPal refuses the credentials', async () => {
+  it('names the authentication and the "error" field of OAuth when PayPal refuses the credentials', async () => {
     const refused = recordedReply('order-created', 'token wrong secret');
     stubPayPal({ token: () => json(refused.body, refused.status) });
 
-    // OAuth errors name themselves in "error", not in "name" like the REST API's
     await expect(retrieve()).rejects.toThrow('PayPal authentication failed: 401 invalid_client');
   });
 

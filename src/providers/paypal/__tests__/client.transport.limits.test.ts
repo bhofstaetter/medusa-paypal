@@ -146,23 +146,25 @@ describe('call limits of the provider clients', () => {
     });
   });
 
-  // Medusa retries a failed webhook three times; one attempt must not hold its event worker for minutes
   it.each([
     ['retries', 49_000, 2],
     ['does not retry', 49_001, 1],
-  ])('the webhook client %s when 1 s of its 60 s budget is left after the wait', async (_name, latencyMs, requests) => {
-    const slowRefusal = async () => {
-      await new Promise((resolve) => setTimeout(resolve, latencyMs));
-      return unavailable('10')();
-    };
-    const { apiRequests } = stubPayPal({ api: [slowRefusal, json(VERIFIED)] });
+  ])(
+    'the webhook client %s when 1 s of its 60 s budget is left after the wait, so one request cannot hold the event worker of Medusa for minutes',
+    async (_name, latencyMs, requests) => {
+      const slowRefusal = async () => {
+        await new Promise((resolve) => setTimeout(resolve, latencyMs));
+        return unavailable('10')();
+      };
+      const { apiRequests } = stubPayPal({ api: [slowRefusal, json(VERIFIED)] });
 
-    const result = signedWebhook().catch((error: unknown) => error);
-    await vi.runAllTimersAsync();
-    await result;
+      const result = signedWebhook().catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      await result;
 
-    expect(apiRequests()).toHaveLength(requests);
-  });
+      expect(apiRequests()).toHaveLength(requests);
+    },
+  );
 
   // Past Medusa's 10 s cart lock (create-payment-sessions, core-flows 2.24.1) a completion may charge a voided session
   it.each([

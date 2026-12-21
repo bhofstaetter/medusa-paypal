@@ -178,7 +178,6 @@ function fieldOf(node: unknown, key: string | number): unknown {
   return typeof node === 'object' && node !== null ? Reflect.get(node, key) : undefined;
 }
 
-// Broken answers cannot be provoked in the sandbox
 export function brokenAt<T>(body: T, path: (string | number)[], value: unknown = REMOVED): T {
   const copy = structuredClone(body);
   const key = path.at(-1) ?? '';

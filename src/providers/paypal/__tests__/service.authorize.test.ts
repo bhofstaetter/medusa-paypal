@@ -13,12 +13,11 @@ import {
   receivableBreakdown,
   sessionData,
 } from '../_testing';
+import { getOrder } from './order-fixtures';
 import { recordedReply } from './recorded';
 import { captureOf, captureWithoutBreakdown, authorizationOf } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
-
-const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
 
 // The sandbox refuses with INSTRUMENT_DECLINED on request; the other issues come from PayPal's risk and limit rules
 function refused(action: string, issue: string) {

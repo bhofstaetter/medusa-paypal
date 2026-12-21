@@ -56,7 +56,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     );
   });
 
-  it('records only the excess of a refund made in PayPal while another Medusa refund is unbooked beside a failed one', async () => {
+  it('records only the excess of a refund made in PayPal while another Medusa refund is unbooked beside a failed one, as that one may be booked already with its id lost to a concurrent refund', async () => {
     mockPayPal({
       ...capturedOrderRoute(failedMedusaRefund, unbookedMedusaRefund, replacement('5.00')),
       'GET /v2/payments/refunds/REF2': { body: replacement('5.00') },

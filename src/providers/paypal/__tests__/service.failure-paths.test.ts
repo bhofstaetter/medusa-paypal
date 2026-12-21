@@ -12,6 +12,7 @@ import {
   stringContaining,
   stringMatching,
 } from '../_testing';
+import { authorized, getOrder } from './order-fixtures';
 import { recordedBody, recordedOrder, recordedReply } from './recorded';
 import { authorizationOf, captureOf, errorBody } from './unrecordable';
 
@@ -21,10 +22,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const getOrder = (body: unknown) => ({ 'GET /v2/checkout/orders/ORDER1': { body } });
 const notFound = recordedReply('order-created', 'get order unknown');
 const NOT_FOUND = '404 INVALID_RESOURCE_ID (debug id debug15)';
-const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' });
 const refundInput = (key?: string) => ({
   amount: 5,
   data: sessionData({ capture_id: 'CAP1' }),
@@ -236,7 +235,7 @@ describe('cancelPayment', () => {
     });
   });
 
-  it('voids the authorization of the data when the order lists none', async () => {
+  it('voids the authorization of the data when the order lists none, as it is then unknown whether PayPal holds anything', async () => {
     const calls = mockPayPal({
       ...getOrder(order('COMPLETED')),
       'POST /v2/payments/authorizations/AUTH9/void': { status: 204 },

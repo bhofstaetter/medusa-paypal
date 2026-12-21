@@ -5,7 +5,6 @@ import { PayPalOrder } from '../../lib/types';
 import { voidAuthorization } from '../../lib/void-authorization';
 import { recordEvents, recordScenario, sandboxService, settled } from './record';
 
-// intent AUTHORIZE: the authorization is voided, as when Medusa cancels the payment
 it('void-authorization', async () => {
   await recordScenario('void-authorization', async (scenario) => {
     const { client, sessionId, step, approve } = scenario;

@@ -39,7 +39,6 @@ function onePerKind(body: unknown): unknown {
 it('transaction-search', async () => {
   await recordScenario('transaction-search', async ({ client, step }) => {
     // A fixed past window: PayPal keeps 3 years of history, so a re-record reads the same rows and shows only format drift.
-    // It holds the sandbox account's test traffic of 2026-12 (captures, authorizations, voids, refunds).
     const end = new Date('2026-12-17T18:00:00Z');
     const window = (start: Date, page: number, until = end) =>
       `/v1/reporting/transactions?${new URLSearchParams({

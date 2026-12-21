@@ -12,8 +12,7 @@ const DisputeEvent = z.looseObject({
   resource: z.looseObject({ dispute_id: z.string().exactOptional() }).exactOptional(),
 }) satisfies z.ZodType<DisputeEvent>;
 
-// A dispute needs the buyer to open it in PayPal's resolution center, which no API does: open one by hand on a captured
-// order of the plugin, then record that order and the CUSTOMER.DISPUTE.CREATED event PayPal sent for it.
+// Opening a dispute by API needs the scope DISPUTE_CREATE, which only PayPal can enable: docs/contributing.md
 it.skipIf(!process.env['PAYPAL_DISPUTED_ORDER_ID'])('dispute-hold', async () => {
   const orderId = requiredEnv('PAYPAL_DISPUTED_ORDER_ID');
   const eventId = requiredEnv('PAYPAL_DISPUTE_EVENT_ID');

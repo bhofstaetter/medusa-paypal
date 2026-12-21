@@ -57,19 +57,18 @@ describe('validateOptions brand_name', () => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).not.toThrow();
   });
 
-  // An emoji counts as two characters, as PayPal may count them; control characters are refused
   it.each([
-    '',
-    'a'.repeat(128),
-    '🛒'.repeat(64),
-    'Muster\nShop',
-    'Muster\rShop',
-    'Muster\tShop',
-    'a\u0000b',
-    'a\u0085b',
-    5,
-    null,
-  ])('refuses %j', (brand_name) => {
+    ['an empty name', ''],
+    ['128 characters', 'a'.repeat(128)],
+    ['64 emojis, as PayPal may count each as two characters', '🛒'.repeat(64)],
+    ['the control character LF', 'Muster\nShop'],
+    ['the control character CR', 'Muster\rShop'],
+    ['the control character TAB', 'Muster\tShop'],
+    ['the control character NUL', 'a\u0000b'],
+    ['the control character NEL', 'a\u0085b'],
+    ['a number', 5],
+    ['null', null],
+  ])('refuses %s', (_name, brand_name) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).toThrow(
       objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
     );

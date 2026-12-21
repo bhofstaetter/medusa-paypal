@@ -7,7 +7,6 @@ import { medusaRefundCustomIdOf } from '../../lib/refunds';
 import { PayPalOrder } from '../../lib/types';
 import { recordScenario, sandboxService, settled } from './record';
 
-// intent AUTHORIZE: the whole captured amount is refunded in one refund, then PayPal's answer to a second refund
 it('full-refund', async () => {
   await recordScenario('full-refund', async (scenario) => {
     const { client, sessionId, step, approve, alias } = scenario;
