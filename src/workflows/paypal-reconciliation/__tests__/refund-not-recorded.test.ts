@@ -68,17 +68,17 @@ describe('refund-not-recorded alert', () => {
 
     await alertKindsAfterReconciling([{ id: 'R1', status: 'COMPLETED' }, refundAt('R2', '1.00', 'PENDING')]);
 
-    expect(inputs).toMatchObject([
-      { input: { idempotency_key: expect.stringMatching(/^paypal-refund:R1/), amount: 0 } },
-    ]);
+    const idempotencyKey: unknown = expect.stringMatching(/^paypal-refund:R1/);
+    expect(inputs).toMatchObject([{ input: { idempotency_key: idempotencyKey, amount: 0 } }]);
   });
 
   it('alerts with the refund amount still unrecorded', async () => {
+    const ids: unknown = expect.objectContaining({ session_id: 'payses_1', payment_id: 'pay_1', capture_id: 'CAP1' });
     expect(await alertKindsAfterReconciling([refundAt('R1', '2.00'), refundAt('R2', '1.00', 'PENDING')])).toEqual([
       {
         kind: 'refund-not-recorded',
         reference: 'payses_1',
-        ids: expect.objectContaining({ session_id: 'payses_1', payment_id: 'pay_1', capture_id: 'CAP1' }),
+        ids,
         amount: { currency_code: 'EUR', value: '1.00' },
       },
     ]);

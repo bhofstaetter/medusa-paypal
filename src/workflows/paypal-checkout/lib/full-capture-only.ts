@@ -1,28 +1,29 @@
-import type { BigNumberInput, RemoteQueryFunction } from '@medusajs/framework/types';
+import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
+import { QueriedMoney } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
-type PaymentToCapture = {
-  provider_id: string;
-  amount: BigNumberInput;
-  captures?: ({ amount: BigNumberInput } | null)[] | null;
-};
+const PaymentToCapture = z.object({
+  provider_id: z.string().nullish(),
+  amount: QueriedMoney,
+  captures: z.array(z.object({ amount: QueriedMoney }).nullable()).nullish(),
+});
 
 async function findPaymentToCapture(
   query: Pick<RemoteQueryFunction, 'graph'>,
   paymentId: string,
-): Promise<PaymentToCapture> {
+): Promise<z.infer<typeof PaymentToCapture>> {
   const { data } = await query.graph({
     entity: 'payment',
     fields: ['id', 'provider_id', 'amount', 'captures.amount'],
     filters: { id: paymentId },
   });
-  const [payment] = data;
-  if (!payment) {
+  if (!data[0]) {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, `Payment ${paymentId} not found`);
   }
-  return payment;
+  return PaymentToCapture.parse(data[0]);
 }
 
 export async function assertPayPalCaptureIsFull(

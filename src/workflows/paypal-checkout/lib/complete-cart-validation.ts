@@ -1,6 +1,6 @@
 import type { completeCartWorkflow } from '@medusajs/medusa/core-flows';
 
-import { assertPayPalSessionsMatchCart } from './payment-matches-cart';
+import { CartToComplete, assertPayPalSessionsMatchCart } from './payment-matches-cart';
 
 type ValidateHookArgs = Parameters<Parameters<typeof completeCartWorkflow.hooks.validate>[0]>;
 
@@ -14,7 +14,7 @@ export function addCompleteCartValidation(validation: CompleteCartValidation): v
 }
 
 export async function validateCartCompletion(...args: ValidateHookArgs): Promise<void> {
-  assertPayPalSessionsMatchCart(args[0].cart);
+  assertPayPalSessionsMatchCart(CartToComplete.parse(args[0].cart));
   for (const validation of validations) {
     // oxlint-disable-next-line no-await-in-loop -- in registration order, the first refusal wins
     await validation(...args);

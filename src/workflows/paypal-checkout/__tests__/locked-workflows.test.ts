@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 
 import { WorkflowManager } from '@medusajs/framework/orchestration';
+import { z } from '@medusajs/framework/zod';
 import {
   authorizePaymentSessionForOrderWorkflowId,
   cancelOrderWorkflowId,
@@ -87,6 +88,7 @@ const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'))
 const coreFlowsDist = dirname(createRequire(join(medusaRoot, 'package.json')).resolve('@medusajs/core-flows'));
 const CART_OR_PAYMENT_COLLECTION = /Modules\.CART\b|payment_collection_id/;
 const SCANNED_DOMAINS = new Set(['cart', 'line-item', 'payment-collection', 'payment', 'common']);
+const ModuleExports = z.record(z.string(), z.unknown());
 const filesOf = (kind: 'steps' | 'workflows') =>
   readdirSync(coreFlowsDist).flatMap((domain) => {
     const folder = join(coreFlowsDist, domain, kind);
@@ -100,12 +102,12 @@ const CART_AND_PAYMENT_WORKFLOWS = [
   ...new Set(
     filesOf('workflows')
       .filter(({ domain, source }) => SCANNED_DOMAINS.has(domain) || CART_OR_PAYMENT_COLLECTION.test(source))
-      .flatMap(({ path }): unknown[] => Object.values(nodeRequire(path)))
+      .flatMap(({ path }) => Object.values(ModuleExports.parse(nodeRequire(path))))
       .flatMap((exported) => {
         // an exported workflow is a function with getName(); ids, steps and helpers are not
         const name: unknown =
           typeof exported === 'function' && 'getName' in exported && typeof exported.getName === 'function'
-            ? exported.getName()
+            ? Reflect.apply(exported.getName, exported, [])
             : undefined;
         return typeof name === 'string' ? [name] : [];
       }),
@@ -162,8 +164,16 @@ const LINK_PRODUCTS_ONLY = new Set([
 
 const LINK_WORKFLOW_CALL = /(createLinks|batchLinks|updateLinks|dismissLinks)Workflow/;
 
+const workflowManager: unknown = WorkflowManager;
+const callWorkflowManager = (method: 'getWorkflow' | 'getWorkflows', ...args: string[]): unknown => {
+  const call: unknown = typeof workflowManager === 'function' ? Reflect.get(workflowManager, method) : undefined;
+  return typeof call === 'function' ? Reflect.apply(call, workflowManager, args) : undefined;
+};
+const RegisteredWorkflow = z.object({ flow_: z.unknown() });
+const registeredWorkflows = () => z.map(z.string(), RegisteredWorkflow).parse(callWorkflowManager('getWorkflows'));
+
 const workflowsRunning = (seeds: string[]) => {
-  const flows = [...WorkflowManager.getWorkflows()].map(
+  const flows = [...registeredWorkflows()].map(
     // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
     ([id, workflow]) => [id, JSON.stringify(workflow.flow_)] as const,
   );
@@ -252,7 +262,7 @@ describe('locked workflows follow Medusa', () => {
 
   // a workflow elsewhere that runs a cart or payment collection step without naming the module itself
   it('rejects every workflow that runs a core-flows step writing a cart or a payment collection, except the open ones', () => {
-    const withStep = [...WorkflowManager.getWorkflows()]
+    const withStep = [...registeredWorkflows()]
       .filter(([, workflow]) =>
         // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
         CART_OR_PAYMENT_COLLECTION_STEPS.some((step) => JSON.stringify(workflow.flow_).includes(`"${step}"`)),
@@ -321,7 +331,7 @@ describe('locked workflows follow Medusa', () => {
   });
 
   it('locks only ids that Medusa or the plugin still registers', () => {
-    expect(LOCKED_WORKFLOW_IDS.filter((id) => !WorkflowManager.getWorkflows().has(id) || !isLocked(id))).toEqual([]);
+    expect(LOCKED_WORKFLOW_IDS.filter((id) => !registeredWorkflows().has(id) || !isLocked(id))).toEqual([]);
   });
 
   // complete-cart runs the plugin's validate hook itself and skips only the funding-source middleware, whose "paid with"
@@ -370,8 +380,9 @@ describe('locked workflows follow Medusa', () => {
   });
 
   it('knows every payment step of cancel-order, so a new money step in Medusa shows up here', () => {
+    const cancelOrder = RegisteredWorkflow.optional().parse(callWorkflowManager('getWorkflow', cancelOrderWorkflowId));
     // oxlint-disable-next-line no-underscore-dangle -- Medusa legt den Step-Baum eines Workflows nur in flow_ ab
-    const flow = JSON.stringify(WorkflowManager.getWorkflow(cancelOrderWorkflowId)?.flow_);
+    const flow = JSON.stringify(cancelOrder?.flow_);
     const paymentActions = [...flow.matchAll(/"action":"([^"]*)"/g)]
       .map(([, action]) => action)
       .filter((action) => /payment|refund|capture/.test(action ?? ''));

@@ -27,6 +27,8 @@ import {
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
 
 const CaptureBody = z.object({ amount: z.number().optional() });
+const PaymentRows = z.array(z.object({ provider_id: z.unknown().optional() }));
+const CollectionRows = z.array(z.object({ cart: z.object({ id: z.unknown().optional() }).nullish() }));
 const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(), z.unknown()).optional() });
 // what the refund of a canceled order takes from the request, after Medusa's authentication and body validator
 export const RefundRequest = z.object({
@@ -139,7 +141,7 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
       const headers = res.getHeaders();
       // the restore never rejects (a failed restore is logged); a throwing end must not become an unhandled rejection
       void restoreCollectionAmountOfCart(deps, cartId)
-        .then(() => {
+        .then((): unknown => {
           // a later answer that already wrote its head owns the response: end it without the held body
           if (res.headersSent) {
             return end();
@@ -208,7 +210,7 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
     fields: ['provider_id'],
     filters: { id: paymentId },
   });
-  if (payments[0]?.provider_id !== PAYPAL_PROVIDER_ID) {
+  if (PaymentRows.parse(payments)[0]?.provider_id !== PAYPAL_PROVIDER_ID) {
     next();
     return;
   }
@@ -245,7 +247,8 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
           fields: req.queryConfig.fields,
           filters: { id: paymentId },
         });
-        res.status(200).json({ payment: data[0] });
+        const payment: unknown = data[0];
+        res.status(200).json({ payment });
       },
       req.scope.resolve(ContainerRegistrationKeys.LOGGER),
     );
@@ -268,7 +271,7 @@ async function lockCartlessCollectionUntilAnswered(req: MedusaRequest, res: Medu
     fields: ['cart.id'],
     filters: { id: req.params['id'] ?? '' },
   });
-  if (data[0]?.cart?.id) {
+  if (CollectionRows.parse(data)[0]?.cart?.id) {
     next();
     return;
   }

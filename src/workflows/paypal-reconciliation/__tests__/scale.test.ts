@@ -18,8 +18,11 @@ const CHANGED = 20;
 const LATENCY_MS = 5;
 
 type Row = Record<string, unknown>;
-const capturedOrder = { order: { id: 'order_1', transactions: [{ reference: 'capture', reference_id: 'capt_1' }] } };
-const noOrder = { order: null };
+const capturedOrder = {
+  id: 'pay_col_1',
+  order: { id: 'order_1', transactions: [{ reference: 'capture', reference_id: 'capt_1' }] },
+};
+const noOrder = { id: 'pay_col_1', order: null };
 const none: never[] = [];
 
 function shop() {

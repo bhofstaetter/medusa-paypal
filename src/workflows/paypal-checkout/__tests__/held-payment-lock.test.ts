@@ -68,11 +68,9 @@ describe('assertPayPalHoldsNoPaymentOf', () => {
     async (status) => {
       const { deps } = depsOf(cartWith(session()), payPalWithCapture(status));
 
-      await expect(assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1')).rejects.toMatchObject({
-        type: 'not_allowed',
-        code: 'paypal_payment_held',
-        message: expect.stringContaining('PayPal already holds a payment for this cart'),
-      });
+      const refusal = assertPayPalHoldsNoPaymentOf(deps, 'cart', 'cart_1');
+      await expect(refusal).rejects.toMatchObject({ type: 'not_allowed', code: 'paypal_payment_held' });
+      await expect(refusal).rejects.toThrow('PayPal already holds a payment for this cart');
     },
   );
 

@@ -63,7 +63,7 @@ type SessionRow = {
   created_at: string;
   data: object;
   payment: null;
-  payment_collection: { order: { id: string } | null };
+  payment_collection: { id: string; order: { id: string } | null };
 };
 // Older than every window that reads sessions without Transaction Search
 const OLD_SESSION_HOURS = 100 * 24 + 5;
@@ -72,7 +72,7 @@ const sessionRow = (id: string, orderId: string | null = null, createdHoursAgo =
   created_at: hoursAgo(createdHoursAgo),
   data: { paypal_order_id: 'ORDER1' },
   payment: null,
-  payment_collection: { order: orderId === null ? null : { id: orderId } },
+  payment_collection: { id: 'pay_col_1', order: orderId === null ? null : { id: orderId } },
 });
 
 const sessionQueries: unknown[] = [];

@@ -1,8 +1,12 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
+import { Metadata } from './query-schemas';
 import { isPaymentLinkCollection } from './token';
+
+const CollectionOfCart = z.object({ cart: z.unknown().optional(), metadata: Metadata }).optional();
 
 // A new store session replaces the sessions of the collection, so nobody may touch a link collection;
 // other providers may still pay order collections without link, as in plain Medusa
@@ -16,7 +20,7 @@ export async function assertStoreSessionIsAllowed(
     fields: ['cart.id', 'metadata'],
     filters: { id: paymentCollectionId },
   });
-  const [collection] = data;
+  const collection = CollectionOfCart.parse(data[0]);
   if (!collection) {
     return;
   }

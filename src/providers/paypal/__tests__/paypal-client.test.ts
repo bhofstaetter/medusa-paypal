@@ -2,7 +2,16 @@ import { errorHandler } from '@medusajs/framework/http';
 import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { authorizationAged, capturedOrderRoute, createService, mockPayPal, order, sessionData } from '../_testing';
+import {
+  authorizationAged,
+  capturedOrderRoute,
+  createService,
+  mockPayPal,
+  objectContaining,
+  order,
+  sessionData,
+  stringContaining,
+} from '../_testing';
 import { PayPalClient } from '../client';
 import { recordedBody, recordedEvent, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
@@ -143,7 +152,7 @@ describe('response parsing', () => {
   it('reports an HTML success page as an invalid response', async () => {
     stubPayPal({ body: '<html>proxy</html>' });
 
-    await expect(retrieve()).rejects.toMatchObject({ message: expect.stringContaining('INVALID_JSON_RESPONSE') });
+    await expect(retrieve()).rejects.toMatchObject({ message: stringContaining('INVALID_JSON_RESPONSE') });
   });
 
   it('reports an HTML error page with its status', async () => {
@@ -201,7 +210,7 @@ describe('retries', () => {
   });
 
   it.each([
-    ['retries', '4', { data: expect.objectContaining({ paypal_order_id: 'ORDER1' }) }, 3],
+    ['retries', '4', { data: objectContaining({ paypal_order_id: 'ORDER1' }) }, 3],
     ['gives up', '5', { httpStatus: 429 }, 2],
   ])(
     '%s a provider read at 3 s of its 8 s budget when the next wait is %s s',
@@ -215,7 +224,7 @@ describe('retries', () => {
 
       await vi.runAllTimersAsync();
       expect({ result: await result, calls: calls.length }).toEqual({
-        result: expect.objectContaining(outcome),
+        result: objectContaining(outcome),
         calls: requests,
       });
     },
@@ -324,7 +333,7 @@ describe('Medusa error handler', () => {
       status: 500,
       body: {
         type: MedusaError.Types.UNEXPECTED_STATE,
-        message: expect.stringContaining('INSTRUMENT_DECLINED (debug id debug6)'),
+        message: stringContaining('INSTRUMENT_DECLINED (debug id debug6)'),
       },
     });
   });
@@ -336,7 +345,7 @@ describe('debug id', () => {
 
     await expect(retrieve()).rejects.toMatchObject({
       debugId: 'abc123',
-      message: expect.stringContaining('debug id abc123'),
+      message: stringContaining('debug id abc123'),
     });
   });
 

@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, mockPayPal, receivableBreakdown, sessionData } from '../_testing';
+import { createService, mockPayPal, objectContaining, receivableBreakdown, sessionData } from '../_testing';
 import { PayPalProviderService } from '../lib/service';
 import { recordedBody, recordedOrder } from './recorded';
 
@@ -99,7 +99,7 @@ describe('validateOptions retrieve_fields', () => {
 
   it('refuses a value that is not a list', () => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, retrieve_fields: 'payer.email_address' })).toThrow(
-      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+      objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
     );
   });
 
@@ -124,7 +124,7 @@ describe('validateOptions retrieve_fields', () => {
     [['A'.repeat(100)], `${JSON.stringify('A'.repeat(100)).slice(0, 60)}…`],
   ])('refuses %j and names the entry', (retrieve_fields, entry) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, retrieve_fields })).toThrow(
-      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message: `${message}; invalid entry: ${entry}` }),
+      objectContaining({ type: MedusaError.Types.INVALID_DATA, message: `${message}; invalid entry: ${entry}` }),
     );
   });
 });

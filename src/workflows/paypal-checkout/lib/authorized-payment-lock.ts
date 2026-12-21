@@ -1,5 +1,6 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import {
   addShippingMethodToCartWorkflowId,
   addToCartWorkflowId,
@@ -44,7 +45,30 @@ import { REFUND_OF_CANCELED_ORDER_WORKFLOW_ID } from './canceled-order-refund';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
-type OrderPayment = { provider_id: string; captured_at?: string | Date | null; canceled_at?: string | Date | null };
+const OrderIdRow = z.object({ order_id: z.string().nullish() }).optional();
+const OrderPaymentsRow = z
+  .object({
+    payment_collections: z
+      .array(
+        z
+          .object({
+            payments: z
+              .array(
+                z
+                  .object({
+                    provider_id: z.string().nullish(),
+                    captured_at: z.unknown().optional(),
+                    canceled_at: z.unknown().optional(),
+                  })
+                  .nullable(),
+              )
+              .nullish(),
+          })
+          .nullable(),
+      )
+      .nullish(),
+  })
+  .optional();
 
 export type OrderEditTarget = 'order' | 'order_claim' | 'order_exchange' | 'return';
 
@@ -53,7 +77,7 @@ export async function findOrderIdOf(query: Query, target: OrderEditTarget, id: s
     return id;
   }
   const { data } = await query.graph({ entity: target, fields: ['order_id'], filters: { id } });
-  return data[0]?.order_id ?? undefined;
+  return OrderIdRow.parse(data[0])?.order_id ?? undefined;
 }
 
 export async function assertOrderPayPalPaymentIsCaptured(query: Query, orderId: string): Promise<void> {
@@ -67,12 +91,11 @@ export async function assertOrderPayPalPaymentIsCaptured(query: Query, orderId: 
     ],
     filters: { id: orderId },
   });
-  const payments = (data[0]?.payment_collections ?? []).flatMap(
-    (collection: { payments?: (OrderPayment | null)[] } | null) => collection?.payments ?? [],
+  const payments = (OrderPaymentsRow.parse(data[0])?.payment_collections ?? []).flatMap(
+    (collection) => collection?.payments ?? [],
   );
   const onlyAuthorized = payments.some(
-    (payment: OrderPayment | null) =>
-      payment?.provider_id === PAYPAL_PROVIDER_ID && !payment.captured_at && !payment.canceled_at,
+    (payment) => payment?.provider_id === PAYPAL_PROVIDER_ID && !payment.captured_at && !payment.canceled_at,
   );
   if (onlyAuthorized) {
     throw new MedusaError(

@@ -1,10 +1,13 @@
 import type { ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
+import { z } from '@medusajs/framework/zod';
 
 import { executeLocked } from './execute-locked';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 
 const LOCK_TIMEOUT_SECONDS = 30;
+
+const CollectionCartRow = z.object({ cart: z.object({ id: z.string().nullish() }).nullish() }).optional();
 
 // The one key every plugin side locks a collection with: completeCartWorkflow and processPaymentWorkflow lock the bare
 // cart id; Medusa locks no payment collection id (core-flows 2.24.1, 2.25.0), so one without cart takes a plugin key
@@ -14,7 +17,7 @@ export async function completionLockKeyOf(query: Query, paymentCollectionId: str
     fields: ['cart.id'],
     filters: { id: paymentCollectionId },
   });
-  return data[0]?.cart?.id ?? `paypal:payment-collection:${paymentCollectionId}`;
+  return CollectionCartRow.parse(data[0])?.cart?.id ?? `paypal:payment-collection:${paymentCollectionId}`;
 }
 
 export async function withCompletionOfCollectionLocked<T>(

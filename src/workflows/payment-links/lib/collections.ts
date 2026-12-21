@@ -1,32 +1,79 @@
-import type { BigNumberInput, RemoteQueryFunction } from '@medusajs/framework/types';
+import type { RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError, PaymentSessionStatus } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
+import { QueriedMoney } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import { paymentLinkConflict, paymentLinkRefusal } from './conflict';
 import { paymentLinkItemsOf } from './items';
+import { Metadata } from './query-schemas';
 import { paymentLinkStatusOf } from './status';
 import type { PaymentLinkStatus } from './status';
 import { PAYMENT_LINK_TOKEN_KEY, isPaymentLinkToken, paymentLinkUrl } from './token';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 
-type PaymentLinkSession = {
-  id: string;
-  provider_id: string;
-  status: string;
-  amount: BigNumberInput;
-  currency_code: string;
-  data?: Record<string, unknown> | null;
-};
+const PaymentLinkSessionRow = z.object({
+  id: z.string(),
+  provider_id: z.string(),
+  status: z.string(),
+  amount: QueriedMoney,
+  currency_code: z.string(),
+  data: Metadata,
+});
 
-export type PaymentLinkCollection = {
-  id: string;
-  status: string;
-  amount: BigNumberInput;
-  currency_code: string;
-  metadata?: Record<string, unknown> | null;
-  payment_sessions?: (PaymentLinkSession | null)[] | null;
-};
+type PaymentLinkSession = z.infer<typeof PaymentLinkSessionRow>;
+
+const PaymentLinkCollectionRow = z.object({
+  id: z.string(),
+  status: z.string(),
+  amount: QueriedMoney,
+  currency_code: z.string(),
+  metadata: Metadata,
+  payment_sessions: z.array(PaymentLinkSessionRow.nullable()).nullish(),
+});
+
+export type PaymentLinkCollection = z.infer<typeof PaymentLinkCollectionRow>;
+
+// the found collection goes on as Medusa returned it, with every key and the same object
+const PaymentLinkCollectionRef = z.custom<PaymentLinkCollection>(
+  (value) => PaymentLinkCollectionRow.safeParse(value).success,
+);
+
+const OrderWithCollections = z
+  .object({
+    is_draft_order: z.boolean().nullish(),
+    payment_collections: z.array(PaymentLinkCollectionRef.nullable()).nullish(),
+  })
+  .optional();
+
+const CollectionWithOrderRow = PaymentLinkCollectionRow.extend({
+  order: z.object({ id: z.string(), is_draft_order: z.boolean().nullish() }).nullish(),
+});
+
+const CollectionWithOrder = z
+  .custom<z.infer<typeof CollectionWithOrderRow>>((value) => CollectionWithOrderRow.safeParse(value).success)
+  .optional();
+
+const CollectionLink = z.object({ metadata: Metadata, amount: QueriedMoney.nullish() }).optional();
+
+const OrderView = z
+  .object({
+    display_id: z.number().nullish(),
+    items: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            title: z.string().nullish(),
+            quantity: z.number().nullish(),
+            total: QueriedMoney.nullish(),
+          })
+          .nullable(),
+      )
+      .nullish(),
+  })
+  .optional();
 
 const COLLECTION_FIELDS = [
   'id',
@@ -56,10 +103,11 @@ export async function findOpenCollectionOfOrderIfAny(
     filters: { id: orderId },
   });
   // Deleting a draft order unlinks its collections without a lock or a look at PayPal (delete-draft-order.js)
-  if (data[0]?.is_draft_order) {
+  const order = OrderWithCollections.parse(data[0]);
+  if (order?.is_draft_order) {
     return undefined;
   }
-  const collections: (PaymentLinkCollection | null)[] = data[0]?.payment_collections ?? [];
+  const collections = order?.payment_collections ?? [];
   return (
     collections.find(
       (collection) =>
@@ -109,8 +157,7 @@ export async function findCollectionByToken(
     fields: [...COLLECTION_FIELDS, 'order.id', 'order.is_draft_order'],
     filters: { id: collectionId },
   });
-  const collection: (PaymentLinkCollection & { order?: { id: string; is_draft_order?: boolean } | null }) | undefined =
-    data[0];
+  const collection = CollectionWithOrder.parse(data[0]);
   const orderId = collection?.order?.is_draft_order ? undefined : collection?.order?.id;
   const status = collection && paymentLinkStatusOf(collection.status);
   if (!orderId || !status || !isPaymentLinkToken(collection.metadata?.[PAYMENT_LINK_TOKEN_KEY], token)) {
@@ -125,13 +172,14 @@ export async function paymentLinkOfCollection(query: Query, collectionId: string
     fields: ['metadata', 'amount'],
     filters: { id: collectionId },
   });
-  const token: unknown = data[0]?.metadata?.[PAYMENT_LINK_TOKEN_KEY];
+  const link = CollectionLink.parse(data[0]);
+  const token = link?.metadata?.[PAYMENT_LINK_TOKEN_KEY];
   if (typeof token !== 'string' || token === '') {
     throw notFound();
   }
   return {
     url: paymentLinkUrl(collectionId, token, storefrontUrl),
-    amount: Number(MathBN.convert(data[0]?.amount ?? 0).toString()),
+    amount: Number(MathBN.convert(link?.amount ?? 0).toString()),
   };
 }
 
@@ -157,7 +205,7 @@ export async function paymentLinkViewOf(query: Query, collectionId: string, toke
     fields: ['display_id', 'currency_code', 'total', 'items.id', 'items.title', 'items.quantity', 'items.total'],
     filters: { id: orderId },
   });
-  const order = data[0];
+  const order = OrderView.parse(data[0]);
   return {
     order_display_id: order?.display_id,
     currency_code: collection.currency_code,

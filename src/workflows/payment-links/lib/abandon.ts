@@ -1,30 +1,36 @@
-import type { BigNumberInput } from '@medusajs/framework/types';
+import { z } from '@medusajs/framework/zod';
 
 import { holdsNoMoney } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
+import { QueriedMoney } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import { paymentLinkRefusal } from './conflict';
+import { Metadata } from './query-schemas';
 import { isPaymentLinkCollection } from './token';
 
-type Dated = string | Date | null | undefined;
+export const AbandonableCollectionRow = z.object({
+  id: z.string(),
+  status: z.string(),
+  amount: QueriedMoney,
+  currency_code: z.string(),
+  metadata: Metadata,
+  cart: z.object({ id: z.string() }).nullish(),
+  payments: z
+    .array(
+      z
+        .object({
+          id: z.string(),
+          provider_id: z.string(),
+          captured_at: z.unknown().optional(),
+          canceled_at: z.unknown().optional(),
+          data: Metadata,
+        })
+        .nullable(),
+    )
+    .nullish(),
+});
 
-export type AbandonableCollection = {
-  id: string;
-  status: string;
-  amount: BigNumberInput;
-  currency_code: string;
-  metadata?: Record<string, unknown> | null;
-  cart?: { id: string } | null;
-  payments?:
-    | ({
-        id: string;
-        provider_id: string;
-        captured_at?: Dated;
-        canceled_at?: Dated;
-        data?: Record<string, unknown> | null;
-      } | null)[]
-    | null;
-};
+export type AbandonableCollection = z.infer<typeof AbandonableCollectionRow>;
 
 const CAPTURED_AUTHORIZATIONS = new Set(['CAPTURED', 'PARTIALLY_CAPTURED']);
 const LIVE_AUTHORIZATIONS = new Set(['CREATED', 'PENDING']);

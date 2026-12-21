@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 
 import { getHttpResponseFromError } from '@medusajs/framework/http';
 import { WorkflowManager } from '@medusajs/framework/orchestration';
+import type { WorkflowDefinition } from '@medusajs/framework/orchestration';
 import {
   ContainerRegistrationKeys,
   MedusaError,
@@ -26,7 +27,20 @@ const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
 const coreFlowsRoot = dirname(createRequire(join(medusaRoot, 'package.json')).resolve('@medusajs/core-flows'));
 const sourceOf = (path: string) => readFileSync(join(coreFlowsRoot, path), 'utf8');
-const stepIdsOf = (workflowName: string) => [...(WorkflowManager.getWorkflow(workflowName)?.handlers_.keys() ?? [])];
+type WorkflowRegistry = { getWorkflow: (id: string) => WorkflowDefinition | undefined };
+const isWorkflowRegistry = (value: unknown): value is WorkflowRegistry =>
+  (typeof value === 'object' || typeof value === 'function') &&
+  value !== null &&
+  'getWorkflow' in value &&
+  typeof value.getWorkflow === 'function';
+const manager: unknown = WorkflowManager;
+const workflowOf = (id: string) => {
+  if (!isWorkflowRegistry(manager)) {
+    throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'WorkflowManager has no getWorkflow');
+  }
+  return manager.getWorkflow(id);
+};
+const stepIdsOf = (workflowName: string) => [...(workflowOf(workflowName)?.handlers_.keys() ?? [])];
 
 describe('exports of @medusajs/medusa/core-flows that the plugin imports', () => {
   it.each([
@@ -79,7 +93,7 @@ describe('exports of @medusajs/medusa/core-flows that the plugin imports', () =>
       confirmDraftOrderEditWorkflowId: 'confirm-draft-order-edit',
       requestDraftOrderEditId: 'request-draft-order-edit',
     });
-    expect(WorkflowManager.getWorkflow('cancel-payment-collection')).toBeDefined();
+    expect(workflowOf('cancel-payment-collection')).toBeDefined();
   });
 });
 

@@ -1,7 +1,7 @@
 import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, mockPayPal } from '../_testing';
+import { createService, mockPayPal, stringMatching } from '../_testing';
 import { recordedEvent, recordedReply } from './recorded';
 import { VERIFIED } from './unrecordable';
 
@@ -276,7 +276,7 @@ describe('getWebhookActionAndData', () => {
 
     expect({ result, logged }).toEqual({
       result: { action: PaymentActions.NOT_SUPPORTED },
-      logged: [expect.stringMatching(/^\[paypal\] Reconcile event failed: /)],
+      logged: [stringMatching(/^\[paypal\] Reconcile event failed: /)],
     });
   });
 
@@ -341,7 +341,7 @@ describe('getWebhookActionAndData', () => {
 
     expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
     expect(logged).toEqual([
-      expect.stringMatching(/^\[paypal\] ALERT webhook /),
+      stringMatching(/^\[paypal\] ALERT webhook /),
       '[paypal] Alert event failed: event bus down',
     ]);
   });

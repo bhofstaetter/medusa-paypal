@@ -1,6 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
+import { objectContaining } from '../_testing';
 import provider from '../index';
 import { PayPalProviderService } from '../lib/service';
 
@@ -32,7 +33,7 @@ describe('validateOptions', () => {
 
   it.each(['false', 'true', '', 0, 1, null])('refuses auto_capture %j', (auto_capture) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, auto_capture })).toThrow(
-      expect.objectContaining({
+      objectContaining({
         type: MedusaError.Types.INVALID_DATA,
         message: 'PayPal option "auto_capture" must be true or false; read an environment variable with flagOf',
       }),
@@ -41,7 +42,7 @@ describe('validateOptions', () => {
 
   it.each(['staging', '', 'Sandbox'])('refuses the environment "%s"', (environment) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, environment })).toThrow(
-      expect.objectContaining({
+      objectContaining({
         type: MedusaError.Types.INVALID_DATA,
         message: 'PayPal option "environment" must be sandbox or production',
       }),
@@ -70,7 +71,7 @@ describe('validateOptions brand_name', () => {
     null,
   ])('refuses %j', (brand_name) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, brand_name })).toThrow(
-      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+      objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
     );
   });
 });
@@ -85,7 +86,7 @@ describe('validateOptions soft_descriptor', () => {
 
   it.each(['', 'a'.repeat(23), 'Café', 'Shop & Co', 'Shop_1', 'Shop\n', 5, null])('refuses %j', (soft_descriptor) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, soft_descriptor })).toThrow(
-      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+      objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
     );
   });
 });
@@ -122,7 +123,7 @@ describe('validateOptions disable_funding', () => {
     'refuses %j',
     (disable_funding) => {
       expect(() => PayPalProviderService.validateOptions({ ...valid, disable_funding })).toThrow(
-        expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+        objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
       );
     },
   );
@@ -192,7 +193,7 @@ describe('validateOptions return_url and cancel_url', () => {
     ['data:text/html,hi', cancel_url],
   ])('refuses %j with %j', (return_url, cancel) => {
     expect(() => PayPalProviderService.validateOptions({ ...valid, return_url, cancel_url: cancel })).toThrow(
-      expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
+      objectContaining({ type: MedusaError.Types.INVALID_DATA, message }),
     );
   });
 });

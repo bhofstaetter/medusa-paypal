@@ -1,7 +1,15 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { authorizationAged, createService, errorBody, mockPayPal, order, sessionData } from '../_testing';
+import {
+  authorizationAged,
+  createService,
+  errorBody,
+  mockPayPal,
+  order,
+  sessionData,
+  stringContaining,
+} from '../_testing';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T12:00:00Z') }));
 afterEach(() => {
@@ -61,9 +69,7 @@ describe('capturePayment after the honor period', () => {
 
     await expect(service.capturePayment({ data: authorized })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining(
-        'expired or voided, the payment can no longer be captured; for a checkout order',
-      ),
+      message: stringContaining('expired or voided, the payment can no longer be captured; for a checkout order'),
     });
     expect(requests(calls)).toEqual(['GET /v2/checkout/orders/ORDER1']);
   });

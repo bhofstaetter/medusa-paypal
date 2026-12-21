@@ -1,15 +1,20 @@
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   authorizationAged,
   authorizedPayments,
+  bodyOf,
   capturedOrderRoute,
   capturedPayments,
   createService,
   mockPayPal,
   order,
+  sentField,
   sessionData,
+  stringContaining,
+  stringMatching,
 } from '../_testing';
 import { PayPalProviderService } from '../lib/service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
@@ -229,7 +234,7 @@ describe('initiatePayment', () => {
     const result = await service.initiatePayment({ amount: 1, currency_code: 'EUR', data: { session_id: 's' } });
 
     expect(result.data?.intent).toBe('CAPTURE');
-    expect(JSON.parse(calls[0]?.body ?? '').intent).toBe('CAPTURE');
+    expect(sentField(calls[0], 'intent')).toBe('CAPTURE');
   });
 
   it('formats zero-decimal currencies without decimals', async () => {
@@ -269,7 +274,7 @@ describe('initiatePayment', () => {
 
     await expect(
       service.initiatePayment({ amount: 1, currency_code: code, data: { session_id: 's' } }),
-    ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: expect.stringContaining('support') });
+    ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA, message: stringContaining('support') });
     expect(calls).toEqual([]);
   });
 
@@ -326,7 +331,7 @@ const patchOf = async (items: unknown[] | undefined, paypalCheckout?: unknown) =
     'GET /v2/checkout/orders/ORDER1',
     'PATCH /v2/checkout/orders/ORDER1',
   ]);
-  return JSON.parse(calls[1]?.body ?? '');
+  return bodyOf(calls[1]);
 };
 
 describe('updatePayment', () => {
@@ -426,7 +431,7 @@ describe('updatePayment', () => {
 
     await expect(
       service.updatePayment({ amount: 10.5, currency_code: 'EUR', data: { funding_source: 'paylater' } }),
-    ).rejects.toMatchObject({ type: 'invalid_data', message: expect.stringContaining('paypal_order_id') });
+    ).rejects.toMatchObject({ type: 'invalid_data', message: stringContaining('paypal_order_id') });
     expect(calls).toEqual([]);
   });
 
@@ -441,7 +446,7 @@ describe('updatePayment', () => {
 });
 
 const getOrder = (reply: { status?: number; body?: unknown }) => ({ 'GET /v2/checkout/orders/ORDER1': reply });
-const alertOf = (logged: string[]) => JSON.parse((logged[0] ?? '').replace('[paypal] ALERT delete ', ''));
+const alertOf = (logged: string[]): unknown => JSON.parse((logged[0] ?? '').replace('[paypal] ALERT delete ', ''));
 
 describe('deletePayment', () => {
   // A session the provider marked before it asked PayPal for money
@@ -481,7 +486,7 @@ describe('deletePayment', () => {
     await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
       type: MedusaError.Types.UNEXPECTED_STATE,
       code: undefined,
-      message: expect.stringMatching(/^PayPal get order failed: 503 SERVICE_UNAVAILABLE/),
+      message: stringMatching(/^PayPal get order failed: 503 SERVICE_UNAVAILABLE/),
     });
     expect(logged).toEqual([]);
   });
@@ -533,7 +538,7 @@ describe('deletePayment', () => {
       'POST /v2/payments/authorizations/AUTH1/void',
     ]);
     expect(calls[1]?.headers['paypal-request-id']).toMatch(/^payses_1-void-[0-9a-f-]{36}$/);
-    expect(logged).toEqual([expect.stringContaining('Voided authorization AUTH1')]);
+    expect(logged).toEqual([stringContaining('Voided authorization AUTH1')]);
   });
 
   it.each(['PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'])(
@@ -651,7 +656,7 @@ describe('deletePayment', () => {
     await service.deletePayment({ data: marked });
 
     expect(alertOf(logged)).toMatchObject({ paypal_order_id: 'ORDER1' });
-    expect(alertOf(logged).error).toContain('PayPal void failed: 422');
+    expect(z.looseObject({ error: z.string() }).parse(alertOf(logged)).error).toContain('PayPal void failed: 422');
     expect(emitted).toEqual([]);
   });
 });

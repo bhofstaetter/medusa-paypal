@@ -133,10 +133,8 @@ describe('notifyPayPalAlert', () => {
 
         await notifyPaymentLinkCreated(container, link, { STOREFRONT_URL: 'https://shop.example', ...env });
 
-        expect({ subject: sent[0]?.data?.['subject'], text: sent[0]?.data?.['text'] }).toEqual({
-          subject,
-          text: expect.stringContaining(amount),
-        });
+        const text: unknown = expect.stringContaining(amount);
+        expect({ subject: sent[0]?.data?.['subject'], text: sent[0]?.data?.['text'] }).toEqual({ subject, text });
       },
     );
 

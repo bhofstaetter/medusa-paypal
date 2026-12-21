@@ -23,7 +23,7 @@ beforeEach(async () => {
   module = await import('../index.js');
 });
 
-const validate = (cart: object) =>
+const validate = (cart: object): unknown =>
   Reflect.apply(module.validateCartCompletion, undefined, [{ cart, input: { id: 'cart_1' } }, CONTEXT]);
 
 describe('validateCartCompletion', () => {
@@ -38,14 +38,14 @@ describe('validateCartCompletion', () => {
       return Promise.resolve();
     });
     module.addCompleteCartValidation((input) => {
-      calls.push(['second', input.cart.id]);
+      calls.push(['second', input.cart]);
     });
 
     await validate(OTHER_CART);
 
     expect(calls).toEqual([
       ['first', { cart: OTHER_CART, input: { id: 'cart_1' } }, CONTEXT],
-      ['second', 'cart_1'],
+      ['second', OTHER_CART],
     ]);
   });
 

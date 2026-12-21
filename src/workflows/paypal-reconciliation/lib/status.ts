@@ -1,5 +1,6 @@
 import type { ICachingModuleService, Logger, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import { CALL_LIMITS, PayPalApiError, errorMessageOf, isRetryable } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
@@ -8,7 +9,9 @@ import { isSearchNotPermitted, searchPage } from './transaction-search';
 import { REQUIRED_WEBHOOK_EVENTS, webhookSubscriptionOf } from './webhook-subscription';
 
 type Check = { state: 'ok' } | { state: 'failed' | 'unknown'; reason: string };
-type LastRun = { at: string; succeeded: boolean };
+const LastRun = z.object({ at: z.string(), succeeded: z.boolean() });
+type LastRun = z.infer<typeof LastRun>;
+const CachedStatus = z.looseObject({ checked_at: z.string() });
 
 const STATUS_KEY = 'paypal:status';
 // Reloading the page within this time asks PayPal nothing
@@ -85,18 +88,16 @@ async function searchCheckOf(logger: Logger, client: PayPalClient, now: Date) {
 async function lastRunOf(
   cache: ICachingModuleService | undefined,
 ): Promise<Check | { state: 'ok' | 'failed'; at: string }> {
-  const run: LastRun | null | undefined = await cache?.get({ key: LAST_RUN_KEY }).catch(() => null);
-  return run ? { state: run.succeeded ? 'ok' : 'failed', at: run.at } : NO_RUN;
+  const run = LastRun.safeParse(await cache?.get({ key: LAST_RUN_KEY }).catch(() => null));
+  return run.success ? { state: run.data.succeeded ? 'ok' : 'failed', at: run.data.at } : NO_RUN;
 }
 
 // Read-only: emits no alert and changes nothing, so the page and the daily check share the checks but not the effects
 export async function payPalStatusOf(container: MedusaContainer, now = new Date()) {
   const cache = cacheOf(container);
-  const cached: Awaited<ReturnType<typeof checkPayPal>> | null | undefined = await cache
-    ?.get({ key: STATUS_KEY })
-    .catch(() => null);
-  if (cached) {
-    return cached;
+  const cached = CachedStatus.safeParse(await cache?.get({ key: STATUS_KEY }).catch(() => null));
+  if (cached.success) {
+    return cached.data;
   }
   const status = await checkPayPal(container, now, cache);
   await cache?.set({ key: STATUS_KEY, data: status, ttl: STATUS_TTL_SECONDS }).catch(() => undefined);

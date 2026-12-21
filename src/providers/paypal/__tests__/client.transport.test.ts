@@ -2,7 +2,7 @@ import type { IEventBusModuleService, Logger } from '@medusajs/framework/types';
 import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { authorizedPayments, createService, order, sessionData } from '../_testing';
+import { authorizedPayments, createService, objectContaining, order, sessionData } from '../_testing';
 import { DELETE_LIMITS } from '../call-budgets';
 import { PayPalClient, isUnknownToPayPal } from '../client';
 import { PayPalProviderService } from '../lib/service';
@@ -277,7 +277,7 @@ describe('retries', () => {
       .catch((error: unknown) => error);
 
     expect({ result, requests: apiRequests().length }).toEqual({
-      result: expect.objectContaining({ httpStatus: 500 }),
+      result: objectContaining({ httpStatus: 500 }),
       requests: 1,
     });
   });
@@ -337,7 +337,7 @@ describe('call budget', () => {
       .catch((error: unknown) => error);
 
     expect({ result, withinBudget: Date.now() - started < BUDGET_MS + 400 }).toEqual({
-      result: expect.objectContaining({ paypalIssues: ['NETWORK_ERROR'] }),
+      result: objectContaining({ paypalIssues: ['NETWORK_ERROR'] }),
       withinBudget: true,
     });
   });
@@ -352,7 +352,7 @@ describe('call budget', () => {
       .catch((error: unknown) => error);
 
     expect({ result, withinBudget: Date.now() - started < BUDGET_MS + 400 }).toEqual({
-      result: expect.objectContaining({ paypalIssues: ['NETWORK_ERROR'] }),
+      result: objectContaining({ paypalIssues: ['NETWORK_ERROR'] }),
       withinBudget: true,
     });
   });
@@ -368,7 +368,7 @@ describe('call budget', () => {
     await vi.runAllTimersAsync();
 
     expect({ result: await result, requests: apiRequests().length }).toEqual({
-      result: expect.objectContaining(outcome),
+      result: objectContaining(outcome),
       requests,
     });
   });
@@ -388,7 +388,7 @@ describe('call budget', () => {
     await vi.runAllTimersAsync();
 
     expect({ result: await result, sent }).toEqual({
-      result: expect.objectContaining({ paypalIssues: ['CALL_BUDGET_EXHAUSTED'] }),
+      result: objectContaining({ paypalIssues: ['CALL_BUDGET_EXHAUSTED'] }),
       sent: ['https://api-m.sandbox.paypal.com/v1/oauth2/token'],
     });
   });
@@ -408,7 +408,7 @@ describe('call budget', () => {
     await vi.runAllTimersAsync();
 
     expect({ result: await result, tokens: tokenRequests().length }).toEqual({
-      result: expect.objectContaining({ httpStatus: 401 }),
+      result: objectContaining({ httpStatus: 401 }),
       tokens: 1,
     });
   });

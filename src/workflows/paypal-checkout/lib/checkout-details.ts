@@ -3,25 +3,28 @@ import { MathBN } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import type { PayPalSessionData } from '../../../providers/paypal/client';
+import { QueriedMoney } from '../../../shared/queried-money';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 const decimalOf = (value: BigNumberInput) => MathBN.convert(value).toFixed();
 
-const Money = z.custom<BigNumberInput>((value) => ['number', 'string', 'object'].includes(typeof value));
-
 const CartOfCollection = z.object({
   shipping_address: z.record(z.string(), z.unknown()).nullish(),
   items: z.array(
-    z.object({ title: z.string(), quantity: Money, unit_price: Money, is_tax_inclusive: z.boolean() }).nullable(),
+    z
+      .object({ title: z.string(), quantity: QueriedMoney, unit_price: QueriedMoney, is_tax_inclusive: z.boolean() })
+      .nullable(),
   ),
   shipping_methods: z.array(z.object({ is_tax_inclusive: z.boolean() }).nullable()),
-  item_subtotal: Money,
-  shipping_subtotal: Money,
-  tax_total: Money,
-  discount_subtotal: Money,
-  original_shipping_total: Money,
-  discount_total: Money,
+  item_subtotal: QueriedMoney,
+  shipping_subtotal: QueriedMoney,
+  tax_total: QueriedMoney,
+  discount_subtotal: QueriedMoney,
+  original_shipping_total: QueriedMoney,
+  discount_total: QueriedMoney,
 });
+
+const CollectionCartRow = z.object({ cart: z.unknown().optional() }).optional();
 
 const CART_FIELDS = [
   'shipping_address.*',
@@ -44,7 +47,7 @@ async function findCartOfCollection(query: Pick<RemoteQueryFunction, 'graph'>, p
     fields: CART_FIELDS.map((field) => `cart.${field}`),
     filters: { id: paymentCollectionId },
   });
-  const cart = data[0]?.cart;
+  const cart = CollectionCartRow.parse(data[0])?.cart;
   return cart ? CartOfCollection.parse(cart) : undefined;
 }
 

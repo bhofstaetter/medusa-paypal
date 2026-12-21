@@ -5,8 +5,10 @@ import type {
   Logger,
   RemoteQueryFunction,
 } from '@medusajs/framework/types';
+import { z } from '@medusajs/framework/zod';
 
 import { errorMessageOf } from '../../../providers/paypal/client';
+import { QueriedMoney } from '../../../shared/queried-money';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
@@ -18,6 +20,29 @@ type Session = {
   currency_code: string;
   data?: Record<string, unknown> | null;
 };
+const CartSessionsRow = z
+  .object({
+    payment_collection: z
+      .object({
+        payment_sessions: z
+          .array(
+            z
+              .object({
+                id: z.string(),
+                provider_id: z.string(),
+                status: z.string(),
+                amount: QueriedMoney,
+                currency_code: z.string(),
+                data: z.record(z.string(), z.unknown()).nullish(),
+              })
+              .nullable(),
+          )
+          .nullish(),
+      })
+      .nullish(),
+  })
+  .optional();
+
 type Deps = { payment: IPaymentModuleService; logger: Pick<Logger, 'warn'> };
 
 // Funding source ids of the PayPal JS SDK (paypal, card, sepa, paylater, ...). Client input: shown to staff, never used for a decision
@@ -25,7 +50,8 @@ const FUNDING_SOURCE = /^[a-z0-9]{1,20}$/;
 const LOCK_TIMEOUT_SECONDS = 30;
 
 function fundingSourceOf(body: unknown): string | undefined {
-  const value = typeof body === 'object' && body !== null ? Reflect.get(body, 'paypal_funding_source') : undefined;
+  const value: unknown =
+    typeof body === 'object' && body !== null ? Reflect.get(body, 'paypal_funding_source') : undefined;
   return typeof value === 'string' && FUNDING_SOURCE.test(value) ? value : undefined;
 }
 
@@ -91,7 +117,7 @@ export async function recordCartFundingSource(
           ],
           filters: { id: cartId },
         });
-        await record(deps, data[0]?.payment_collection?.payment_sessions, fundingSource);
+        await record(deps, CartSessionsRow.parse(data[0])?.payment_collection?.payment_sessions, fundingSource);
       },
       { timeout: LOCK_TIMEOUT_SECONDS },
     );

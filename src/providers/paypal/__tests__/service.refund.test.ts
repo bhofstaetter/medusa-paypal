@@ -6,9 +6,10 @@ import {
   createService,
   errorBody,
   mockPayPal,
-  payableBreakdown,
   payPalRefund,
+  payableBreakdown,
   sessionData,
+  stringContaining,
 } from '../_testing';
 import { type Breakdown, recordedBody, recordedReply } from './recorded';
 import { refundOf, refundWithoutBreakdown } from './unrecordable';
@@ -54,7 +55,7 @@ describe('refundPayment', () => {
 
     await expect(
       service.refundPayment({ amount: 3, data: captured, context: { idempotency_key: 'refund_1' } }),
-    ).rejects.toMatchObject({ type: MedusaError.Types.NOT_ALLOWED, message: expect.stringContaining(status) });
+    ).rejects.toMatchObject({ type: MedusaError.Types.NOT_ALLOWED, message: stringContaining(status) });
   });
 
   it('accepts a PENDING refund', async () => {
@@ -261,7 +262,7 @@ describe('refundPayment recording a refund made in PayPal', () => {
 
     await expect(record()).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining(message),
+      message: stringContaining(message),
     });
     expect(calls.map((call) => call.method)).toEqual(['GET', 'GET']);
   });
@@ -329,7 +330,7 @@ describe('refundPayment recording a refund made in PayPal', () => {
 
     await expect(record(sessionData({ capture_id: 'CAP1', paypal_refund_ids: ['REF1'] }))).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining('already booked'),
+      message: stringContaining('already booked'),
     });
   });
 

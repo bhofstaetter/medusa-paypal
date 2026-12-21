@@ -182,10 +182,9 @@ describe('abandonTargetOf', () => {
 
     await abandonTargetOf(query, undefined, 'paycol_1').catch(() => undefined);
 
-    expect(graph.mock.calls[0]?.[0]).toMatchObject({
-      entity: 'payment_collection',
-      fields: expect.arrayContaining(['order.id', 'order.canceled_at']),
-    });
+    const request: unknown = graph.mock.calls[0]?.[0];
+    expect(request).toHaveProperty('entity', 'payment_collection');
+    expect(request).toHaveProperty('fields', expect.arrayContaining(['order.id', 'order.canceled_at']));
   });
 
   it('refuses the collection of a canceled order', async () => {
@@ -232,10 +231,9 @@ describe('the open amount of abandonTargetOf', () => {
     ['no summary', undefined],
     ['a summary without pending_difference', {}],
   ])('refuses with a conflict for %s instead of counting 0', async (_name, summary) => {
-    await expect(targetOfSummary(summary)).rejects.toMatchObject({
-      type: 'conflict',
-      message: expect.stringContaining('open amount'),
-    });
+    const refusal = targetOfSummary(summary);
+    await expect(refusal).rejects.toMatchObject({ type: 'conflict' });
+    await expect(refusal).rejects.toThrow('open amount');
   });
 });
 

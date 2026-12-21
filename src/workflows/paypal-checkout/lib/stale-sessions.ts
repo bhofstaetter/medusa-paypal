@@ -1,18 +1,33 @@
-import type {
-  ILockingModule,
-  PaymentCollectionDTO,
-  PaymentSessionDTO,
-  RemoteQueryFunction,
-} from '@medusajs/framework/types';
+import type { ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
 import { PaymentCollectionStatus, PaymentSessionStatus } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import { completionLockKeyOf } from './completion-lock';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
-type CollectionSession = Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status'>;
-type OpenCollection = Pick<PaymentCollectionDTO, 'id' | 'status'> & { payment_sessions?: (CollectionSession | null)[] };
+const OrderCollectionsRow = z
+  .object({
+    payment_collections: z
+      .array(
+        z
+          .object({
+            id: z.string().nullish(),
+            status: z.string(),
+            payment_sessions: z
+              .array(
+                z
+                  .object({ id: z.string().nullish(), provider_id: z.string().nullish(), status: z.string() })
+                  .nullable(),
+              )
+              .nullish(),
+          })
+          .nullable(),
+      )
+      .nullish(),
+  })
+  .optional();
 
 const OPEN_COLLECTION_STATUSES = new Set<string>([PaymentCollectionStatus.NOT_PAID, PaymentCollectionStatus.AWAITING]);
 const SETTLED_SESSION_STATUSES = new Set<string>([PaymentSessionStatus.AUTHORIZED, PaymentSessionStatus.CAPTURED]);
@@ -32,19 +47,16 @@ async function openCollectionsOf(query: Query, orderId: string) {
     ],
     filters: { id: orderId },
   });
-  return (data[0]?.payment_collections ?? []).filter(
-    (collection: OpenCollection | null) => collection && OPEN_COLLECTION_STATUSES.has(collection.status),
+  return (OrderCollectionsRow.parse(data[0])?.payment_collections ?? []).filter(
+    (collection) => collection && OPEN_COLLECTION_STATUSES.has(collection.status),
   );
 }
 
 async function findUnauthorizedPayPalSessionIdsOf(query: Query, orderId: string): Promise<string[]> {
   return (await openCollectionsOf(query, orderId))
-    .flatMap((collection: OpenCollection | null) => collection?.payment_sessions ?? [])
-    .filter(
-      (session: CollectionSession | null) =>
-        session?.provider_id === PAYPAL_PROVIDER_ID && !SETTLED_SESSION_STATUSES.has(session.status),
-    )
-    .map((session: CollectionSession | null) => session?.id ?? '');
+    .flatMap((collection) => collection?.payment_sessions ?? [])
+    .filter((session) => session?.provider_id === PAYPAL_PROVIDER_ID && !SETTLED_SESSION_STATUSES.has(session.status))
+    .map((session) => session?.id ?? '');
 }
 
 export async function deleteUnauthorizedPayPalSessionsOf(
@@ -56,7 +68,7 @@ export async function deleteUnauthorizedPayPalSessionsOf(
   orderId: string,
 ): Promise<void> {
   const keys = await Promise.all(
-    (await openCollectionsOf(deps.query, orderId)).map((collection: OpenCollection | null) =>
+    (await openCollectionsOf(deps.query, orderId)).map((collection) =>
       completionLockKeyOf(deps.query, collection?.id ?? ''),
     ),
   );

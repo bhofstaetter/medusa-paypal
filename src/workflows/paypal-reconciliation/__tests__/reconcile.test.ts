@@ -27,6 +27,7 @@ const captured = (days: number) => paymentRow({ created_at: DAYS_AGO(days), capt
 const authorized = (days: number) => paymentRow({ created_at: DAYS_AGO(days) });
 const canceledAgo = (days: number, canceledDays: number) =>
   paymentRow({ created_at: DAYS_AGO(days), canceled_at: DAYS_AGO(canceledDays) });
+const ANY_FIELDS: unknown = expect.any(Array);
 const hour = (hoursAgo: number) => ({ $gte: HOURS_AGO(hoursAgo), $lt: HOURS_AGO(hoursAgo - 1) });
 
 const ORPHAN_AUTH = paypalOrder({ authorizations: [authorization('CREATED')] });
@@ -52,12 +53,12 @@ describe('reconcilePayPalPayments', () => {
     expect(queries).toEqual([
       {
         entity: 'payment_session',
-        fields: expect.any(Array),
+        fields: ANY_FIELDS,
         filters: { provider_id: 'pp_paypal_paypal', created_at: { $gte: new Date('2026-01-10T06:00:00Z') } },
       },
       {
         entity: 'payment_session',
-        fields: expect.any(Array),
+        fields: ANY_FIELDS,
         filters: {
           provider_id: 'pp_paypal_paypal',
           status: 'authorized',
@@ -67,7 +68,7 @@ describe('reconcilePayPalPayments', () => {
       },
       {
         entity: 'payment_session',
-        fields: expect.any(Array),
+        fields: ANY_FIELDS,
         filters: {
           provider_id: 'pp_paypal_paypal',
           $or: [
@@ -84,7 +85,7 @@ describe('reconcilePayPalPayments', () => {
       },
       {
         entity: 'payment_session',
-        fields: expect.any(Array),
+        fields: ANY_FIELDS,
         filters: { provider_id: 'pp_paypal_paypal', $or: weeks },
       },
     ]);
@@ -195,13 +196,14 @@ describe('reconcilePayPalPayments', () => {
 
     await reconcilePayPalPayments(container, ENV);
 
+    const requestId: unknown = expect.stringMatching(/^payses_1-void-[0-9a-f-]{36}$/);
     expect({ canceled, logs: logs.length, void: requests.find(({ url }) => url.endsWith('/void')) }).toEqual({
       canceled: [],
       logs: 1,
       void: {
         method: 'POST',
         url: 'https://api-m.sandbox.paypal.com/v2/payments/authorizations/AUTH1/void',
-        requestId: expect.stringMatching(/^payses_1-void-[0-9a-f-]{36}$/),
+        requestId,
       },
     });
   });

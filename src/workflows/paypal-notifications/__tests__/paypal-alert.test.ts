@@ -149,10 +149,11 @@ describe('paypalAlertNotificationsOf', () => {
   it('gives the mail subject and text for the alert', () => {
     const mail = paypalAlertNotificationsOf(alertOf('capture-without-order'), 'ops@example.com', 'de')[1];
 
+    const text: unknown = expect.stringContaining('Referenz: payses_1');
     expect({ template: mail?.template, subject: mail?.data?.['subject'], text: mail?.data?.['text'] }).toEqual({
       template: 'paypal-alert',
       subject: 'PayPal-Alarm: capture-without-order',
-      text: expect.stringContaining('Referenz: payses_1'),
+      text,
     });
   });
 

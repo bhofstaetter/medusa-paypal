@@ -10,9 +10,12 @@ import {
   errorBody,
   feeCapture,
   mockPayPal,
+  objectContaining,
   order,
   receivableBreakdown,
   sessionData,
+  stringContaining,
+  stringMatching,
 } from '../_testing';
 import { recordedBody, recordedReply } from './recorded';
 import { authorizationOf, captureOf, captureWithoutBreakdown } from './unrecordable';
@@ -85,7 +88,7 @@ describe('capturePayment', () => {
 
     await expect(service.capturePayment({ data: authorized })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining(message),
+      message: stringContaining(message),
     });
   });
 
@@ -185,9 +188,7 @@ describe('capturePayment', () => {
 
     await expect(service.capturePayment({ data: authorized })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining(
-        'expired or voided, the payment can no longer be captured; for a checkout order',
-      ),
+      message: stringContaining('expired or voided, the payment can no longer be captured; for a checkout order'),
     });
   });
 
@@ -197,7 +198,7 @@ describe('capturePayment', () => {
 
     await expect(service.capturePayment({ data: sessionData() })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining('no capturable authorization'),
+      message: stringContaining('no capturable authorization'),
     });
   });
 
@@ -263,7 +264,7 @@ describe('cancelPayment', () => {
     await expect(service.cancelPayment({ data: sessionData(), context: cancelOfPayment })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
     });
-    expect(logged).toEqual([expect.stringMatching(/\[paypal\].*payses_1.*ORDER1.*CAP9.*PENDING/)]);
+    expect(logged).toEqual([stringMatching(/\[paypal\].*payses_1.*ORDER1.*CAP9.*PENDING/)]);
   });
 
   it('voids the authorization from the data when Medusa cancels its payment', async () => {
@@ -454,7 +455,7 @@ describe('cancelPayment', () => {
           },
         },
       ],
-      logged: [expect.stringMatching(/^\[paypal\] ALERT void-failed .*"authorization_id":"AUTH1".*void failed: 422/)],
+      logged: [stringMatching(/^\[paypal\] ALERT void-failed .*"authorization_id":"AUTH1".*void failed: 422/)],
     });
   });
 
@@ -470,9 +471,7 @@ describe('cancelPayment', () => {
     await expect(service.cancelPayment({ data: authorized, context: cancelOfPayment })).rejects.toThrow(
       'PayPal void failed: 422',
     );
-    expect(emitted).toEqual([
-      expect.objectContaining({ data: expect.objectContaining({ kind: 'void-failed', amount: undefined }) }),
-    ]);
+    expect(emitted).toEqual([objectContaining({ data: objectContaining({ kind: 'void-failed', amount: undefined }) })]);
   });
 
   it('refuses to cancel a captured payment and logs it even when the data holds an authorization id', async () => {
@@ -482,7 +481,7 @@ describe('cancelPayment', () => {
     await expect(service.cancelPayment({ data: authorized, context: cancelOfPayment })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
     });
-    expect(logged).toEqual([expect.stringContaining('[paypal] Cancel refused')]);
+    expect(logged).toEqual([stringContaining('[paypal] Cancel refused')]);
   });
 
   it.each([

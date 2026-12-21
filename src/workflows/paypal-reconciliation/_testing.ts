@@ -190,13 +190,18 @@ export function cacheOf() {
 }
 
 export function sessionRow(overrides: Row = {}): Row {
+  const collection = overrides['payment_collection'];
   return {
     id: 'payses_1',
     created_at: HOURS_AGO(5).toISOString(),
     data: { paypal_order_id: 'ORDER1' },
     payment: null,
-    payment_collection: { id: 'pay_col_1', order: null },
     ...overrides,
+    payment_collection: {
+      id: 'pay_col_1',
+      order: null,
+      ...(typeof collection === 'object' && collection !== null ? collection : {}),
+    },
   };
 }
 
@@ -213,7 +218,7 @@ export function paymentRow(overrides: Row = {}): Row {
   };
 }
 
-export const withOrder = { payment_collection: { order: { id: 'order_1' } } };
+export const withOrder = { payment_collection: { id: 'pay_col_1', order: { id: 'order_1' } } };
 export const withCapturedOrder = {
   payment_collection: { order: { id: 'order_1', transactions: [{ reference: 'capture', reference_id: 'capt_1' }] } },
 };

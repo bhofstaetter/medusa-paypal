@@ -9,6 +9,7 @@ import {
   payPalTime,
   receivableBreakdown,
   sessionData,
+  stringContaining,
 } from '../_testing';
 import { heldPaymentOf } from '../lib/orders';
 import { recordedBody, recordedReply } from './recorded';
@@ -327,7 +328,7 @@ describe('authorization age limits', () => {
 
     await expect(service.capturePayment({ data: authorized })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining('expired or voided'),
+      message: stringContaining('expired or voided'),
     });
     expect(requests(calls)).toEqual(['GET /v2/checkout/orders/ORDER1']);
   });

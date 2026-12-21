@@ -2,22 +2,36 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { z } from '@medusajs/framework/zod';
 import { Ajv } from 'ajv';
 import type { ErrorObject } from 'ajv';
 import addFormats from 'ajv-formats';
 
-type Body = {
-  $ref?: string;
-  name?: string;
-  in?: string;
-  required?: boolean;
-  schema?: { type?: string };
-  content?: Record<string, { schema?: unknown }>;
-};
-type Operation = { parameters?: Body[]; requestBody?: Body; responses: Record<string, Body> };
-type Spec = { paths: Record<string, Record<string, Operation>>; components: Record<string, Record<string, Body>> };
+const bodySchema = z.looseObject({
+  $ref: z.string().optional(),
+  name: z.string().optional(),
+  in: z.string().optional(),
+  required: z.unknown().optional(),
+  schema: z.looseObject({ type: z.unknown().optional() }).optional(),
+  content: z.record(z.string(), z.looseObject({ schema: z.unknown().optional() })).optional(),
+});
+const operationSchema = z.looseObject({
+  parameters: z.array(bodySchema).optional(),
+  requestBody: bodySchema.optional(),
+  responses: z.record(z.string(), bodySchema),
+});
+const specSchema = z.looseObject({
+  paths: z.record(z.string(), z.record(z.string(), operationSchema)),
+  components: z.record(z.string(), z.record(z.string(), bodySchema)),
+});
+const sourceSchema = z.looseObject({ files: z.record(z.string(), z.string()) });
+const webhookRequestSchema = z.looseObject({
+  webhook_event: z.looseObject({ event_type: z.string().optional(), resource: z.unknown().optional() }).optional(),
+});
+type Operation = z.infer<typeof operationSchema>;
+type Spec = z.infer<typeof specSchema>;
 type Exchange = { method: string; path: string; body: string | undefined; status: number; reply: unknown };
-type WebhookRequest = { webhook_event?: { event_type?: string; resource?: unknown } };
+type WebhookRequest = z.infer<typeof webhookRequestSchema>;
 
 const SPEC_NAMES = [
   'checkout_orders_v2',
@@ -37,13 +51,13 @@ const readSpecFile = (file: string) => readFileSync(join(__dirname, 'spec', file
 const sha256 = (content: Buffer) => createHash('sha256').update(content).digest('hex');
 
 export function snapshotMismatches(): string[] {
-  const source: { files: Record<string, string> } = JSON.parse(readSpecFile('SOURCE.json').toString('utf8'));
+  const source = sourceSchema.parse(JSON.parse(readSpecFile('SOURCE.json').toString('utf8')));
   return Object.entries(source.files).flatMap(([file, expected]) =>
     sha256(readSpecFile(file)) === expected ? [] : [`${file} differs from SOURCE.json`],
   );
 }
 
-const loadSpec = (name: SpecName): Spec => JSON.parse(readSpecFile(`${name}.json`).toString('utf8'));
+const loadSpec = (name: SpecName): Spec => specSchema.parse(JSON.parse(readSpecFile(`${name}.json`).toString('utf8')));
 const specs: Record<SpecName, Spec> = {
   checkout_orders_v2: loadSpec('checkout_orders_v2'),
   payments_payment_v2: loadSpec('payments_payment_v2'),
@@ -107,10 +121,12 @@ function requestViolations(operation: Operation, ref: string, template: string, 
   if (!operation.requestBody?.content?.['application/json']?.schema) {
     return ['request body sent, but the operation has none'];
   }
-  const sent: WebhookRequest = JSON.parse(body);
+  const sent: unknown = JSON.parse(body);
   return [
     ...validate(ref, sent),
-    ...(template.endsWith('verify-webhook-signature') ? eventResourceViolations(sent) : []),
+    ...(template.endsWith('verify-webhook-signature')
+      ? eventResourceViolations(webhookRequestSchema.safeParse(sent).data ?? {})
+      : []),
   ];
 }
 

@@ -36,10 +36,8 @@ describe('refundPaymentExclusively', () => {
     finishOther?.();
     await other;
 
-    expect({ refused, started: refund.mock.calls.length }).toEqual({
-      refused: expect.objectContaining({ code: 'payment_refund_busy' }),
-      started: 0,
-    });
+    expect(refused).toMatchObject({ code: 'payment_refund_busy' });
+    expect(refund.mock.calls.length).toBe(0);
   });
 
   it('returns the result of the refund', async () => {

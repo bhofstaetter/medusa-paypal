@@ -1,7 +1,7 @@
 import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { createService, mockPayPal } from '../_testing';
+import { createService, mockPayPal, objectContaining, stringMatching } from '../_testing';
 import { recordedEvent, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 
@@ -117,7 +117,7 @@ describe('failure reporting', () => {
     await vi.runAllTimersAsync();
 
     expect({ result: await result, verifications: calls.length, logged, emitted }).toEqual({
-      result: expect.objectContaining({ message: `PayPal verify webhook signature failed: ${reason}` }),
+      result: objectContaining({ message: `PayPal verify webhook signature failed: ${reason}` }),
       verifications: 3,
       logged: [
         `[paypal] Webhook processing failed: PayPal verify webhook signature failed: ${reason}; Medusa retries the event on its Redis event bus, without Redis or after the last attempt resend the event in PayPal (event "PAYMENT.CAPTURE.COMPLETED" "WH-4")`,
@@ -150,7 +150,7 @@ describe('rejected signature', () => {
 
     await service.getWebhookActionAndData({ data: { event_type: 'X'.repeat(500), id: 5 }, rawData: '{}', headers });
 
-    expect(logged).toEqual([expect.stringMatching(new RegExp(`\\(event "X{64}"\\)$`))]);
+    expect(logged).toEqual([stringMatching(new RegExp(`\\(event "X{64}"\\)$`))]);
   });
 
   it('logs the bounded event when signature headers are missing', async () => {

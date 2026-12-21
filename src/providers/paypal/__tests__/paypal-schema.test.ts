@@ -5,9 +5,12 @@ import {
   authorizedPayments,
   convertedReceivableBreakdown,
   feeCapture,
+  objectContaining,
   order,
-  payableBreakdown,
   payPalRefund,
+  payableBreakdown,
+  stringContaining,
+  stringMatching,
 } from '../_testing';
 import { snapshotMismatches, specViolations } from './paypal-spec';
 import { exchange as recordedExchange, recordedEvent, recordedSearchPage } from './recorded';
@@ -60,15 +63,13 @@ describe('specViolations', () => {
 
   it('reports an invalid request body', () => {
     expect(specViolations({ ...exchange, body: orderRequest({ intent: 'FOO' }) })).toEqual([
-      expect.stringContaining('POST /v2/checkout/orders request: /intent must be equal to one of the allowed values'),
+      stringContaining('POST /v2/checkout/orders request: /intent must be equal to one of the allowed values'),
     ]);
   });
 
   it('reports an invalid response body', () => {
     expect(specViolations({ ...exchange, body: orderRequest(), reply: { id: 'ORDER1', status: 'FOO' } })).toEqual([
-      expect.stringContaining(
-        'POST /v2/checkout/orders response 200: /status must be equal to one of the allowed values',
-      ),
+      stringContaining('POST /v2/checkout/orders response 200: /status must be equal to one of the allowed values'),
     ]);
   });
 
@@ -79,7 +80,7 @@ describe('specViolations', () => {
       specViolations({ ...reauthorize, body: '{"amount":{"currency_code":"EUR","value":"10.50"}}', reply: undefined }),
     ).toEqual([]);
     expect(specViolations({ ...reauthorize, body: '{"amount":{"currency_code":"EUR"}}', reply: undefined })).toEqual([
-      expect.stringContaining("/amount must have required property 'value'"),
+      stringContaining("/amount must have required property 'value'"),
     ]);
   });
 
@@ -87,7 +88,7 @@ describe('specViolations', () => {
     const window = 'start_date=2026-01-01T00%3A00%3A00Z&end_date=2026-01-10T00%3A00%3A00Z';
 
     expect(search(`${window}&page_size=500&page=1&balance_affecting_records_only=N`)).toEqual([]);
-    expect(search(`${window}&page_size=501`)).toEqual([expect.stringContaining('query parameter page_size')]);
+    expect(search(`${window}&page_size=501`)).toEqual([stringContaining('query parameter page_size')]);
     expect(search('end_date=2026-01-10T00%3A00%3A00Z')).toEqual([
       'GET /v1/reporting/transactions request: query parameter start_date is required',
     ]);
@@ -113,7 +114,7 @@ describe('specViolations', () => {
 
     expect(verify(event)).toEqual([]);
     expect(verify({ ...event, resource: { ...event.resource, status: 'FOO' } })).toEqual([
-      expect.stringContaining('/status must be equal to one of'),
+      stringContaining('/status must be equal to one of'),
     ]);
   });
 
@@ -135,9 +136,7 @@ describe('specViolations', () => {
         body: undefined,
         reply: order('COMPLETED', { captures: [broken] }),
       }),
-    ).toEqual([
-      expect.stringContaining("seller_receivable_breakdown/gross_amount must have required property 'value'"),
-    ]);
+    ).toEqual([stringContaining("seller_receivable_breakdown/gross_amount must have required property 'value'")]);
   });
 });
 
@@ -159,9 +158,9 @@ describe('authorization fixtures', () => {
 
   it('give the shared authorization the times PayPal returns', () => {
     expect(authorizedPayments.authorizations).toEqual([
-      expect.objectContaining({
-        create_time: expect.stringMatching(payPalTime),
-        expiration_time: expect.stringMatching(payPalTime),
+      objectContaining({
+        create_time: stringMatching(payPalTime),
+        expiration_time: stringMatching(payPalTime),
       }),
     ]);
     expect(authorizedPayments.authorizations.map(validityOf)).toEqual([validityOf(recorded)]);

@@ -22,6 +22,8 @@ function containerWith(sessions: Session[], collectionStatus = 'not_paid') {
   const collection = {
     id: 'paycol_1',
     status: collectionStatus,
+    amount: 10.5,
+    currency_code: 'eur',
     metadata: { payment_link_token: 'token-1' },
     order: { id: 'order_1' },
   };

@@ -2,12 +2,32 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import type { Exchange } from './recorder/sanitize';
 
 // Answers recorded from the PayPal sandbox (pnpm fixtures:record, see docs/contributing.md). Tests take PayPal's
 // payloads from here; states the sandbox cannot produce live in unrecordable.ts.
 const DIR = join(__dirname, 'recordings');
+
+const recordingSchema = z.looseObject({
+  exchanges: z.array(
+    z.looseObject({
+      name: z.string(),
+      request: z.looseObject({
+        method: z.string(),
+        path: z.string(),
+        headers: z.record(z.string(), z.string()),
+        body: z.unknown().optional(),
+      }),
+      response: z.looseObject({
+        status: z.number(),
+        headers: z.record(z.string(), z.string()),
+        body: z.unknown().optional(),
+      }),
+    }),
+  ),
+});
 
 const cache = new Map<string, Exchange[]>();
 
@@ -19,7 +39,7 @@ export const recordingNames = () =>
 export function recording(name: string): Exchange[] {
   let exchanges = cache.get(name);
   if (!exchanges) {
-    const parsed: { exchanges: Exchange[] } = JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8'));
+    const parsed = recordingSchema.parse(JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8')));
     exchanges = parsed.exchanges;
     cache.set(name, exchanges);
   }

@@ -325,28 +325,14 @@
         "eslint/no-restricted-globals": "off"
       }
     },
-    // geparkt (545): typescript/no-unsafe-member-access
+    // geparkt (408): typescript/no-unsafe-member-access
     {
-      "files": [
-        ".github/*",
-        "examples/backend/src/lib/*",
-        "examples/backend/src/subscribers/*",
-        "integration-tests/*",
-        "src/__tests__/*",
-        "src/api/*",
-        "src/providers/paypal/__tests__/*",
-        "src/workflows/payment-links/__tests__/*",
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-notifications/*",
-        "src/workflows/paypal-reconciliation/lib/*"
-      ],
+      "files": [".github/*", "examples/backend/src/lib/*", "examples/backend/src/subscribers/*", "integration-tests/*"],
       "rules": {
         "typescript/no-unsafe-member-access": "off"
       }
     },
-    // geparkt (387): typescript/no-unsafe-assignment
+    // geparkt (246): typescript/no-unsafe-assignment
     {
       "files": [
         ".github/*",
@@ -354,67 +340,29 @@
         "examples/backend/src/subscribers/*",
         "examples/storefront/routes/*",
         "examples/storefront/routes/pay/*",
-        "integration-tests/*",
-        "src/__tests__/*",
-        "src/api/*",
-        "src/api/admin/payment-links/*",
-        "src/providers/paypal/__tests__/*",
-        "src/workflows/payment-links/__tests__/*",
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-notifications/*",
-        "src/workflows/paypal-notifications/__tests__/*",
-        "src/workflows/paypal-reconciliation/__tests__/*",
-        "src/workflows/paypal-reconciliation/lib/*"
+        "integration-tests/*"
       ],
       "rules": {
         "typescript/no-unsafe-assignment": "off"
       }
     },
-    // geparkt (141): typescript/no-unsafe-call
+    // geparkt (118): typescript/no-unsafe-call
     {
-      "files": [
-        ".github/*",
-        "integration-tests/*",
-        "src/__tests__/*",
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-checkout/lib/*"
-      ],
+      "files": [".github/*", "integration-tests/*"],
       "rules": {
         "typescript/no-unsafe-call": "off"
       }
     },
-    // geparkt (57): typescript/no-unsafe-return
+    // geparkt (27): typescript/no-unsafe-return
     {
-      "files": [
-        "integration-tests/*",
-        "src/__tests__/*",
-        "src/api/*",
-        "src/providers/paypal/__tests__/*",
-        "src/providers/paypal/lib/*",
-        "src/workflows/payment-links/__tests__/*",
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-reconciliation/lib/*"
-      ],
+      "files": ["integration-tests/*", "src/providers/paypal/lib/*"],
       "rules": {
         "typescript/no-unsafe-return": "off"
       }
     },
-    // geparkt (45): typescript/no-unsafe-argument
+    // geparkt (16): typescript/no-unsafe-argument
     {
-      "files": [
-        "examples/backend/src/subscribers/*",
-        "integration-tests/*",
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-notifications/*",
-        "src/workflows/paypal-reconciliation/lib/*"
-      ],
+      "files": ["examples/backend/src/subscribers/*", "integration-tests/*"],
       "rules": {
         "typescript/no-unsafe-argument": "off"
       }

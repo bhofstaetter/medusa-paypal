@@ -1,27 +1,30 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type { BigNumberInput } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
+import { QueriedMoney } from '../../../shared/queried-money';
 import { shippingAddressOf } from './checkout-details';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
-type PaymentSession = {
-  id: string;
-  provider_id: string;
-  amount: BigNumberInput;
-  currency_code: string;
-  data?: Record<string, unknown> | null;
-};
+const PaymentSession = z.object({
+  id: z.string(),
+  provider_id: z.string(),
+  amount: QueriedMoney,
+  currency_code: z.string(),
+  data: z.record(z.string(), z.unknown()).nullish(),
+});
 
-type CartToComplete = {
-  id: string;
-  total: BigNumberInput;
-  currency_code: string;
-  shipping_address?: Record<string, unknown> | null;
-  payment_collection?: { payment_sessions?: PaymentSession[] | null } | null;
-};
+export const CartToComplete = z.object({
+  id: z.string(),
+  total: QueriedMoney,
+  currency_code: z.string(),
+  shipping_address: z.record(z.string(), z.unknown()).nullish(),
+  payment_collection: z.object({ payment_sessions: z.array(PaymentSession).nullish() }).nullish(),
+});
+
+type PaymentSession = z.infer<typeof PaymentSession>;
+type CartToComplete = z.infer<typeof CartToComplete>;
 
 const ApprovedCheckout = z.object({
   paypal_checkout: z.object({ shipping_address: z.record(z.string(), z.unknown()).nullish() }),

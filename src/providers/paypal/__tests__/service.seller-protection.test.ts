@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, mockPayPal } from '../_testing';
+import { createService, mockPayPal, sentOrderBodyOf } from '../_testing';
 import { recordedReply } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -35,7 +35,7 @@ async function sentOrder(paypalCheckout: unknown, amount = 210, currency = 'eur'
     currency_code: currency,
     data: { session_id: 'payses_1', paypal_checkout: paypalCheckout },
   });
-  return JSON.parse(calls[0]?.body ?? '');
+  return sentOrderBodyOf(calls[0]);
 }
 
 describe('initiatePayment seller protection', () => {
@@ -79,8 +79,8 @@ describe('initiatePayment seller protection', () => {
 
     expect(body.purchase_units[0].amount).toEqual({ currency_code: 'EUR', value: '210.00' });
     expect(body.purchase_units[0]).not.toHaveProperty('items');
-    expect(body.purchase_units[0].shipping.address.country_code).toBe('DE');
-    expect(body.payment_source.paypal.experience_context.shipping_preference).toBe('SET_PROVIDED_ADDRESS');
+    expect(body.purchase_units[0].shipping?.address?.country_code).toBe('DE');
+    expect(body.payment_source?.paypal.experience_context.shipping_preference).toBe('SET_PROVIDED_ADDRESS');
   });
 
   it('drops items and breakdown when the item total is not the sum of unit amount times quantity', async () => {
@@ -126,8 +126,8 @@ describe('initiatePayment seller protection', () => {
     const withState = await sentOrder(checkout({ shipping_address: { ...usAddress, province: 'CA' } }));
 
     expect(without.purchase_units[0]).not.toHaveProperty('shipping');
-    expect(without.payment_source.paypal.experience_context.shipping_preference).toBe('NO_SHIPPING');
-    expect(withState.purchase_units[0].shipping.address).toMatchObject({ admin_area_1: 'CA', country_code: 'US' });
+    expect(without.payment_source?.paypal.experience_context.shipping_preference).toBe('NO_SHIPPING');
+    expect(withState.purchase_units[0].shipping?.address).toMatchObject({ admin_area_1: 'CA', country_code: 'US' });
   });
 
   it('refuses an address that exceeds the PayPal length limits instead of cutting it', async () => {
@@ -139,7 +139,7 @@ describe('initiatePayment seller protection', () => {
   it('shortens item names to 127 characters', async () => {
     const body = await sentOrder(checkout({ items: [{ title: 'k'.repeat(200), quantity: 2, unit_price: '100' }] }));
 
-    expect(body.purchase_units[0].items[0].name).toBe('k'.repeat(127));
+    expect(body.purchase_units[0].items?.[0]?.name).toBe('k'.repeat(127));
   });
 
   it.each([
@@ -154,7 +154,7 @@ describe('initiatePayment seller protection', () => {
   ])('shortens item names to 127 UTF-16 units without splitting a surrogate pair ($case)', async ({ title, name }) => {
     const body = await sentOrder(checkout({ items: [{ title, quantity: 2, unit_price: '100' }] }));
 
-    expect(body.purchase_units[0].items[0].name).toBe(name);
+    expect(body.purchase_units[0].items?.[0]?.name).toBe(name);
   });
 
   it('counts address limits in UTF-16 units like PayPal', async () => {
@@ -173,7 +173,7 @@ describe('initiatePayment seller protection', () => {
       'jpy',
     );
 
-    expect(body.purchase_units[0].amount.breakdown.item_total).toEqual({ currency_code: 'JPY', value: '1000' });
+    expect(body.purchase_units[0].amount?.breakdown?.item_total).toEqual({ currency_code: 'JPY', value: '1000' });
   });
   it('sends a gross breakdown without tax_total when the parts add up to the amount', async () => {
     const body = await sentOrder(
@@ -181,7 +181,7 @@ describe('initiatePayment seller protection', () => {
       205,
     );
 
-    expect(body.purchase_units[0].amount.breakdown).toEqual({
+    expect(body.purchase_units[0].amount?.breakdown).toEqual({
       item_total: { currency_code: 'EUR', value: '200.00' },
       shipping: { currency_code: 'EUR', value: '10.00' },
       discount: { currency_code: 'EUR', value: '5.00' },

@@ -1,7 +1,17 @@
 import { PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { authorizationAged, capturedPayments, createService, mockPayPal, order, sessionData } from '../_testing';
+import {
+  anyString,
+  authorizationAged,
+  capturedPayments,
+  createService,
+  mockPayPal,
+  objectContaining,
+  order,
+  sessionData,
+  stringMatching,
+} from '../_testing';
 import { recordedBody, recordedEvent } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 
@@ -103,9 +113,7 @@ describe('webhook for a deleted payment session', () => {
 
     await deliver(service, approvedOf('payses_1'));
 
-    expect(emitted).toEqual([
-      expect.objectContaining({ data: expect.objectContaining({ kind: 'approval-for-deleted-session' }) }),
-    ]);
+    expect(emitted).toEqual([objectContaining({ data: objectContaining({ kind: 'approval-for-deleted-session' }) })]);
   });
 
   it('ignores a late authorization event when the authorization was voided', async () => {
@@ -137,14 +145,14 @@ describe('webhook for a deleted payment session', () => {
     const result = await deliver(service, eventOf('payses_1'));
 
     expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
-    expect(logged).toEqual([expect.stringMatching(/^\[paypal\] ALERT deleted-session .*"payses_1"/)]);
+    expect(logged).toEqual([stringMatching(/^\[paypal\] ALERT deleted-session .*"payses_1"/)]);
     expect(emitted).toEqual([
       {
         name: 'paypal.alert',
         data: {
           kind: 'money-for-deleted-session',
           reference: 'ORDER1',
-          ids: { session_id: 'payses_1', resource_id: expect.any(String) },
+          ids: { session_id: 'payses_1', resource_id: anyString() },
           amount,
         },
       },
@@ -159,7 +167,7 @@ describe('webhook for a deleted payment session', () => {
 
     await deliver(service, capturedOf('payses_1'));
 
-    expect(logged).toEqual([expect.stringMatching(/^\[paypal\] ALERT deleted-session /)]);
+    expect(logged).toEqual([stringMatching(/^\[paypal\] ALERT deleted-session /)]);
     expect(emitted).toHaveLength(1);
   });
 
@@ -205,7 +213,7 @@ describe('webhook for a deleted payment session', () => {
 
       expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
       expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([VERIFY, ORDER]);
-      expect(logged).toEqual([expect.stringMatching(/^\[paypal\] ALERT deleted-session .*"payses_1"/)]);
+      expect(logged).toEqual([stringMatching(/^\[paypal\] ALERT deleted-session .*"payses_1"/)]);
       expect(emitted).toEqual([
         {
           name: 'paypal.alert',
@@ -227,9 +235,7 @@ describe('webhook for a deleted payment session', () => {
 
       expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
       expect(logged).toEqual([ignored('CHECKOUT.ORDER.APPROVED')]);
-      expect(emitted).toEqual([
-        expect.objectContaining({ data: expect.objectContaining({ kind: 'approval-for-deleted-session' }) }),
-      ]);
+      expect(emitted).toEqual([objectContaining({ data: objectContaining({ kind: 'approval-for-deleted-session' }) })]);
     });
 
     it('ignores an event that names no PayPal order, without asking PayPal', async () => {

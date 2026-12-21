@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { capturedOrderRoute, createService, mockPayPal, sessionData } from '../_testing';
+import { capturedOrderRoute, createService, mockPayPal, sentField, sessionData } from '../_testing';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,7 +41,10 @@ async function refundedValue(currencyCode: string, amount: number) {
     data: sessionData({ capture_id: 'CAP1', currency_code: currencyCode }),
     context: { idempotency_key: 'k1' },
   });
-  return JSON.parse(calls.find((call) => call.method === 'POST')?.body ?? '').amount;
+  return sentField(
+    calls.find((call) => call.method === 'POST'),
+    'amount',
+  );
 }
 
 describe('refund amounts per currency', () => {

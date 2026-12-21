@@ -1,5 +1,6 @@
 import type { BigNumberInput, ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import {
   hasAskedForMoney,
@@ -9,12 +10,12 @@ import {
   pathId,
 } from '../../../providers/paypal/client';
 import type { PayPalOrder } from '../../../providers/paypal/client';
+import { QueriedMoney } from '../../../shared/queried-money';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
 type PayPal = { request: (operation: string, method: 'GET', path: string) => Promise<PayPalOrder> };
-type Session = { id: string; provider_id: string; data: Record<string, unknown> | null } | null;
 type Deps = {
   query: Query;
   paypal: PayPal | undefined;
@@ -22,6 +23,28 @@ type Deps = {
 };
 
 export type PaymentHolder = 'cart' | 'payment_collection';
+
+const SessionRow = z
+  .object({ provider_id: z.string().nullish(), data: z.record(z.string(), z.unknown()).nullish() })
+  .nullable();
+const SessionRows = z.array(SessionRow).nullish();
+const CartSessionsRow = z
+  .object({
+    completed_at: z.unknown().optional(),
+    payment_collection: z.object({ payment_sessions: SessionRows }).nullish(),
+  })
+  .optional();
+const CollectionSessionsRow = z
+  .object({ cart: z.object({ completed_at: z.unknown().optional() }).nullish(), payment_sessions: SessionRows })
+  .optional();
+const AmountsRow = z
+  .object({
+    raw_total: QueriedMoney,
+    payment_collection: z.object({ id: z.string(), raw_amount: QueriedMoney }).nullish(),
+  })
+  .optional();
+
+type Session = z.infer<typeof SessionRow>;
 
 const SESSION_FIELDS = ['id', 'provider_id', 'data'];
 const LOCK_TIMEOUT_SECONDS = 30;
@@ -36,14 +59,16 @@ async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: strin
       fields: ['completed_at', ...SESSION_FIELDS.map((field) => `payment_collection.payment_sessions.${field}`)],
       filters: { id },
     });
-    return data[0]?.completed_at ? [] : (data[0]?.payment_collection?.payment_sessions ?? []);
+    const cart = CartSessionsRow.parse(data[0]);
+    return cart?.completed_at ? [] : (cart?.payment_collection?.payment_sessions ?? []);
   }
   const { data } = await query.graph({
     entity: 'payment_collection',
     fields: ['cart.completed_at', ...SESSION_FIELDS.map((field) => `payment_sessions.${field}`)],
     filters: { id },
   });
-  return data[0]?.cart?.completed_at ? [] : (data[0]?.payment_sessions ?? []);
+  const collection = CollectionSessionsRow.parse(data[0]);
+  return collection?.cart?.completed_at ? [] : (collection?.payment_sessions ?? []);
 }
 
 function isMarked(session: Session): boolean {
@@ -121,7 +146,7 @@ async function raisedCollectionOf(
     fields: ['total', 'raw_total', 'payment_collection.id', 'payment_collection.raw_amount'],
     filters: { id: cartId },
   });
-  const cart = data[0];
+  const cart = AmountsRow.parse(data[0]);
   const collection = cart?.payment_collection;
   return cart && collection && !MathBN.eq(collection.raw_amount, cart.raw_total)
     ? { id: collection.id, total: cart.raw_total }
@@ -134,8 +159,8 @@ async function hasPayPalSession(query: Query, cartId: string): Promise<boolean> 
     fields: ['payment_collection.payment_sessions.provider_id'],
     filters: { id: cartId },
   });
-  return (data[0]?.payment_collection?.payment_sessions ?? []).some(
-    (session: { provider_id: string } | null) => session?.provider_id === PAYPAL_PROVIDER_ID,
+  return (CartSessionsRow.parse(data[0])?.payment_collection?.payment_sessions ?? []).some(
+    (session) => session?.provider_id === PAYPAL_PROVIDER_ID,
   );
 }
 

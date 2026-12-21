@@ -1,7 +1,20 @@
 import { MedusaError } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { capturedOrderRoute, createService, mockPayPal, order, payPalRefund, sessionData } from '../_testing';
+import {
+  capturedOrderRoute,
+  createService,
+  mockPayPal,
+  objectContaining,
+  order,
+  payPalRefund,
+  sentField,
+  sessionData,
+  stringContaining,
+  stringMatching,
+  notStringMatching,
+} from '../_testing';
 import { recordedBody } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -41,7 +54,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
 
       await expect(refund()).rejects.toMatchObject({
         type: MedusaError.Types.NOT_ALLOWED,
-        message: expect.stringContaining('paypal-refund:REF9'),
+        message: stringContaining('paypal-refund:REF9'),
       });
       expect(calls.map((call) => call.method)).toEqual(['GET']);
     },
@@ -85,7 +98,12 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
 
     await createService().service.refundPayment({ amount: 3, data: captured, context: { idempotency_key: key } });
 
-    const customId: string = JSON.parse(calls.find((call) => call.method === 'POST')?.body ?? '').custom_id;
+    const customId = z.string().parse(
+      sentField(
+        calls.find((call) => call.method === 'POST'),
+        'custom_id',
+      ),
+    );
     expect(customId).toMatch(expected);
   });
 
@@ -105,7 +123,12 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     const key = 'refund:1';
     const first = mockPayPal({ ...capturedOrderRoute(), ...refundRoute });
     await createService().service.refundPayment({ amount: 3, data: captured, context: { idempotency_key: key } });
-    const customId: string = JSON.parse(first.find((call) => call.method === 'POST')?.body ?? '').custom_id;
+    const customId = z.string().parse(
+      sentField(
+        first.find((call) => call.method === 'POST'),
+        'custom_id',
+      ),
+    );
     vi.unstubAllGlobals();
     const calls = mockPayPal({
       ...capturedOrderRoute(payPalRefund({ id: 'REF9', custom_id: customId })),
@@ -129,7 +152,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     const calls = mockPayPal({ ...capturedOrderRoute(other), ...refundRoute });
 
     await expect(refund()).rejects.toMatchObject({
-      message: expect.stringMatching(/REF9 of another Medusa refund.*retry shortly.*paypal-refund:REF9/),
+      message: stringMatching(/REF9 of another Medusa refund.*retry shortly.*paypal-refund:REF9/),
     });
     expect(calls.map((call) => call.method)).toEqual(['GET']);
   });
@@ -178,7 +201,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
       mockPayPal({ ...capturedOrderRoute(held), ...refundRoute });
 
       await expect(refund()).rejects.toMatchObject({
-        message: expect.stringMatching(/^(?!.*suffix).*with idempotency key paypal-refund:REF9:3\.00[,;]/),
+        message: stringMatching(/^(?!.*suffix).*with idempotency key paypal-refund:REF9:3\.00[,;]/),
       });
     },
   );
@@ -261,7 +284,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     mockPayPal({ ...coveredReplacement, ...refundRoute });
 
     await expect(refund(afterFailedRefund)).rejects.toThrow(
-      expect.objectContaining({ message: expect.not.stringMatching(/SHA-256|if only|paypal-refund:REF8/) }),
+      objectContaining({ message: notStringMatching(/SHA-256|if only|paypal-refund:REF8/) }),
     );
   });
 
@@ -279,7 +302,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
       });
 
       await expect(refund(afterFailedRefund)).rejects.toThrow(
-        expect.objectContaining({ message: expect.not.stringMatching(/SHA-256|if only|paypal-refund:REF8/) }),
+        objectContaining({ message: notStringMatching(/SHA-256|if only|paypal-refund:REF8/) }),
       );
     },
   );
@@ -302,7 +325,7 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
 
     await expect(refund()).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining('paypal-refund:REF9'),
+      message: stringContaining('paypal-refund:REF9'),
     });
   });
 

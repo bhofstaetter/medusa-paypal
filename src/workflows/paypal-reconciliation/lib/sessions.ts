@@ -1,6 +1,8 @@
 import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import { z } from '@medusajs/framework/zod';
 
 import { formatAmount, refundIdsOf } from '../../../providers/paypal/client';
+import { QueriedMoney } from '../../../shared/queried-money';
 import { isPaymentLinkCollection } from '../../payment-links';
 import { PAYPAL_PROVIDER_ID } from '../../paypal-checkout';
 import type { SessionState } from './types';
@@ -19,41 +21,64 @@ const SWEEP_HOURS = 7 * 24;
 
 const asDate = (value: unknown) => (typeof value === 'string' || value instanceof Date ? new Date(value) : null);
 
-function refundedAmountOf(refunds: unknown, currencyCode: string): number {
-  return Array.isArray(refunds)
-    ? refunds.reduce(
-        (total: number, refund: { amount?: number | string | null }) =>
-          total + Number(formatAmount(refund.amount ?? 0, currencyCode)),
-        0,
-      )
-    : 0;
+const Moment = z.union([z.string(), z.number(), z.date()]);
+const Data = z.record(z.string(), z.unknown());
+
+const SessionRow = z.object({
+  id: z.string(),
+  created_at: Moment,
+  data: Data,
+  payment: z
+    .object({
+      id: z.string(),
+      created_at: Moment,
+      currency_code: z.string(),
+      captured_at: z.unknown().optional(),
+      canceled_at: z.unknown().optional(),
+      data: Data.nullish(),
+      captures: z.array(z.object({ id: z.string(), created_at: z.unknown().optional() })).nullish(),
+      refunds: z.array(z.object({ amount: QueriedMoney.nullish(), idempotency_key: z.unknown().optional() })).nullish(),
+    })
+    .nullish(),
+  payment_collection: z.object({
+    id: z.string(),
+    metadata: Data.nullish(),
+    order: z
+      .object({
+        id: z.string().nullish(),
+        status: z.string().nullish(),
+        canceled_at: z.unknown().optional(),
+        transactions: z
+          .array(z.object({ reference: z.unknown().optional(), reference_id: z.unknown().optional() }))
+          .nullish(),
+      })
+      .nullish(),
+  }),
+});
+
+type Payment = NonNullable<z.infer<typeof SessionRow>['payment']>;
+type Order = NonNullable<z.infer<typeof SessionRow>['payment_collection']['order']>;
+
+function refundedAmountOf(refunds: Payment['refunds'], currencyCode: string): number {
+  return (refunds ?? []).reduce((total, refund) => total + Number(formatAmount(refund.amount ?? 0, currencyCode)), 0);
 }
 
-function captureRowsOf(captures: unknown) {
-  return Array.isArray(captures)
-    ? captures.map((capture: { id: string; created_at?: unknown }) => ({
-        id: capture.id,
-        created_at: asDate(capture.created_at),
-      }))
-    : [];
+function captureRowsOf(captures: Payment['captures']) {
+  return (captures ?? []).map((capture) => ({ id: capture.id, created_at: asDate(capture.created_at) }));
 }
 
-function captureTransactionIdsOf(transactions: unknown): string[] {
-  return Array.isArray(transactions)
-    ? transactions.flatMap((transaction: { reference?: unknown; reference_id?: unknown }) =>
-        transaction.reference === 'capture' && typeof transaction.reference_id === 'string'
-          ? [transaction.reference_id]
-          : [],
-      )
-    : [];
+function captureTransactionIdsOf(transactions: Order['transactions']): string[] {
+  return (transactions ?? []).flatMap((transaction) =>
+    transaction.reference === 'capture' && typeof transaction.reference_id === 'string'
+      ? [transaction.reference_id]
+      : [],
+  );
 }
 
-function refundKeysOf(refunds: unknown): string[] {
-  return Array.isArray(refunds)
-    ? refunds.flatMap((refund: { idempotency_key?: unknown }) =>
-        typeof refund.idempotency_key === 'string' ? [refund.idempotency_key] : [],
-      )
-    : [];
+function refundKeysOf(refunds: Payment['refunds']): string[] {
+  return (refunds ?? []).flatMap((refund) =>
+    typeof refund.idempotency_key === 'string' ? [refund.idempotency_key] : [],
+  );
 }
 
 type Range = { $gte?: Date; $lt?: Date };
@@ -107,38 +132,40 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
     ],
     filters: { provider_id: PAYPAL_PROVIDER_ID, ...filters },
   });
-  return data.map((row): SessionState => {
-    const orderId: unknown = row.data.paypal_order_id;
-    const paymentData: Record<string, unknown> | undefined = row.payment?.data ?? undefined;
-    return {
-      id: row.id,
-      created_at: new Date(row.created_at),
-      paypal_order_id: typeof orderId === 'string' && orderId !== '' ? orderId : null,
-      payment_collection_id: row.payment_collection.id,
-      paypal_ids: paypalIdsOf(row.data, paymentData),
-      order_id: row.payment_collection.order?.id ?? null,
-      order_canceled:
-        row.payment_collection.order?.status === 'canceled' ||
-        (row.payment_collection.order?.canceled_at ?? null) !== null,
-      order_status: row.payment_collection.order?.status ?? null,
-      order_canceled_at: asDate(row.payment_collection.order?.canceled_at),
-      order_capture_ids: captureTransactionIdsOf(row.payment_collection.order?.transactions),
-      payment_link: isPaymentLinkCollection(row.payment_collection.metadata),
-      payment: row.payment
-        ? {
-            id: row.payment.id,
-            created_at: new Date(row.payment.created_at),
-            currency_code: row.payment.currency_code,
-            captured_at: asDate(row.payment.captured_at),
-            canceled_at: asDate(row.payment.canceled_at),
-            capture_rows: captureRowsOf(row.payment.captures),
-            refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
-            refund_keys: refundKeysOf(row.payment.refunds),
-            refund_ids: refundIdsOf(paymentData),
-          }
-        : null,
-    };
-  });
+  return SessionRow.array()
+    .parse(data)
+    .map((row): SessionState => {
+      const orderId = row.data['paypal_order_id'];
+      const paymentData = row.payment?.data ?? undefined;
+      return {
+        id: row.id,
+        created_at: new Date(row.created_at),
+        paypal_order_id: typeof orderId === 'string' && orderId !== '' ? orderId : null,
+        payment_collection_id: row.payment_collection.id,
+        paypal_ids: paypalIdsOf(row.data, paymentData),
+        order_id: row.payment_collection.order?.id ?? null,
+        order_canceled:
+          row.payment_collection.order?.status === 'canceled' ||
+          (row.payment_collection.order?.canceled_at ?? null) !== null,
+        order_status: row.payment_collection.order?.status ?? null,
+        order_canceled_at: asDate(row.payment_collection.order?.canceled_at),
+        order_capture_ids: captureTransactionIdsOf(row.payment_collection.order?.transactions),
+        payment_link: isPaymentLinkCollection(row.payment_collection.metadata),
+        payment: row.payment
+          ? {
+              id: row.payment.id,
+              created_at: new Date(row.payment.created_at),
+              currency_code: row.payment.currency_code,
+              captured_at: asDate(row.payment.captured_at),
+              canceled_at: asDate(row.payment.canceled_at),
+              capture_rows: captureRowsOf(row.payment.captures),
+              refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
+              refund_keys: refundKeysOf(row.payment.refunds),
+              refund_ids: refundIdsOf(paymentData),
+            }
+          : null,
+      };
+    });
 }
 
 export async function findPayPalSession(query: Pick<RemoteQueryFunction, 'graph'>, id: string) {
@@ -202,13 +229,21 @@ function sweepRangesOf(now: Date) {
   return ranges;
 }
 
+const CanceledOrderRows = z.array(
+  z.object({
+    payment_collections: z
+      .array(z.object({ payment_sessions: z.array(z.object({ id: z.string() }).nullable()).nullish() }).nullable())
+      .nullish(),
+  }),
+);
+
 async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const { data } = await query.graph({
     entity: 'order',
     fields: ['payment_collections.payment_sessions.id'],
     filters: { canceled_at: since(now, CANCELED_ORDER_MS) },
   });
-  const orders: { payment_collections?: ({ payment_sessions?: ({ id: string } | null)[] } | null)[] | null }[] = data;
+  const orders = CanceledOrderRows.parse(data);
   const ids = orders.flatMap(({ payment_collections }) =>
     (payment_collections ?? []).flatMap((collection) =>
       (collection?.payment_sessions ?? []).flatMap((session) => (session ? [session.id] : [])),

@@ -9,6 +9,8 @@ import {
   mockPayPal,
   order,
   sessionData,
+  stringContaining,
+  stringMatching,
 } from '../_testing';
 import { recordedBody, recordedOrder, recordedReply } from './recorded';
 import { authorizationOf, captureOf, errorBody } from './unrecordable';
@@ -161,7 +163,7 @@ describe('reauthorization failures', () => {
 
     await expect(service.capturePayment({ data: authorized })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
-      message: expect.stringContaining('AUTH1 expired or voided'),
+      message: stringContaining('AUTH1 expired or voided'),
     });
   });
 
@@ -284,9 +286,7 @@ describe('cancelPayment', () => {
           },
         },
       ],
-      logged: [
-        expect.stringMatching(/^\[paypal\] ALERT void-failed .*"authorization_id":"AUTH1".*get order failed: 404/),
-      ],
+      logged: [stringMatching(/^\[paypal\] ALERT void-failed .*"authorization_id":"AUTH1".*get order failed: 404/)],
     });
   });
 });

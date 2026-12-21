@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createService, mockPayPal } from '../_testing';
+import { createService, mockPayPal, sentOrderBodyOf } from '../_testing';
 import { recordedReply } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -37,7 +37,7 @@ async function sentOrder(paypalCheckout: unknown, amount = 100) {
     currency_code: 'eur',
     data: { session_id: 'payses_1', paypal_checkout: paypalCheckout },
   });
-  return JSON.parse(calls[0]?.body ?? '').purchase_units[0];
+  return sentOrderBodyOf(calls[0]).purchase_units[0];
 }
 
 const withAddress = (overrides: Record<string, unknown>) =>
@@ -71,14 +71,14 @@ describe('checkout details: shipping address', () => {
       const without = await sentOrder(withAddress({ country_code: country }));
       const withProvince = await sentOrder(withAddress({ country_code: country, province: 'X' }));
 
-      expect([without.shipping, withProvince.shipping.address.admin_area_1]).toEqual([undefined, 'X']);
+      expect([without.shipping, withProvince.shipping?.address?.admin_area_1]).toEqual([undefined, 'X']);
     },
   );
 
   it('accepts a country without province requirement and omits the empty province', async () => {
     const unit = await sentOrder(withAddress({ province: '  ' }));
 
-    expect(unit.shipping.address).not.toHaveProperty('admin_area_1');
+    expect(unit.shipping?.address).not.toHaveProperty('admin_area_1');
   });
 
   it.each(['d', 'deu', '1de', 'd1', ''])('drops the address for country code "%s"', async (country) => {
@@ -111,7 +111,7 @@ describe('checkout details: shipping address', () => {
     const atLimit = await sentOrder(withAddress({ first_name: 'a'.repeat(150), last_name: 'b'.repeat(149) }));
     const aboveLimit = await sentOrder(withAddress({ first_name: 'a'.repeat(150), last_name: 'b'.repeat(150) }));
 
-    expect([atLimit.shipping.name.full_name.length, aboveLimit.shipping]).toEqual([300, undefined]);
+    expect([atLimit.shipping?.name?.full_name.length, aboveLimit.shipping]).toEqual([300, undefined]);
   });
 
   it.each([
@@ -121,13 +121,13 @@ describe('checkout details: shipping address', () => {
   ])('builds the full name from %s', async (_name, names, fullName) => {
     const unit = await sentOrder(withAddress(names));
 
-    expect(unit.shipping.name).toEqual({ full_name: fullName });
+    expect(unit.shipping?.name).toEqual({ full_name: fullName });
   });
 
   it('trims address parts and uppercases the country code', async () => {
     const unit = await sentOrder(withAddress({ address_1: ' Weg 1 ', city: ' Wien ', country_code: ' at ' }));
 
-    expect(unit.shipping.address).toMatchObject({ address_line_1: 'Weg 1', admin_area_2: 'Wien', country_code: 'AT' });
+    expect(unit.shipping?.address).toMatchObject({ address_line_1: 'Weg 1', admin_area_2: 'Wien', country_code: 'AT' });
   });
 
   it.each([
@@ -144,7 +144,7 @@ describe('checkout details: shipping address', () => {
   it.each([null, undefined])('sends items and breakdown without an address when it is %s', async (shipping) => {
     const unit = await sentOrder(checkout({ shipping_address: shipping }));
 
-    expect([unit.shipping, unit.items.length]).toEqual([undefined, 1]);
+    expect([unit.shipping, unit.items?.length]).toEqual([undefined, 1]);
   });
 });
 
@@ -152,16 +152,16 @@ describe('checkout details: items', () => {
   it('trims item names', async () => {
     const unit = await sentOrder(withItems([{ title: '  Ofen  ', quantity: 1, unit_price: '100' }], '100'));
 
-    expect(unit.items[0].name).toBe('Ofen');
+    expect(unit.items?.[0]?.name).toBe('Ofen');
   });
 
   it('sends no items for an empty list even when the totals are zero', async () => {
     const unit = await sentOrder(withItems([], '0'), 0);
 
-    expect(unit).toEqual({
+    expect({ ...unit, shipping: typeof unit.shipping }).toEqual({
       custom_id: 'payses_1',
       amount: { currency_code: 'EUR', value: '0.00' },
-      shipping: expect.any(Object),
+      shipping: 'object',
     });
   });
 
@@ -190,7 +190,7 @@ describe('checkout details: items', () => {
     const atLimit = await sentOrder(withItems([{ ...zero, quantity: 1_000_000_000 }], '0'), 0);
     const aboveLimit = await sentOrder(withItems([{ ...zero, quantity: 10_000_000_000 }], '0'), 0);
 
-    expect([atLimit.items[0].quantity, aboveLimit.items]).toEqual(['1000000000', undefined]);
+    expect([atLimit.items?.[0]?.quantity, aboveLimit.items]).toEqual(['1000000000', undefined]);
   });
 
   it('drops items and breakdown when one of several quantities is too long', async () => {

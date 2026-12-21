@@ -17,6 +17,7 @@ describe('paypalAlertNotificationsOf for declined payments', () => {
     const notifications = paypalAlertNotificationsOf(alertOf(kind), 'ops@example.com', 'de');
 
     expect(notifications.map(({ channel }) => channel)).toEqual(['feed', 'email']);
-    expect(notifications[1]?.data).toMatchObject({ text: expect.stringContaining(meaning) });
+    const text: unknown = expect.stringContaining(meaning);
+    expect(notifications[1]?.data).toMatchObject({ text });
   });
 });

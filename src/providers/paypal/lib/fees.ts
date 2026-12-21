@@ -8,8 +8,11 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 
 function stringFieldsOf(value: unknown, fields: string[]): Record<string, string> | undefined {
   const source = recordOf(value);
-  const entries = fields.map((field) => [field, source?.[field]]);
-  return entries.every(([, entry]) => typeof entry === 'string') ? Object.fromEntries(entries) : undefined;
+  const entries = fields.flatMap((field): [string, string][] => {
+    const entry = source?.[field];
+    return typeof entry === 'string' ? [[field, entry]] : [];
+  });
+  return entries.length === fields.length ? Object.fromEntries(entries) : undefined;
 }
 
 const moneyOf: Reader = (value) => stringFieldsOf(value, ['currency_code', 'value']);
@@ -31,7 +34,7 @@ const PAYABLE_FIELDS: Record<string, Reader> = {
 
 function breakdownOf(value: unknown, fields: Record<string, Reader>): Record<string, unknown> | undefined {
   const source = recordOf(value);
-  const entries = Object.entries(fields).flatMap(([field, read]) => {
+  const entries = Object.entries(fields).flatMap(([field, read]): [string, unknown][] => {
     const entry = read(source?.[field]);
     return entry === undefined ? [] : [[field, entry]];
   });
@@ -40,7 +43,7 @@ function breakdownOf(value: unknown, fields: Record<string, Reader>): Record<str
 
 function payableBreakdownsOf(data: Record<string, unknown> | undefined): Record<string, unknown> {
   const stored = recordOf(data?.['seller_payable_breakdowns']) ?? {};
-  const entries = Object.entries(stored).flatMap(([refundId, breakdown]) => {
+  const entries = Object.entries(stored).flatMap(([refundId, breakdown]): [string, unknown][] => {
     const valid = breakdownOf(breakdown, PAYABLE_FIELDS);
     return valid ? [[refundId, valid]] : [];
   });
