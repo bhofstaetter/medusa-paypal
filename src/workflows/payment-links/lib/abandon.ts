@@ -33,7 +33,9 @@ export const AbandonableCollectionRow = z.object({
   payments: z.array(PaymentRow.nullable()).nullish(),
 }) satisfies z.ZodType<
   QueriedRow<Pick<PaymentCollectionDTO, 'id' | 'amount' | 'currency_code'>> &
-    Nullish<QueriedRow<Pick<PaymentCollectionDTO, 'status' | 'metadata'>>> & { cart?: Pick<CartDTO, 'id'> | null }
+    Nullish<QueriedRow<Pick<PaymentCollectionDTO, 'status' | 'metadata'>>> & {
+      cart?: Pick<CartDTO, 'id'> | null | undefined;
+    }
 >;
 
 export type AbandonableCollection = z.infer<typeof AbandonableCollectionRow>;

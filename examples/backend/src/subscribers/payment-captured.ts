@@ -6,10 +6,13 @@ import { z } from '@medusajs/framework/zod';
 import { sendOrderConfirmation } from '../lib/order-confirmation';
 
 type CapturedPayment = {
-  payment_collection?: {
-    cart?: Pick<CartDTO, 'id'> | null;
-    order?: (Pick<OrderDTO, 'id'> & { status?: OrderDTO['status'] | null }) | null;
-  } | null;
+  payment_collection?:
+    | {
+        cart?: Pick<CartDTO, 'id'> | null | undefined;
+        order?: (Pick<OrderDTO, 'id'> & { status?: OrderDTO['status'] | null | undefined }) | null | undefined;
+      }
+    | null
+    | undefined;
 };
 
 const Payment = z.object({

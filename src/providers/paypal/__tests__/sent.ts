@@ -13,11 +13,11 @@ export const notStringMatching = (pattern: RegExp | string): unknown => expect.n
 
 export const bodyOf = (call: Call | undefined): unknown => JSON.parse(call?.body ?? '');
 
-const text = z.string().optional();
+const text = z.string().exactOptional();
 const sentAmount = z.looseObject({
   currency_code: text,
   value: text,
-  breakdown: z.looseObject({ item_total: z.unknown() }).optional(),
+  breakdown: z.looseObject({ item_total: z.unknown() }).exactOptional(),
 }) satisfies z.ZodType<Partial<PayPalAmount>>;
 const sentItem = z.looseObject({ name: text, quantity: text }) satisfies z.ZodType<Partial<Item>>;
 const sentName = z.looseObject({ full_name: z.string() }) satisfies z.ZodType<Shipping['name']>;

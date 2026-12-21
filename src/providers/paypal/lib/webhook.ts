@@ -1,5 +1,5 @@
 import type { WebhookActionResult } from '@medusajs/framework/types';
-import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
+import { MathBN, PaymentActions } from '@medusajs/framework/utils';
 
 import type { PayPalAlert } from './alerts';
 import { isMedusaRefund } from './refunds';
@@ -178,5 +178,5 @@ export function webhookActionResultOf(event: WebhookEvent): WebhookActionResult 
   if (!action || !sessionId || !value) {
     return { action: PaymentActions.NOT_SUPPORTED };
   }
-  return { action, data: { session_id: sessionId, amount: new BigNumber(value) } };
+  return { action, data: { session_id: sessionId, amount: MathBN.convert(value) } };
 }

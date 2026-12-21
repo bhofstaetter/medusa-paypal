@@ -12,9 +12,7 @@
     "sourceMap": true,
     "declaration": true,
     "outDir": "./.medusa/server",
-    "rootDir": "./",
-    // geparkt (1): exactOptionalPropertyTypes (src/providers/paypal/lib/webhook.ts: Medusa's BigNumber class declares raw as getter returning undefined, which its own IBigNumber does not allow; also seen by integration-tests, which extends this file)
-    "exactOptionalPropertyTypes": false
+    "rootDir": "./"
   },
   // root configs and .guardrails/ (JS) get their types from tsconfig.tooling.json: this file emits CommonJS to outDir
   "references": [{ "path": "./tsconfig.tooling.json" }],

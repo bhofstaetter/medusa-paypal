@@ -2,7 +2,7 @@ import type { MedusaContainer, OrderDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-type OrderRow = Pick<OrderDTO, 'id'> & { [K in 'display_id' | 'email']?: OrderDTO[K] | null };
+type OrderRow = Pick<OrderDTO, 'id'> & { [K in 'display_id' | 'email']?: OrderDTO[K] | null | undefined };
 
 const Order = z.object({
   id: z.string(),

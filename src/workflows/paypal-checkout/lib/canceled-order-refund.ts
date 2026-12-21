@@ -24,7 +24,7 @@ const PaymentOrderStatus = z
   .optional();
 
 const EarlierRefund = z.object({ id: z.string(), idempotency_key: z.string().nullish() }) satisfies z.ZodType<
-  Pick<RefundDTO, 'id' | 'idempotency_key'>
+  Pick<RefundDTO, 'id'> & Nullish<Pick<RefundDTO, 'idempotency_key'>>
 >;
 const OrderTransaction = z.object({
   reference: z.string().nullish(),
@@ -34,15 +34,19 @@ const RefundedOrder = z.object({
   id: z.string().optional(),
   transactions: z.array(OrderTransaction.nullable()).nullish(),
 }) satisfies z.ZodType<
-  Partial<Pick<OrderDTO, 'id'>> &
-    Nullish<Related<Pick<OrderDTO, 'transactions'>, z.infer<typeof OrderTransaction> | null>>
+  { id?: OrderDTO['id'] | undefined } & Nullish<
+    Related<Pick<OrderDTO, 'transactions'>, z.infer<typeof OrderTransaction> | null>
+  >
 >;
 const PaymentBeforeRefund = z.object({
   refunds: z.array(EarlierRefund.nullable()),
   payment_collection: z.object({ order: RefundedOrder.nullish() }),
 }) satisfies z.ZodType<
   Related<Required<Pick<PaymentDTO, 'refunds'>>, z.infer<typeof EarlierRefund> | null> &
-    Related<Required<Pick<PaymentDTO, 'payment_collection'>>, { order?: z.infer<typeof RefundedOrder> | null }>
+    Related<
+      Required<Pick<PaymentDTO, 'payment_collection'>>,
+      { order?: z.infer<typeof RefundedOrder> | null | undefined }
+    >
 >;
 
 export async function isOrderOfPaymentCanceled(query: Pick<RemoteQueryFunction, 'graph'>, paymentId: string) {
