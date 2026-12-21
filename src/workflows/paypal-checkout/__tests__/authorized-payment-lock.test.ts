@@ -251,14 +251,15 @@ describe('deleteUnauthorizedPayPalSessionsOf', () => {
   });
 
   it('reads the sessions only after the collection lock is held and skips one authorized meanwhile', async () => {
-    const rows = { order: [{ payment_collections: [collection('paycol_1', 'pending')] }] };
+    const order = { payment_collections: [collection('paycol_1', 'pending')] };
+    const rows = { order: [order] };
     const events: string[] = [];
     const deleteSessions = vi.fn<(ids: string[]) => Promise<unknown>>(async (ids) =>
       events.push(`delete:${ids.join()}`),
     );
     const locking = {
       acquire: vi.fn<(keys: string | string[]) => Promise<void>>(async () => {
-        rows.order[0]!.payment_collections = [collection('paycol_1', 'authorized')];
+        order.payment_collections = [collection('paycol_1', 'authorized')];
         events.push('locked');
       }),
       release: async () => true,

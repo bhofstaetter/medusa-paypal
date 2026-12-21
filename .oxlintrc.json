@@ -550,13 +550,6 @@
         "react/jsx-no-useless-fragment": "off"
       },
       "plugins": ["react", "jsx-a11y"]
-    },
-    // geparkt (1): typescript/no-non-null-assertion
-    {
-      "files": ["src/workflows/paypal-checkout/__tests__/*"],
-      "rules": {
-        "typescript/no-non-null-assertion": "off"
-      }
     }
   ],
   // every rule of the Medusa plugin except no-non-serializable-step-return and no-workflow-call-without-container: they need
