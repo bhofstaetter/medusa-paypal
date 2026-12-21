@@ -12,7 +12,6 @@ const EXAMPLE_BACKEND = '^examples/backend/';
 const EXAMPLE_STOREFRONT = '^examples/storefront/';
 const RELEASE_SCRIPTS = '^[.]github/';
 
-// entrypoints (files in the module root, _testing.ts included) of one module under a moduleRoots folder
 const entrypointsOf = (/** @type {string} */ module) => `^src/${module}/[^/]+$`;
 const PAYPAL_PROVIDER = entrypointsOf('providers/paypal');
 const PAYMENT_LINKS = entrypointsOf('workflows/payment-links');

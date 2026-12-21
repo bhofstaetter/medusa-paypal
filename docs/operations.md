@@ -133,8 +133,8 @@ the cart gets 200 (measured on Medusa 2.24.1 and 2.25.0). The signed capture web
 order: Medusa's `complete-cart` refuses the cart (for the region: `validateCartPaymentsStep`, core-flows
 `cart/steps/validate-cart-payments.js:54`, called at `cart/workflows/complete-cart.js:336`). PayPal keeps the money.
 
-Reconciliation reports it as `capture-without-order` (`classify.ts:90`) once the capture is older than 1 hour, at its
-next hourly run (`schedule: '0 * * * *'`), so after 1 to 2 hours ([alert](alerts.md#alert-kinds)).
+Reconciliation reports it as `capture-without-order` (`classify.ts`) once the capture is older than 1 hour, at its next
+hourly run (`schedule: '0 * * * *'`), so after 1 to 2 hours ([alert](alerts.md#alert-kinds)).
 
 - Neither the plugin nor the Medusa admin lists the carts that have a PayPal payment in progress, so no check shows that
   none is open. Make these changes while no checkout is running (the lost-answer case needs a capture that is about to

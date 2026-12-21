@@ -12,6 +12,7 @@ export default {
     'src/workflows/**/*.{ts,tsx}',
     'src/shared/**/*.{ts,tsx}',
     'src/jobs/reconcile-paypal-payments.ts',
+    // hook handler files that only register a module's entrypoint with a Medusa workflow, no module (moduleRoots)
     '!src/workflows/hooks/**',
     '!src/**/__tests__/**',
     '!src/**/_testing.{ts,tsx}',

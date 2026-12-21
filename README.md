@@ -92,11 +92,13 @@ reconciliation with PayPal and alerts for what needs a person.
   `purchase_units: [{` or `event_type: 'PAYMENT.…'` ([details](docs/contributing.md#recorded-paypal-answers)). Exempt
   are `unrecordable.ts`, the file for states the sandbox cannot produce, `recorded.ts`, `recordings.test.ts` and the
   check itself.
-- Mutation tests with Stryker over the provider, reconciliation and notification code are available as
-  `pnpm run test:mutation`. They run by hand, not in CI, and have no threshold.
-- CI runs format check, build, lint, typecheck and unit tests on Node 22, 24 and 26, plus the integration tests on the
-  Node version from `.node-version` (26). Before publishing, the release workflow runs these checks and the integration
-  tests again, once, on that Node version (without the Redis case).
+- Mutation tests with Stryker cover the provider, the workflows, the shared code and the reconciliation job; a score
+  below 80 fails the run. CI runs them for every pull request over the files it changes; the full run,
+  `pnpm run test:mutation`, runs only by hand ([details](docs/contributing.md#mutation-tests)).
+- CI runs `pnpm run check` (format, build, lint and structure checks, typecheck, unit tests with coverage) on Node 22,
+  24 and 26, plus the integration tests on the Node version from `.node-version` (26). Before publishing, the release
+  workflow runs format check, build, lint, typecheck, unit tests and the integration tests again, once, on that Node
+  version (without the Redis case).
 
 **Live runs.** The maintainer also runs real purchases against the PayPal sandbox through a development shop, in a real
 browser with real webhook delivery: checkout with the buttons and by redirect, capture and refunds in the admin, refunds

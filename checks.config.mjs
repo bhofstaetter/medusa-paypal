@@ -18,9 +18,9 @@ export default {
     'loader',
   ],
   tsdocFiles: [
-    // public API of package.json exports "./paypal-checkout" (index.ts re-exports from every file in lib/) and
-    // "./env-flag", imported by code outside this repo (docs/reference.md:13, docs/setup.md:130,203)
-    /^src\/workflows\/paypal-checkout\/(index|lib\/[^/]+)\.ts$/,
+    // public API of package.json exports "./paypal-checkout" (index.ts re-exports from every file in lib/ but
+    // payment-owners.ts) and "./env-flag", imported by code outside this repo (docs/reference.md:13, docs/setup.md:130,203)
+    /^src\/workflows\/paypal-checkout\/(index|lib\/(?!payment-owners\.ts$)[^/]+)\.ts$/,
     /^src\/workflows\/paypal-reconciliation\/env-flag\.ts$/,
   ],
   entrypointsWithoutImporter: [
@@ -34,7 +34,6 @@ export default {
     // package.json exports "./env-flag", imported by medusa-config.ts of the host app
     /^src\/workflows\/paypal-reconciliation\/env-flag\.ts$/,
   ],
-  // Regex-Quelltext je Ordner, dessen Unterordner Deep Modules sind (index.ts, lib/, __tests__/)
   moduleRoots: [
     // Medusa registers every folder under src/modules/ as a Medusa module (CODING_STANDARDS.md, Medusa), so the deep
     // modules live below workflows/; hooks/ holds one hook handler file per foreign workflow, no module

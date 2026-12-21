@@ -10,5 +10,6 @@ export default defineConfig({
       'src/workflows/*/__tests__/*.test.ts',
     ],
     testTimeout: 60_000,
+    clearMocks: true,
   },
 });

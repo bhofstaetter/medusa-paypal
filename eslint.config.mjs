@@ -19,7 +19,6 @@ const config = [
     files: [...medusaFiles, ...storefrontFiles],
     languageOptions: {
       parser: tsParser,
-      // type information for the rules below; each file gets the nearest tsconfig.json
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     plugins: { '@medusajs': medusa, '@tanstack/router': tanstackRouter, '@tanstack/start': tanstackStart },

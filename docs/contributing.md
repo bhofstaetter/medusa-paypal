@@ -6,17 +6,18 @@ releases. To use the plugin in a shop, start with [Setup](setup.md).
 ## Local checks
 
 To work on the plugin itself, use the Node version from `.node-version` (CI also runs 22 and 24) and the pnpm version
-from `packageManager`, then run `pnpm install` and `pnpm run check` (format, build, lint, typecheck, tests). No database
-or Docker is needed.
+from `packageManager`, then run `pnpm install` and `pnpm run check`, which runs every script listed under `check` in
+`package.json` (format, build, lint and structure checks, typecheck, tests, copied code). No database or Docker is
+needed.
 
 ## Test layers
 
-| Layer                         | Command                     | Runs in CI | What it covers                                                                                              |
-| ----------------------------- | --------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| Unit tests                    | `pnpm run test`             | yes        | Three vitest runs: `src/`, then `storefront/` and `examples/storefront/` in jsdom                           |
-| Integration tests             | `pnpm run test:integration` | yes        | The example backend as a real Medusa app against Postgres, PayPal's HTTP API stubbed                        |
-| Recorded answers, PayPal spec | part of `pnpm run test`     | yes        | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
-| Mutation tests                | `pnpm run test:mutation`    | no         | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
+| Layer                         | Command                     | Runs in CI                      | What it covers                                                                                              |
+| ----------------------------- | --------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Unit tests                    | `pnpm run test`             | yes                             | Three vitest runs: `src/`, then `storefront/` and `examples/storefront/` in jsdom                           |
+| Integration tests             | `pnpm run test:integration` | yes                             | The example backend as a real Medusa app against Postgres, PayPal's HTTP API stubbed                        |
+| Recorded answers, PayPal spec | part of `pnpm run test`     | yes                             | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
+| Mutation tests                | `pnpm run test:mutation`    | changed files, per pull request | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
 
 `src/__tests__/medusa-internals.test.ts` and `integration-tests/medusa-internals.test.ts` guard the details of the
 installed Medusa that the plugin relies on without a public API (export names, hook and step ids, lock keys, the text of
@@ -29,14 +30,16 @@ points: an import of `@medusajs/*/dist` or `@medusajs/*/src` is an error, and so
 `createRequire` from `node:module` or `module`. Files named `*.test.*` and `_testing.*` are exempt, because the guard
 tests read Medusa's `dist` files on purpose.
 
-`pnpm run test` is `vitest run && vitest run --root storefront && vitest run --root examples/storefront`. Each run ends
-with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on 2026-12-20:
-2048, 25 and 58). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the other runs)
-names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines than tests run.
+`pnpm run test` is `vitest run --coverage && vitest run --root storefront && vitest run --root examples/storefront`. The
+first run fails when lines, functions, branches or statements are covered below 90 % (`vitest.config.mts`). Each run
+ends with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on
+2026-12-20: 2048, 25 and 58). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
+other runs) names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines
+than tests run.
 
 The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 
-- `check`, on Node 22, 24 and 26: `format:check`, `build`, `lint`, `typecheck` and `test`.
+- `check`, on Node 22, 24 and 26: `pnpm run check`, the same command as [locally](#local-checks).
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
   `pnpm run test:integration` without Redis, then `payment-link` and `reconciliation` again with
   `LOCKING_POSTGRES=true`, then the test file `webhook-retry` again with `REDIS_URL` set. It runs twice (matrix
@@ -58,7 +61,7 @@ DB_PASSWORD=postgres pnpm run test:integration
 
 With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine, caching and locking, as
 several backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking
-provider instead of the in-memory one. The CI runs the test files `payment-link` and `reconciliation` once more with it
+provider instead of the in-memory one. The CI runs the test files `payment-link*` and `reconciliation` once more with it
 (a step before the `webhook-retry` step); two tests there (a lock row of a dead owner, the lock of the payment link) are
 written for that provider. Otherwise the switch is not set. The test files then run one after another. `webhook-retry`
 checks with Redis that Medusa runs a failed webhook again and the order is placed once, and without Redis that the
