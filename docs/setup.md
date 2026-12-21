@@ -316,6 +316,7 @@ Missing or invalid values:
 | `PAYPAL_WEBHOOK_ID`                        | config  | Option `webhook_id`                                      |
 | `PAYPAL_ENVIRONMENT`                       | config  | Option `environment`, `production` for live              |
 | `PAYPAL_AUTO_CAPTURE`                      | config  | Option `auto_capture` through `flagOf`                   |
+| `PAYPAL_DISABLE_FUNDING`                   | config  | Option `disable_funding` in the example, comma-separated |
 | `PAYPAL_RECONCILIATION_AUTO_VOID`          | plugin  | `false` turns off every automatic void of reconciliation |
 | `STOREFRONT_URL`                           | plugin  | Base of payment links; trailing `/` is removed           |
 | `SHOP_ALERT_EMAIL`                         | plugin  | Exactly one recipient for alert mails                    |
@@ -329,6 +330,8 @@ Missing or invalid values:
 - `PAYPAL_ENVIRONMENT`: **never set it empty** (`PAYPAL_ENVIRONMENT=`). The option becomes `''` and the start stops. For
   the sandbox, leave the line out.
 - `PAYPAL_AUTO_CAPTURE`: empty or missing means `true`. Any value other than `true` or `false` stops the start.
+- `PAYPAL_DISABLE_FUNDING`: empty or missing sets no `disable_funding`. A value outside the list of the option stops the
+  start.
 - `PAYPAL_TRANSACTION_SEARCH`: removed, it no longer has an effect. If it is still set, reconciliation logs once per
   process `[paypal] PAYPAL_TRANSACTION_SEARCH no longer has an effect: …` on level `info`; remove the line.
 - `PAYPAL_RECONCILIATION_AUTO_VOID`: empty or missing means `true`, so reconciliation voids as described in

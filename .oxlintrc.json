@@ -419,7 +419,7 @@
         "typescript/no-unsafe-argument": "off"
       }
     },
-    // geparkt (6): vitest/no-restricted-vi-methods
+    // geparkt (5): vitest/no-restricted-vi-methods
     {
       "files": ["integration-tests/*.test.{ts,tsx}", "src/workflows/paypal-reconciliation/__tests__/*.test.{ts,tsx}"],
       "rules": {
