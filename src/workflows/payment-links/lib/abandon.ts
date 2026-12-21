@@ -43,7 +43,7 @@ const CAPTURED_AUTHORIZATIONS = new Set(['CAPTURED', 'PARTIALLY_CAPTURED']);
 const LIVE_AUTHORIZATIONS = new Set(['CREATED', 'PENDING']);
 const NOTHING_CHANGED = 'Nothing was changed.';
 
-export function stuckPaymentOf(collection: AbandonableCollection, orderCanceled: boolean) {
+function assertAuthorizedLinkOnly(collection: AbandonableCollection, orderCanceled: boolean) {
   if (!isPaymentLinkCollection(collection.metadata)) {
     throw paymentLinkRefusal(`This is not a payment-link payment. ${NOTHING_CHANGED}`);
   }
@@ -60,6 +60,10 @@ export function stuckPaymentOf(collection: AbandonableCollection, orderCanceled:
       `The payment of the link is not stuck: it is not recorded as authorized. ${NOTHING_CHANGED}`,
     );
   }
+}
+
+export function stuckPaymentOf(collection: AbandonableCollection, orderCanceled: boolean) {
+  assertAuthorizedLinkOnly(collection, orderCanceled);
   const payments = collection.payments ?? [];
   const [payment] = payments;
   if (payments.length !== 1 || !payment) {

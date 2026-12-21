@@ -325,18 +325,6 @@
         "eslint/no-restricted-globals": "off"
       }
     },
-    // geparkt (7): eslint/complexity
-    {
-      "files": [
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-reconciliation/*",
-        "src/workflows/paypal-reconciliation/lib/*"
-      ],
-      "rules": {
-        "eslint/complexity": "off"
-      }
-    },
     // geparkt (2): eslint/max-lines-per-function
     {
       "files": ["integration-tests/*"],

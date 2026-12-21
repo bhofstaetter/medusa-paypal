@@ -43,15 +43,19 @@ function holdingOrSettledCaptureOf(order: PayPalOrderState) {
   return holdingCapture ?? settledCapture;
 }
 
-function referencesOf(session: SessionState, order: PayPalOrderState) {
+function authorizationReferenceOf(order: PayPalOrderState) {
   const { activeAuthorization } = paypalFactsOf(order);
+  // An alert about a lost authorization has no active one left: name the last one PayPal lists
+  return activeAuthorization?.id ?? order.purchase_units?.[0]?.payments?.authorizations?.at(-1)?.id ?? null;
+}
+
+function referencesOf(session: SessionState, order: PayPalOrderState) {
+  const authorizationId = authorizationReferenceOf(order);
   const capture = holdingOrSettledCaptureOf(order);
   return {
     session_id: session.id,
     paypal_order_id: session.paypal_order_id,
-    // An alert about a lost authorization has no active one left: name the last one PayPal lists
-    authorization_id:
-      activeAuthorization?.id ?? order.purchase_units?.[0]?.payments?.authorizations?.at(-1)?.id ?? null,
+    authorization_id: authorizationId,
     capture_id: capture?.id ?? null,
     payment_id: session.payment?.id ?? null,
     order_id: session.order_id,
@@ -77,11 +81,19 @@ async function voidOrphanedAuthorization(container: MedusaContainer, session: Se
 }
 
 function openAmountOf(kind: FindingKind, session: SessionState, order: PayPalOrderState) {
-  const { refundedAmount, settledCapture } = paypalFactsOf(order);
+  const facts = paypalFactsOf(order);
   const medusaRefunded = session.payment?.refunded_amount ?? 0;
   if (kind === 'refund-missing-at-paypal') {
-    return medusaRefunded - refundedAmount;
+    return medusaRefunded - facts.refundedAmount;
   }
+  return openCapturedAmountOf(kind, order, facts);
+}
+
+function openCapturedAmountOf(
+  kind: FindingKind,
+  order: PayPalOrderState,
+  { refundedAmount, settledCapture }: ReturnType<typeof paypalFactsOf>,
+) {
   const heldValue = holdingOrSettledCaptureOf(order)?.amount?.value;
   if (kind === 'capture-after-cancel' && heldValue !== undefined) {
     return Number(heldValue) - refundedAmount;
@@ -193,38 +205,71 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
   return recordedTotal;
 }
 
+async function alertVoidDisabled(container: MedusaContainer, session: SessionState, order: PayPalOrderState) {
+  container
+    .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+    .error(
+      `[paypal] ALERT reconciliation authorization-void-disabled ${JSON.stringify(referencesOf(session, order))}: no Medusa order exists, PAYPAL_RECONCILIATION_AUTO_VOID=false keeps the authorization`,
+    );
+  await emitPayPalAlert(container, {
+    ...findingAlertOf('authorization-without-order', session, order),
+    kind: 'authorization-void-disabled',
+  });
+}
+
+async function voidAuthorizationWithoutOrder(
+  { container, now }: ReconcileRun,
+  session: SessionState,
+  order: PayPalOrderState,
+) {
+  const kind = 'authorization-without-order';
+  const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
+  const references = referencesOf(session, order);
+  // completeCartWorkflow holds this lock while it turns the authorization into an order
+  const query = container.resolve(ContainerRegistrationKeys.QUERY);
+  const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+  const voided = await withCompletionOfCollectionLocked({ query, locking }, session.payment_collection_id, async () => {
+    const current = (await findPayPalSession(query, session.id)) ?? session;
+    if (!classify(current, order, now).includes(kind)) {
+      return false;
+    }
+    await voidOrphanedAuthorization(container, current, order);
+    return true;
+  });
+  if (!voided) {
+    return;
+  }
+  logger.info(
+    `[paypal] reconciliation voided authorization ${references.authorization_id} of session ${session.id}: no Medusa order exists`,
+  );
+  await emitPayPalAlert(container, findingAlertOf(kind, session, order));
+}
+
+async function recordRefundsMissingInMedusa(
+  container: MedusaContainer,
+  session: SessionState,
+  order: PayPalOrderState,
+) {
+  const kind = 'refund-not-recorded';
+  const references = referencesOf(session, order);
+  const recordedTotal = await recordExternalRefunds(container, session, order);
+  const stillMissing = paypalFactsOf(order).refundedAmount - (session.payment?.refunded_amount ?? 0) - recordedTotal;
+  if (stillMissing > REFUND_TOLERANCE) {
+    container
+      .resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+      .error(`[paypal] ALERT reconciliation ${kind} ${JSON.stringify(references)}`);
+    await emitPayPalAlert(container, findingAlertOf(kind, session, order, stillMissing));
+  }
+}
+
 async function actOnFinding(kind: FindingKind, run: ReconcileRun, session: SessionState, order: PayPalOrderState) {
-  const { container, now, autoVoid } = run;
+  const { container, autoVoid } = run;
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const references = referencesOf(session, order);
   if (kind === 'authorization-without-order' && !autoVoid) {
-    logger.error(
-      `[paypal] ALERT reconciliation authorization-void-disabled ${JSON.stringify(references)}: no Medusa order exists, PAYPAL_RECONCILIATION_AUTO_VOID=false keeps the authorization`,
-    );
-    await emitPayPalAlert(container, { ...findingAlertOf(kind, session, order), kind: 'authorization-void-disabled' });
+    await alertVoidDisabled(container, session, order);
   } else if (kind === 'authorization-without-order') {
-    // completeCartWorkflow holds this lock while it turns the authorization into an order
-    const query = container.resolve(ContainerRegistrationKeys.QUERY);
-    const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-    const voided = await withCompletionOfCollectionLocked(
-      { query, locking },
-      session.payment_collection_id,
-      async () => {
-        const current = (await findPayPalSession(query, session.id)) ?? session;
-        if (!classify(current, order, now).includes(kind)) {
-          return false;
-        }
-        await voidOrphanedAuthorization(container, current, order);
-        return true;
-      },
-    );
-    if (!voided) {
-      return;
-    }
-    logger.info(
-      `[paypal] reconciliation voided authorization ${references.authorization_id} of session ${session.id}: no Medusa order exists`,
-    );
-    await emitPayPalAlert(container, findingAlertOf(kind, session, order));
+    await voidAuthorizationWithoutOrder(run, session, order);
   } else if (kind === 'authorization-uncaptured' || kind === 'authorization-uncaptured-payment-link') {
     logger.warn(
       `[paypal] Payment ${references.payment_id} is still not captured; PayPal's 3-day honor period ends soon, capture it in Medusa admin or it can no longer be collected (the authorization expires after 29 days)`,
@@ -236,12 +281,7 @@ async function actOnFinding(kind: FindingKind, run: ReconcileRun, session: Sessi
     );
     await emitPayPalAlert(container, findingAlertOf(kind, session, order));
   } else if (kind === 'refund-not-recorded') {
-    const recordedTotal = await recordExternalRefunds(container, session, order);
-    const stillMissing = paypalFactsOf(order).refundedAmount - (session.payment?.refunded_amount ?? 0) - recordedTotal;
-    if (stillMissing > REFUND_TOLERANCE) {
-      logger.error(`[paypal] ALERT reconciliation ${kind} ${JSON.stringify(references)}`);
-      await emitPayPalAlert(container, findingAlertOf(kind, session, order, stillMissing));
-    }
+    await recordRefundsMissingInMedusa(container, session, order);
   } else if (kind === 'canceled-order-authorization-open') {
     await releaseAuthorizationOfCanceledOrder(run, session, order);
   } else {

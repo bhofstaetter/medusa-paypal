@@ -100,6 +100,19 @@ type Payment = {
   refunds?: { created_at?: unknown }[];
 } | null;
 
+function matchesPayment(payment: Payment | undefined, paymentFilter: PaymentFilter | undefined) {
+  return (
+    paymentFilter === undefined ||
+    (payment !== null &&
+      payment !== undefined &&
+      matchesDate(payment.captured_at, paymentFilter.captured_at) &&
+      matchesDate(payment.canceled_at, paymentFilter.canceled_at) &&
+      matchesJson(payment.data, paymentFilter.data) &&
+      (paymentFilter.refunds === undefined ||
+        (payment.refunds ?? []).some(({ created_at }) => inRange(created_at, paymentFilter.refunds?.created_at ?? {}))))
+  );
+}
+
 function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
   const ids = filters.id === undefined ? undefined : new Set([filters.id].flat());
   const alternatives = filters.$or?.map(postgresFilterMatcherOf);
@@ -113,16 +126,7 @@ function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
       (ids === undefined || ids.has(String(row.id))) &&
       matchesJson(row.data, filters.data) &&
       (alternatives === undefined || alternatives.some((matches) => matches(row))) &&
-      (paymentFilter === undefined ||
-        (payment !== null &&
-          payment !== undefined &&
-          matchesDate(payment.captured_at, paymentFilter.captured_at) &&
-          matchesDate(payment.canceled_at, paymentFilter.canceled_at) &&
-          matchesJson(payment.data, paymentFilter.data) &&
-          (paymentFilter.refunds === undefined ||
-            (payment.refunds ?? []).some(({ created_at }) =>
-              inRange(created_at, paymentFilter.refunds?.created_at ?? {}),
-            ))))
+      matchesPayment(payment, paymentFilter)
     );
   };
 }

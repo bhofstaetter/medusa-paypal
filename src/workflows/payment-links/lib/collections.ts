@@ -150,6 +150,10 @@ export function otherProviderSessionsToDeleteOf(collection: PaymentLinkCollectio
   return others;
 }
 
+function nonDraftOrderIdOf(collection: z.infer<typeof CollectionWithOrder>) {
+  return collection?.order?.is_draft_order ? undefined : collection?.order?.id;
+}
+
 export async function findCollectionByToken(
   query: Query,
   collectionId: string,
@@ -161,7 +165,7 @@ export async function findCollectionByToken(
     filters: { id: collectionId },
   });
   const collection = CollectionWithOrder.parse(data[0]);
-  const orderId = collection?.order?.is_draft_order ? undefined : collection?.order?.id;
+  const orderId = nonDraftOrderIdOf(collection);
   const status = collection && paymentLinkStatusOf(collection.status);
   if (!orderId || !status || !isPaymentLinkToken(collection.metadata?.[PAYMENT_LINK_TOKEN_KEY], token)) {
     throw notFound();

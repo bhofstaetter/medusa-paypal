@@ -62,14 +62,22 @@ const CART_REFUSAL =
 
 async function sessionsOfOpenCart(query: Query, holder: PaymentHolder, id: string): Promise<Session[]> {
   if (holder === 'cart') {
-    const { data } = await query.graph({
-      entity: 'cart',
-      fields: ['completed_at', ...SESSION_FIELDS.map((field) => `payment_collection.payment_sessions.${field}`)],
-      filters: { id },
-    });
-    const cart = CartSessionsRow.parse(data[0]);
-    return cart?.completed_at ? [] : (cart?.payment_collection?.payment_sessions ?? []);
+    return sessionsOfCartUnlessCompleted(query, id);
   }
+  return sessionsOfCollectionUnlessCartCompleted(query, id);
+}
+
+async function sessionsOfCartUnlessCompleted(query: Query, id: string): Promise<Session[]> {
+  const { data } = await query.graph({
+    entity: 'cart',
+    fields: ['completed_at', ...SESSION_FIELDS.map((field) => `payment_collection.payment_sessions.${field}`)],
+    filters: { id },
+  });
+  const cart = CartSessionsRow.parse(data[0]);
+  return cart?.completed_at ? [] : (cart?.payment_collection?.payment_sessions ?? []);
+}
+
+async function sessionsOfCollectionUnlessCartCompleted(query: Query, id: string): Promise<Session[]> {
   const { data } = await query.graph({
     entity: 'payment_collection',
     fields: ['cart.completed_at', ...SESSION_FIELDS.map((field) => `payment_sessions.${field}`)],
