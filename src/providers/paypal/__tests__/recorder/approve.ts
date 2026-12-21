@@ -78,10 +78,9 @@ async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise
   return { clicked: clicked || visible, done: false };
 }
 
-async function clickApprove(page: Page, button: Locator, clicked: boolean, choose?: string) {
-  // The funding source to pay with, e.g. Pay Later; PayPal pre-selects one otherwise
-  if (choose && !clicked) {
-    await page.locator(choose).first().check({ force: true });
+async function clickApprove(page: Page, button: Locator, clicked: boolean, fundingSourceSelector?: string) {
+  if (fundingSourceSelector && !clicked) {
+    await page.locator(fundingSourceSelector).first().check({ force: true });
   }
   await button.click();
 }

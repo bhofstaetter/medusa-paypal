@@ -56,7 +56,7 @@ describe('recordPayPalFundingSource', () => {
     });
   });
 
-  // The provider refuses data without a PayPal order (service.session.test.ts); the write fails and is logged
+  // The provider refuses data without a PayPal order (service.session.update.test.ts); the write fails and is logged
   it('passes a session without data on to Medusa', async () => {
     const deps = depsOf();
 

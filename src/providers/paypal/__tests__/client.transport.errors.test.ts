@@ -29,11 +29,10 @@ const unreadable = () =>
   );
 
 describe('error reports', () => {
+  const detailsWithGap = [{ issue: 'A_ISSUE' }, {}, { issue: 'B_ISSUE' }];
+
   it('lists all issues of the error details', async () => {
-    // Deliberately synthetic details: one without an issue between two issues
-    const error = await failureOf(
-      json({ ...declined, details: [{ issue: 'A_ISSUE' }, {}, { issue: 'B_ISSUE' }] }, 422),
-    );
+    const error = await failureOf(json({ ...declined, details: detailsWithGap }, 422));
 
     expect(error).toMatchObject({
       message: 'PayPal get order failed: 422 A_ISSUE, B_ISSUE (debug id debug6)',

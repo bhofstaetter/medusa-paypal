@@ -1,15 +1,13 @@
 import { z } from '@medusajs/framework/zod';
 import { it } from 'vitest';
 
+import { PayPalUnit, orderSchemaOf } from '../../lib/types';
 import { recordScenario } from './record';
 import { requiredEnv } from './required-env';
 
-type Order = { purchase_units?: { custom_id?: string }[] };
 type DisputeEvent = { resource?: { dispute_id?: string } };
 
-const DisputedOrder = z.looseObject({
-  purchase_units: z.array(z.looseObject({ custom_id: z.string().exactOptional() })).exactOptional(),
-}) satisfies z.ZodType<Order>;
+const DisputedOrder = orderSchemaOf(z.unknown(), z.unknown(), { custom_id: PayPalUnit.custom_id });
 const DisputeEvent = z.looseObject({
   resource: z.looseObject({ dispute_id: z.string().exactOptional() }).exactOptional(),
 }) satisfies z.ZodType<DisputeEvent>;

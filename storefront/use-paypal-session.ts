@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 
-// disableFunding: the payment data's disable_funding, the funding sources the provider option hides
 export type PayPalSession = { paypalOrderId: string; intent: 'AUTHORIZE' | 'CAPTURE'; disableFunding?: string[] };
+export type StartSession = () => Promise<PayPalSession | null>;
+export type OnRestart = () => void | Promise<void>;
 type StartResult = { key: number; session: PayPalSession | 'failed' };
 export type PayPalPaymentControls = { retry: () => void; restart: () => Promise<void> };
 
 type StartRun = {
   attempt: number;
-  start: () => Promise<PayPalSession | null>;
-  pendingSession: Promise<PayPalSession | null>;
+  start: StartSession;
+  pendingSession: ReturnType<StartSession>;
 };
 
 const ignoreFailedReload = () => {};
 
 export function usePayPalSession(
-  start: () => Promise<PayPalSession | null>,
+  start: StartSession,
   onSessionUnavailable: () => void,
-  onRestart: (() => void | Promise<void>) | undefined,
+  onRestart: OnRestart | undefined,
 ) {
   const [started, setStarted] = useState<StartResult | null>(null);
   const [attempt, setAttempt] = useState(0);

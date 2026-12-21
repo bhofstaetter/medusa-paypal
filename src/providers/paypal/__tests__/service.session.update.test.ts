@@ -125,7 +125,6 @@ describe('updatePayment', () => {
     expect(calls).toEqual([]);
   });
 
-  // A PayPal session without data has no PayPal order; funding-source.ts logs this refusal and records nothing
   it('refuses data without a PayPal order and asks PayPal nothing', async () => {
     const calls = mockPayPal({});
     const { service } = createService();

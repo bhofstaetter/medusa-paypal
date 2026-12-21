@@ -22,7 +22,7 @@ const run = (locking: object, timeout = 0, cart?: { id: string }) => {
 type Args = { ownerId?: string; expire?: number };
 
 // The owner rule of acquire in the Postgres locking provider (advisory-lock.js:70-78): a taken key is refused to every other
-// owner. It does not model the expiry, which that provider ignores for other owners: integration-tests/payment-link.test.ts
+// owner. It does not model the expiry, which that provider ignores for other owners: integration-tests/payment-link.locks.test.ts
 // runs the steps against the real provider
 function ownedLocking() {
   const owners = new Map<string, string | undefined>();

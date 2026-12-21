@@ -21,11 +21,8 @@ const getOrder = (reply: { status?: number; body?: unknown }) => ({ 'GET /v2/che
 const alertOf = (logged: string[]): unknown => JSON.parse((logged[0] ?? '').replace('[paypal] ALERT delete ', ''));
 
 describe('deletePayment', () => {
-  // A session the provider marked before it asked PayPal for money
-  const marked = sessionData({ payment_requested_at: '2026-12-17T20:00:00.000Z' });
+  const markedBeforePaymentRequest = sessionData({ payment_requested_at: '2026-12-17T20:00:00.000Z' });
 
-  // The provider marks a session before its first money request and never clears the mark, so a session without it
-  // has never asked PayPal for money
   it.each([
     ['CREATED', 'PayPal refuses the credentials', { status: 401, body: errorBody('AUTHENTICATION_FAILURE') }],
     ['APPROVED', 'PayPal is down', { status: 503, body: errorBody('SERVICE_UNAVAILABLE') }],
@@ -49,13 +46,12 @@ describe('deletePayment', () => {
     expect(calls.length).toBeGreaterThan(0);
   });
 
-  // Not the code PAYMENT_SESSION_ALREADY_PAID: PayPal may hold nothing. Medusa's delete step skips the error and its
-  // workflow then fails on the session left over (integration-tests/checkout.test.ts)
+  // Not PAYMENT_SESSION_ALREADY_PAID: Medusa's delete step skips this error and the workflow fails on the leftover session (integration-tests/checkout.held-session.test.ts)
   it('fails the deletion of a marked session with the error of PayPal when it cannot read the order', async () => {
     mockPayPal(getOrder({ status: 503, body: errorBody('SERVICE_UNAVAILABLE') }));
     const { service, logged } = createService();
 
-    await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
+    await expect(service.deletePayment({ data: markedBeforePaymentRequest })).rejects.toMatchObject({
       type: MedusaError.Types.UNEXPECTED_STATE,
       code: undefined,
       message: stringMatching(/^PayPal get order failed: 503 SERVICE_UNAVAILABLE/),
@@ -81,7 +77,9 @@ describe('deletePayment', () => {
     const calls = mockPayPal(getOrder({ body }));
     const { service, logged } = createService();
 
-    expect(await service.deletePayment({ data: marked })).toEqual({ data: marked });
+    expect(await service.deletePayment({ data: markedBeforePaymentRequest })).toEqual({
+      data: markedBeforePaymentRequest,
+    });
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /v2/checkout/orders/ORDER1']);
     expect(logged).toEqual([]);
   });
@@ -103,7 +101,7 @@ describe('deletePayment', () => {
     });
     const { service, logged } = createService();
 
-    await service.deletePayment({ data: marked });
+    await service.deletePayment({ data: markedBeforePaymentRequest });
 
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       'GET /v2/checkout/orders/ORDER1',
@@ -121,7 +119,7 @@ describe('deletePayment', () => {
       const { service, logged } = createService();
 
       // Medusa's delete step ends the workflow with this error only for the code PAYMENT_SESSION_ALREADY_PAID
-      await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
+      await expect(service.deletePayment({ data: markedBeforePaymentRequest })).rejects.toMatchObject({
         type: MedusaError.Types.NOT_ALLOWED,
         code: MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
         message: `PayPal order ORDER1 holds capture CAP1 (${status}); this payment cannot be replaced while PayPal holds the money; do not pay again`,
@@ -143,7 +141,7 @@ describe('deletePayment', () => {
     const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
     const { service, logged } = createService();
 
-    await expect(service.deletePayment({ data: marked })).rejects.toMatchObject({
+    await expect(service.deletePayment({ data: markedBeforePaymentRequest })).rejects.toMatchObject({
       type: MedusaError.Types.NOT_ALLOWED,
       code: MedusaError.Codes.PAYMENT_SESSION_ALREADY_PAID,
       message:
@@ -160,7 +158,9 @@ describe('deletePayment', () => {
     const calls = mockPayPal(getOrder({ body: order('COMPLETED', payments) }));
     const { service, logged } = createService();
 
-    expect(await service.deletePayment({ data: marked })).toEqual({ data: marked });
+    expect(await service.deletePayment({ data: markedBeforePaymentRequest })).toEqual({
+      data: markedBeforePaymentRequest,
+    });
     expect({ calls: calls.length, logged }).toEqual({ calls: 1, logged: [] });
   });
 
@@ -168,14 +168,16 @@ describe('deletePayment', () => {
     mockPayPal(getOrder({ body: order('COMPLETED', { captures: [captureOf(status)] }) }));
     const { service } = createService();
 
-    expect(await service.deletePayment({ data: marked })).toEqual({ data: marked });
+    expect(await service.deletePayment({ data: markedBeforePaymentRequest })).toEqual({
+      data: markedBeforePaymentRequest,
+    });
   });
 
   it('does not alert for a refunded capture', async () => {
     mockPayPal(getOrder({ body: order('COMPLETED', { captures: [captureOf('REFUNDED')] }) }));
     const { service, logged } = createService();
 
-    await service.deletePayment({ data: marked });
+    await service.deletePayment({ data: markedBeforePaymentRequest });
 
     expect(logged).toEqual([]);
   });
@@ -184,7 +186,7 @@ describe('deletePayment', () => {
     mockPayPal(getOrder({ status: 500, body: errorBody('INTERNAL_SERVER_ERROR') }));
     const { service, logged } = createService();
 
-    await expect(service.deletePayment({ data: marked })).rejects.toThrow(
+    await expect(service.deletePayment({ data: markedBeforePaymentRequest })).rejects.toThrow(
       'PayPal get order failed: 500 INTERNAL_SERVER_ERROR (debug id debug1)',
     );
     expect(logged).toEqual([]);
@@ -195,7 +197,9 @@ describe('deletePayment', () => {
     const calls = mockPayPal(getOrder(recordedReply('order-created', 'get order unknown')));
     const { service, logged } = createService();
 
-    expect(await service.deletePayment({ data: marked })).toEqual({ data: marked });
+    expect(await service.deletePayment({ data: markedBeforePaymentRequest })).toEqual({
+      data: markedBeforePaymentRequest,
+    });
     expect({ calls: calls.length, logged }).toEqual({ calls: 1, logged: [] });
   });
 
@@ -211,7 +215,7 @@ describe('deletePayment', () => {
     });
     const { service, logged } = createService();
 
-    await expect(service.deletePayment({ data: marked })).rejects.toThrow(
+    await expect(service.deletePayment({ data: markedBeforePaymentRequest })).rejects.toThrow(
       'PayPal get order failed: 404 INVALID_JSON_RESPONSE',
     );
     expect({ reads, logged }).toEqual({ reads: 1, logged: [] });
@@ -225,7 +229,7 @@ describe('deletePayment', () => {
     });
     const { service, logged, emitted } = createService();
 
-    await service.deletePayment({ data: marked });
+    await service.deletePayment({ data: markedBeforePaymentRequest });
 
     expect(alertOf(logged)).toMatchObject({ paypal_order_id: 'ORDER1' });
     expect(z.looseObject({ error: z.string() }).parse(alertOf(logged)).error).toContain('PayPal void failed: 422');

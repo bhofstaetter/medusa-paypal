@@ -19,9 +19,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('refundPayment while PayPal holds refunds Medusa has not booked', () => {
   it('does not take the money PayPal holds for a dispute for a refund Medusa has not booked', async () => {
-    // The disputed order as recorded: PayPal lists its hold as a PENDING refund carrying the session id
+    const disputeHoldAsPendingRefund = recordedBody('dispute-hold', 'get order after dispute');
     const calls = mockPayPal({
-      'GET /v2/checkout/orders/ORDER1': { body: recordedBody('dispute-hold', 'get order after dispute') },
+      'GET /v2/checkout/orders/ORDER1': { body: disputeHoldAsPendingRefund },
       ...refundRoute,
     });
 

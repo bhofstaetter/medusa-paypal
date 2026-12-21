@@ -328,7 +328,7 @@ describe('locked workflows follow Medusa', () => {
     expect(LOCKED_WORKFLOW_IDS.filter((id) => !registeredWorkflows().has(id) || !isLocked(id))).toEqual([]);
   });
 
-  // complete-cart runs the validate hook itself, the others refuse a PayPal session (integration-tests/payment-link.test.ts)
+  // complete-cart runs the validate hook itself, the others refuse a PayPal session (integration-tests/payment-link.collection.test.ts)
   it.each([
     completeCartWorkflowId,
     authorizePaymentSessionForOrderWorkflowId,

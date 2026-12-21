@@ -123,8 +123,7 @@ const PaymentLinkActions = ({ orderId, isError, stuckPayment, open }: PaymentLin
       requestJson(`/admin/payment-links/${paymentCollectionId}/abandon`, z.object({}).loose(), { method: 'POST' }),
     onSuccess: async () => {
       toast.success(t('abandoned'));
-      // All queries: the order page reads keys ['orders'] does not prefix (preview) and keys the dashboard does not
-      // export (payment-collection); importing @medusajs/dashboard/hooks would bundle a second copy into the plugin
+      // All queries: the order page reads keys the dashboard does not export, and importing its hooks would bundle a second copy
       await queryClient.invalidateQueries();
     },
     onError: (error) => toast.error(error.message),

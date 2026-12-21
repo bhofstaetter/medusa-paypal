@@ -119,7 +119,6 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
   );
 
   it.each([
-    // Deliberately partial orders, built on the recorded COMPLETED order
     ['no purchase units', (({ purchase_units: _units, ...rest }) => rest)(order('COMPLETED'))],
     ['a purchase unit without payments', order('COMPLETED')],
     ['payments without refunds', order('COMPLETED', {})],

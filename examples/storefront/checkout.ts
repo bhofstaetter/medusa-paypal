@@ -104,7 +104,6 @@ async function payPalSessionOf(cartId: string) {
   );
 }
 
-// payment_requested_at: the backend asked PayPal for the money; the key counts, as in the backend (v0.3.0 set null)
 function paypalHoldsMoney(session: Awaited<ReturnType<typeof payPalSessionOf>>) {
   return (
     session?.status === 'pending' &&

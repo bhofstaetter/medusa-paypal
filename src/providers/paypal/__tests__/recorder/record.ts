@@ -6,6 +6,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { PayPalClient } from '../../lib/paypal-client';
+import { OrderStatus } from '../../lib/response-schemas';
 import { PayPalProviderService } from '../../lib/service';
 import { approveAsBuyer } from './approve';
 import { requiredEnv } from './required-env';
@@ -17,7 +18,7 @@ const SANDBOX = 'https://api-m.sandbox.paypal.com';
 const KEPT_REQUEST_HEADERS = ['content-type', 'paypal-request-id', 'prefer', 'paypal-mock-response'];
 const KEPT_RESPONSE_HEADERS = ['paypal-debug-id', 'retry-after'];
 
-const ApprovalStatus = z.looseObject({ status: z.string().exactOptional() }) satisfies z.ZodType<{ status?: string }>;
+const ApprovalStatus = OrderStatus.partial();
 const RecordedEvent = z.looseObject({
   id: z.string(),
   event_type: z.string(),
@@ -172,7 +173,6 @@ function scenarioOf(
   return scenario;
 }
 
-// Runs one scenario against the PayPal sandbox and writes its sanitized recording to recordings/<name>.json
 export async function recordScenario(
   name: string,
   run: (scenario: Scenario) => Promise<void>,
@@ -185,7 +185,6 @@ export async function recordScenario(
     retries: 0,
   });
   const exchanges: Exchange[] = [];
-  // The provider tests' webhook id
   const aliases: Record<string, string> = process.env['PAYPAL_WEBHOOK_ID']
     ? { [process.env['PAYPAL_WEBHOOK_ID']]: 'WH1' }
     : {};

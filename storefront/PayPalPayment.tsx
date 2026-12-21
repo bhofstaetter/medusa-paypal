@@ -1,7 +1,13 @@
 import { PayPalButtons, PayPalScriptProvider, usePayPalScriptReducer } from '@paypal/react-paypal-js/sdk-v5';
 import { type ReactNode, type RefObject, useRef, useState } from 'react';
 
-import { type PayPalPaymentControls, type PayPalSession, usePayPalSession } from './use-paypal-session.js';
+import {
+  type OnRestart,
+  type PayPalPaymentControls,
+  type PayPalSession,
+  type StartSession,
+  usePayPalSession,
+} from './use-paypal-session.js';
 
 export type PayPalPaymentMessages = {
   completingPayment: string;
@@ -14,7 +20,7 @@ export type PayPalPaymentMessages = {
 type PayPalPaymentProps = {
   clientId: string;
   currencyCode: string;
-  start: () => Promise<PayPalSession | null>;
+  start: StartSession;
   onSessionUnavailable: () => void;
   // fundingSource: the button the buyer clicked (paypal, card, sepa, ...), undefined if PayPal named none
   onApprove: (
@@ -24,7 +30,7 @@ type PayPalPaymentProps = {
   onError: (controls: PayPalPaymentControls) => void;
   onCancel?: () => void;
   onRetryClick?: () => void;
-  onRestart?: () => void | Promise<void>;
+  onRestart?: OnRestart;
   messages?: Partial<PayPalPaymentMessages>;
 };
 
@@ -61,13 +67,13 @@ function StartFailed({ text, onRetry }: { text: PayPalPaymentMessages; onRetry: 
   );
 }
 
-type PayPalCheckoutButtonsProps = Pick<PayPalPaymentProps, 'clientId' | 'currencyCode' | 'onCancel'> & {
-  session: PayPalSession;
-  scriptFailed: string;
-  fundingSourceRef: RefObject<string | undefined>;
-  onApprove: (paypalOrderId: string) => Promise<void>;
-  onError: () => void;
-};
+type PayPalCheckoutButtonsProps = Pick<PayPalPaymentProps, 'clientId' | 'currencyCode' | 'onCancel'> &
+  Pick<PayPalPaymentMessages, 'scriptFailed'> & {
+    session: PayPalSession;
+    fundingSourceRef: RefObject<string | undefined>;
+    onApprove: (paypalOrderId: string) => Promise<void>;
+    onError: () => void;
+  };
 
 function PayPalCheckoutButtons({
   clientId,
