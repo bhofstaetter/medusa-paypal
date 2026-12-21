@@ -34,9 +34,8 @@ vi.mock('@medusajs/medusa/core-flows', async (importOriginal) => ({
 }));
 
 const SESSION = 'payses_1';
-// Outside every window that reads sessions without Transaction Search: older than 30 days, not in this hour of the week
-const OLD_HOURS = 100 * 24 + 5;
-const OLD = HOURS_AGO(OLD_HOURS).toISOString();
+const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
+const OUTSIDE_HOURLY_WINDOWS = HOURS_AGO(OUTSIDE_HOURLY_WINDOWS_HOURS).toISOString();
 
 const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown> = {}) => ({
   transaction_info: {
@@ -53,17 +52,17 @@ const paypalOrder = (payments: Parameters<typeof paypalOrderOf>[0]) => ({ body: 
 const money = (value: string) => ({ currency_code: 'EUR', value });
 const captureOf = (status: string) => capture(status, undefined, 3);
 const capturedPayment = (overrides: Record<string, unknown> = {}) =>
-  paymentRow({ created_at: OLD, captured_at: OLD, ...overrides });
+  paymentRow({ created_at: OUTSIDE_HOURLY_WINDOWS, captured_at: OUTSIDE_HOURLY_WINDOWS, ...overrides });
 // A capture row of Medusa's own payment table, not a PayPal payload
 const medusaCaptureRow = { id: 'capt_1', created_at: HOURS_AGO(3).toISOString() };
-const authorizedPayment = paymentRow({ created_at: OLD });
+const authorizedPayment = paymentRow({ created_at: OUTSIDE_HOURLY_WINDOWS });
 
 async function reconcile(
   row: Record<string, unknown>,
   transactions: { transaction_info: object }[],
   routes: Record<string, object>,
 ) {
-  const world = setup([sessionRow({ created_at: OLD, status: 'authorized', ...row })], {});
+  const world = setup([sessionRow({ created_at: OUTSIDE_HOURLY_WINDOWS, status: 'authorized', ...row })], {});
   const calls = mockPayPal({
     [searchRoute()]: { body: recordedSearchPage(transactions) },
     ...emptyHistory,
@@ -105,7 +104,10 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     ],
     [
       'a capture of a canceled payment: capture-after-cancel',
-      { payment: paymentRow({ created_at: OLD, canceled_at: OLD }), ...withOrder },
+      {
+        payment: paymentRow({ created_at: OUTSIDE_HOURLY_WINDOWS, canceled_at: OUTSIDE_HOURLY_WINDOWS }),
+        ...withOrder,
+      },
       [],
       { captures: [captureOf('COMPLETED')] },
       ['capture-after-cancel'],
@@ -114,7 +116,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       'a void at PayPal of a payment Medusa shows authorized: authorization-lost-at-paypal',
       { payment: authorizedPayment, ...withOrder },
       ['T1302', 'V'],
-      { authorizations: [authorization('VOIDED', OLD_HOURS)] },
+      { authorizations: [authorization('VOIDED', OUTSIDE_HOURLY_WINDOWS_HOURS)] },
       ['authorization-lost-at-paypal'],
     ],
     [
@@ -166,7 +168,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
 
   it('voids an authorization of a session without order: authorization-without-order', async () => {
     const result = await reconcile({ payment: null }, [transaction('T1300', 'P')], {
-      [ORDER_PATH]: paypalOrder({ authorizations: [authorization('CREATED', OLD_HOURS)] }),
+      [ORDER_PATH]: paypalOrder({ authorizations: [authorization('CREATED', OUTSIDE_HOURLY_WINDOWS_HOURS)] }),
       'POST /v2/payments/authorizations/AUTH1/void': { status: 204 },
     });
 
@@ -203,7 +205,14 @@ describe('changes Transaction Search shows for sessions no other window reads', 
 
   it('reads the PayPal order for a change the history slice of this hour shows', async () => {
     const world = setup(
-      [sessionRow({ created_at: OLD, status: 'authorized', payment: authorizedPayment, ...withOrder })],
+      [
+        sessionRow({
+          created_at: OUTSIDE_HOURLY_WINDOWS,
+          status: 'authorized',
+          payment: authorizedPayment,
+          ...withOrder,
+        }),
+      ],
       {},
     );
     const calls = mockPayPal({
@@ -246,7 +255,10 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     ],
     [
       'the void of a canceled payment',
-      { payment: paymentRow({ created_at: OLD, canceled_at: OLD }), ...withOrder },
+      {
+        payment: paymentRow({ created_at: OUTSIDE_HOURLY_WINDOWS, canceled_at: OUTSIDE_HOURLY_WINDOWS }),
+        ...withOrder,
+      },
       ['T1302', 'V'],
     ],
   ])('does not read the PayPal order for %s', async (_name, row, info) => {

@@ -45,7 +45,6 @@ export async function createOrder(
     representation: true,
   });
   const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
-  // The storefront sends the browser there; PayPal's link is https (sandbox and the spec's examples)
   const secureApproveUrl = approveUrl && URL.parse(approveUrl)?.protocol === 'https:' ? approveUrl : undefined;
   return {
     id: order.id,
