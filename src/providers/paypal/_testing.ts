@@ -1,11 +1,16 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { IEventBusModuleService, Logger } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, vi } from 'vitest';
 
 import { specViolations } from './__tests__/paypal-spec';
-import { breakdownOf, recordedBody, recordedCapture } from './__tests__/recorded';
+import { breakdownOf, recordedBody, recordedCapture, recordedEvent } from './__tests__/recorded';
 import { authorizationOf, captureOf, errorBody, orderOf } from './__tests__/unrecordable';
 import { PayPalProviderService } from './lib/service';
+import { reconcileRequestOf, requiresManualAction, webhookActionResultOf } from './lib/webhook';
+import type { WebhookEvent } from './lib/webhook';
 
 export { specViolations } from './__tests__/paypal-spec';
 export {
@@ -28,7 +33,32 @@ export {
   refundOf,
   transactionOf,
 } from './__tests__/unrecordable';
-export { HANDLED_EVENT_TYPES } from './lib/webhook';
+
+const LIB_DIR = join(__dirname, 'lib');
+const EVENT_TYPE_LITERAL = /'([A-Z][A-Z_]*(?:\.[A-Z][A-Z_]*)+)'/g;
+const DISPUTE_EVENT_PREFIX = 'CUSTOMER.DISPUTE.';
+
+function isActedOnByName(eventType: string): boolean {
+  const capture = recordedEvent('PAYMENT.CAPTURE.COMPLETED');
+  const event: WebhookEvent = {
+    ...capture,
+    event_type: eventType,
+    resource: { ...capture.resource, purchase_units: [capture.resource] },
+  };
+  return (
+    !eventType.startsWith(DISPUTE_EVENT_PREFIX) &&
+    (requiresManualAction(event) ||
+      reconcileRequestOf(event) !== undefined ||
+      webhookActionResultOf(event).data !== undefined)
+  );
+}
+
+export function handledEventTypes(): Set<string> {
+  const named = readdirSync(LIB_DIR).flatMap((file) =>
+    [...readFileSync(join(LIB_DIR, file), 'utf8').matchAll(EVENT_TYPE_LITERAL)].map(([, type]) => type ?? ''),
+  );
+  return new Set(named.filter(isActedOnByName));
+}
 
 export type Call = { method: string; path: string; headers: Record<string, string>; body: string | undefined };
 type Reply = { status?: number; headers?: Record<string, string>; body?: unknown };

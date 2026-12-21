@@ -2,22 +2,6 @@
   "$schema": "./node_modules/knip/schema-jsonc.json",
   // knip finds tests, configs and scripts of package.json through its plugins
   // "!" marks production code: knip --production does not count an import from tests only as use
-  // geparkt (18): unbenutzte Exporte und Typen (knip und knip --production)
-  "ignoreIssues": {
-    "src/providers/paypal/__tests__/recorder/record.ts": ["exports"],
-    "src/providers/paypal/__tests__/recorder/sanitize.ts": ["types"],
-    "src/workflows/paypal-checkout/_testing.ts": ["exports"],
-    "src/workflows/paypal-reconciliation/_testing.ts": ["exports"],
-    "src/workflows/paypal-reconciliation/lib/reconcile.ts": ["exports"],
-    "src/workflows/paypal-reconciliation/lib/sessions.ts": ["exports"],
-    "src/workflows/paypal-reconciliation/lib/transaction-search.ts": ["exports"],
-    "examples/storefront/checkout.ts": ["exports"],
-    "src/providers/paypal/lib/webhook.ts": ["exports"],
-    "src/workflows/payment-links/lib/abandon-target.ts": ["exports"],
-    "src/workflows/payment-links/lib/conflict.ts": ["exports"],
-    "src/workflows/paypal-checkout/lib/execute-locked.ts": ["exports"],
-    "src/workflows/paypal-checkout/lib/provider.ts": ["exports"],
-  },
   "workspaces": {
     ".": {
       "entry": [

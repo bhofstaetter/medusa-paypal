@@ -1,13 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  answerPaymentLinkConflict,
-  paymentLinkBusy,
-  paymentLinkConflict,
-  paymentLinkConflictBodyOf,
-  paymentLinkRefusal,
-} from '../lib/conflict';
+import { answerPaymentLinkConflict, paymentLinkBusy, paymentLinkConflict, paymentLinkRefusal } from '../lib/conflict';
 
 const BUSY_BODY = {
   code: 'payment_link_busy',
@@ -15,9 +9,15 @@ const BUSY_BODY = {
   message: 'This payment link is being processed by another request. Please reload the page in a moment.',
 };
 
-describe('paymentLinkConflictBodyOf', () => {
+function answeredBodyOf(error: unknown, busyMessage?: string) {
+  const { json, logger, res } = fakes();
+  answerPaymentLinkConflict(logger, res, error, busyMessage);
+  return json.mock.calls[0]?.[0];
+}
+
+describe('the answered body of a payment link conflict', () => {
   it('turns an own conflict into a body with the shop message', () => {
-    expect(paymentLinkConflictBodyOf(paymentLinkConflict('Link closed'))).toEqual({
+    expect(answeredBodyOf(paymentLinkConflict('Link closed'))).toEqual({
       code: 'payment_link_conflict',
       type: 'conflict',
       message: 'Link closed. Please reload the page.',
@@ -25,7 +25,7 @@ describe('paymentLinkConflictBodyOf', () => {
   });
 
   it('passes the text of a refusal on unchanged', () => {
-    expect(paymentLinkConflictBodyOf(paymentLinkRefusal('Die Zahlung ist noch gültig.'))).toEqual({
+    expect(answeredBodyOf(paymentLinkRefusal('Die Zahlung ist noch gültig.'))).toEqual({
       code: 'payment_link_conflict',
       type: 'conflict',
       message: 'Die Zahlung ist noch gültig.',
@@ -33,8 +33,8 @@ describe('paymentLinkConflictBodyOf', () => {
   });
 
   it('answers a busy link with the busy body, worded as the caller wants', () => {
-    expect(paymentLinkConflictBodyOf(paymentLinkBusy())).toEqual(BUSY_BODY);
-    expect(paymentLinkConflictBodyOf(paymentLinkBusy(), 'Bitte gleich erneut versuchen.')).toEqual({
+    expect(answeredBodyOf(paymentLinkBusy())).toEqual(BUSY_BODY);
+    expect(answeredBodyOf(paymentLinkBusy(), 'Bitte gleich erneut versuchen.')).toEqual({
       ...BUSY_BODY,
       message: 'Bitte gleich erneut versuchen.',
     });
@@ -47,7 +47,7 @@ describe('paymentLinkConflictBodyOf', () => {
     ['a conflict with a foreign code', new MedusaError(MedusaError.Types.CONFLICT, 'x', 'other')],
     ['a lock text of Medusa, which only the lock step turns into a busy link', new Error('"x" is already locked.')],
   ])('leaves %s to Medusa', (_name, error) => {
-    expect(paymentLinkConflictBodyOf(error)).toBeUndefined();
+    expect(answeredBodyOf(error)).toBeUndefined();
   });
 });
 

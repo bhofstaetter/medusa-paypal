@@ -11,7 +11,7 @@ import { requiredEnv } from './required-env';
 import { Sanitizer } from './sanitize';
 import type { Exchange } from './sanitize';
 
-export const RECORDINGS_DIR = join(__dirname, '..', 'recordings');
+const RECORDINGS_DIR = join(__dirname, '..', 'recordings');
 const SANDBOX = 'https://api-m.sandbox.paypal.com';
 const KEPT_REQUEST_HEADERS = ['content-type', 'paypal-request-id', 'prefer', 'paypal-mock-response'];
 const KEPT_RESPONSE_HEADERS = ['paypal-debug-id', 'retry-after'];
@@ -164,7 +164,7 @@ export async function settled<T>(promise: Promise<T>): Promise<T | Error> {
   }
 }
 
-export async function poll<T>(read: () => Promise<T | undefined>, timeoutMs = 120_000): Promise<T> {
+async function poll<T>(read: () => Promise<T | undefined>, timeoutMs = 120_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     // oxlint-disable-next-line no-await-in-loop -- polling PayPal until the state appears

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { configModuleOf, providerEntryOf } from '../_testing';
 import { payPalClientOf, payPalSettingsOf } from '../index';
-import { OPTION_VISIBILITY } from '../lib/provider';
 
 const containerOf = (configModule: unknown) =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container only provides resolve
@@ -137,20 +136,20 @@ describe('payPalSettingsOf', () => {
     });
   });
 
-  // A new key in PayPalOptions fails the typecheck until OPTION_VISIBILITY classifies it; this pins the classification
   it('classifies every provider option, the secret as secret', () => {
-    expect(OPTION_VISIBILITY).toStrictEqual({
-      client_id: 'shown',
-      client_secret: 'secret',
-      webhook_id: 'shown',
-      environment: 'shown',
-      auto_capture: 'shown',
-      retrieve_fields: 'shown',
-      brand_name: 'shown',
-      soft_descriptor: 'shown',
-      disable_funding: 'shown',
-      return_url: 'shown',
-      cancel_url: 'shown',
-    });
+    const settings = payPalSettingsOf(containerOf(configModuleOf(providerEntryOf())));
+
+    expect(Object.keys(settings ?? {}).toSorted()).toStrictEqual([
+      'auto_capture',
+      'brand_name',
+      'cancel_url',
+      'client_id',
+      'disable_funding',
+      'environment',
+      'retrieve_fields',
+      'return_url',
+      'soft_descriptor',
+      'webhook_id',
+    ]);
   });
 });

@@ -11,7 +11,7 @@ import {
   MONEY_POST_LIMITS,
   WEBHOOK_LIMITS,
 } from '../../../providers/paypal/call-budgets';
-import { LOCK_TTL_SECONDS, executeLocked } from '../lib/execute-locked';
+import { executeLocked } from '../lib/execute-locked';
 
 afterEach(() => vi.useRealTimers());
 
@@ -230,6 +230,7 @@ const WEBHOOK = WEBHOOK_LIMITS;
 const sum = (...calls: { budgetMs: number }[]) => calls.reduce((total, { budgetMs }) => total + budgetMs, 0);
 
 describe('the ttl of the lock', () => {
+  const LOCK_TTL_MS = 120 * 1000;
   const limits = { CALL, CHECK, DELETE, MONEY, WEBHOOK };
 
   it.each(Object.entries(limits))('%s has a finite budget', (_name, limit) => {
@@ -256,7 +257,7 @@ describe('the ttl of the lock', () => {
   };
 
   it.each(Object.entries(jobs))('outlasts the worst case of the %s by a quarter', (_name, worstMs) => {
-    expect(worstMs * 1.25).toBeLessThanOrEqual(LOCK_TTL_SECONDS * 1000);
+    expect(worstMs * 1.25).toBeLessThanOrEqual(LOCK_TTL_MS);
   });
 
   it('is not undercut by a client without limits in the code that runs under a lock', () => {

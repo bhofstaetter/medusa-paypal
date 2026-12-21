@@ -3,7 +3,9 @@ import { createRequire } from 'node:module';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { completePayPalCheckout, NOT_ENOUGH_STOCK_TEXT, startPayPalPayment } from '../checkout';
+import { completePayPalCheckout, startPayPalPayment } from '../checkout';
+
+const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
 
 const medusaFake = vi.hoisted(() => ({
   store: {

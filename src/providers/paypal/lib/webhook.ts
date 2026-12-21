@@ -68,9 +68,6 @@ const RECONCILED_EVENTS = new Set([
   'PAYMENT.REFUND.FAILED',
 ]);
 
-// Every event type the plugin acts on by name (CUSTOMER.DISPUTE.* is matched by prefix)
-export const HANDLED_EVENT_TYPES = new Set([...ACTIONS.keys(), ...MANUAL_EVENTS, ...RECONCILED_EVENTS]);
-
 export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | undefined {
   const { resource } = event;
   if (!RECONCILED_EVENTS.has(event.event_type ?? '') || !resource) {

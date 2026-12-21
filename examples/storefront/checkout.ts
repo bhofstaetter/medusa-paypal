@@ -10,7 +10,7 @@ const PAYPAL_PAYMENT_PROVIDER = 'pp_paypal_paypal';
 const PAYPAL_ORDER_STATUSES_BEFORE_PAYMENT = new Set(['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED']);
 // The only signal: Medusa answers 400 `not_allowed` without a code (@medusajs/inventory dist/services/inventory-module.js:86,
 // same text in 2.24.1 and 2.25.0). The unit test pins this text against the installed dist.
-export const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
+const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
 // Medusa's error handler passes the code of a 400 through (framework http/middlewares/error-handler.js, 2.24.1)
 const PAYMENT_HELD_CODES = new Set<unknown>(['paypal_payment_held', 'payment_session_already_paid']);
 const CART_CHANGED_TEXTS = ['does not match the cart total', 'the shipping address changed after PayPal approval'];

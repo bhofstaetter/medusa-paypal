@@ -99,7 +99,7 @@ type Payment = {
   refunds?: { created_at?: unknown }[];
 } | null;
 
-export function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
+function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
   const ids = filters.id === undefined ? undefined : new Set([filters.id].flat());
   const alternatives = filters.$or?.map(postgresFilterMatcherOf);
   const paymentFilter = filters.payment;

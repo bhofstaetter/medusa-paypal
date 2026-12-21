@@ -50,7 +50,7 @@ export function payPalWebhookIdOf(container: Pick<MedusaContainer, 'resolve'>): 
 
 // What the admin status page shows. client_id is public: the storefront's PayPal script receives it. webhook_id only
 // names the webhook; checking a signature against it needs the app's token. A new option fails the typecheck here.
-export const OPTION_VISIBILITY: Record<keyof PayPalOptions, 'shown' | 'secret'> = {
+const OPTION_VISIBILITY: Record<keyof PayPalOptions, 'shown' | 'secret'> = {
   client_id: 'shown',
   client_secret: 'secret',
   webhook_id: 'shown',

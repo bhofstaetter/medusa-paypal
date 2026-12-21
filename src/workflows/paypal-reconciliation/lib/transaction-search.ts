@@ -12,7 +12,7 @@ type SearchPage = { transaction_details?: { transaction_info?: TransactionInfo }
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 // Read every run: a transaction PayPal lists late, or a run that fails or is missed for up to a week, is still read
-export const TRANSACTION_WINDOW_MS = 7 * DAY_MS;
+const TRANSACTION_WINDOW_MS = 7 * DAY_MS;
 // Older transactions are read once a day, one slice per hour of the day: 24 slices of 7.5 days, so 180 days before the
 // recent window (about 187 days before now); slices overlap by 1 hour
 const HISTORY_SLICE_MS = 7.5 * DAY_MS;

@@ -7,7 +7,7 @@ type Logger = { warn: (message: string) => void };
 type Options = { timeout: number; busy?: (() => Error) | undefined; logger?: Logger | undefined };
 
 // Long enough for the longest job: a PayPal money call ends within 36 s (call-budgets.ts); the completion lock of Medusa is 120 s too
-export const LOCK_TTL_SECONDS = 120;
+const LOCK_TTL_SECONDS = 120;
 const RETRY_INTERVAL_MS = 300;
 
 // For keys that Medusa takes with acquire too (cart id, collection id): the Postgres locking provider's execute (advisory

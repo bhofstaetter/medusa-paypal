@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { HANDLED_EVENT_TYPES } from '../../../providers/paypal/_testing';
+import { handledEventTypes } from '../../../providers/paypal/_testing';
 import { REQUIRED_WEBHOOK_EVENTS } from '../lib/webhook-subscription';
 
 // Handled by the plugin, deliberately not required of the webhook
@@ -13,6 +13,8 @@ const NOT_REQUIRED: Record<string, string> = {
 };
 
 describe('required webhook events', () => {
+  const HANDLED_EVENT_TYPES = handledEventTypes();
+
   it('name every event the plugin handles, except the listed ones', () => {
     const unrequired = [...HANDLED_EVENT_TYPES].filter(
       (type) => !REQUIRED_WEBHOOK_EVENTS.includes(type) && !(type in NOT_REQUIRED),

@@ -311,7 +311,7 @@ async function reconcileSession(run: ReconcileRun, session: SessionState) {
 // Bounded, so that PayPal's rate limit is not hit; the client still honors 429 and Retry-After
 // Fewer than PayPal's limit would allow: the plugin runs at most this many chains of locked jobs in a process
 // (MAX_CHAINS in execute-once.ts), as with the Postgres locking provider each pins a connection of the pool
-export const PARALLEL_SESSIONS = 2;
+const PARALLEL_SESSIONS = 2;
 
 async function forEachBounded<T>(items: T[], work: (item: T) => Promise<void>) {
   // One iterator for all workers: each takes the next item when it is done

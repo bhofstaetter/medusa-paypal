@@ -5,7 +5,7 @@ import type { PayPalOrder } from '../../../providers/paypal/client';
 import { authorization as recordedAuthorization, capture, paypalOrder } from '../../paypal-reconciliation/_testing';
 import { lostAuthorizationRefusalOf, stuckPaymentOf } from '../lib/abandon';
 import type { AbandonableCollection } from '../lib/abandon';
-import { abandonTargetOf, pendingAmountOf } from '../lib/abandon-target';
+import { abandonTargetOf } from '../lib/abandon-target';
 
 const NOW = new Date('2026-12-14T12:00:00Z');
 const PAST = '2026-12-01T00:00:00Z';
@@ -143,27 +143,6 @@ describe('stuckPaymentOf', () => {
   });
 });
 
-function queryAnswering(summary: unknown) {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
-  return { graph: () => Promise.resolve({ data: [{ summary }] }) } as unknown as Pick<RemoteQueryFunction, 'graph'>;
-}
-
-describe('pendingAmountOf', () => {
-  it('reads the open amount of the order summary', async () => {
-    await expect(pendingAmountOf(queryAnswering({ pending_difference: 70 }), 'order_1')).resolves.toBe(70);
-  });
-
-  it.each([
-    ['no summary', undefined],
-    ['a summary without pending_difference', {}],
-  ])('refuses with a conflict for %s instead of counting 0', async (_name, summary) => {
-    await expect(pendingAmountOf(queryAnswering(summary), 'order_1')).rejects.toMatchObject({
-      type: 'conflict',
-      message: expect.stringContaining('open amount'),
-    });
-  });
-});
-
 type Graph = { entity: string; filters: Record<string, unknown> };
 
 // Answers the collection with its order only when asked as the plugin asks: by id on payment_collection
@@ -221,6 +200,10 @@ describe('abandonTargetOf', () => {
 const openCollection = { id: 'paycol_2', status: 'not_paid', amount: 30, currency_code: 'eur', metadata: {} };
 
 function target(pending: number, openCollections: object[]) {
+  return targetOfSummary({ pending_difference: pending }, openCollections);
+}
+
+function targetOfSummary(summary: unknown, openCollections: object[] = []) {
   const graph = ({ entity, filters }: Graph) => {
     if (entity === 'payment_collection') {
       return Promise.resolve({
@@ -228,7 +211,7 @@ function target(pending: number, openCollections: object[]) {
       });
     }
     return Promise.resolve({
-      data: [{ id: 'order_1', summary: { pending_difference: pending }, payment_collections: openCollections }],
+      data: [{ id: 'order_1', summary, payment_collections: openCollections }],
     });
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only graph, which the function uses
@@ -239,6 +222,22 @@ function target(pending: number, openCollections: object[]) {
   } as unknown as Parameters<typeof abandonTargetOf>[1];
   return abandonTargetOf(query, paypal, 'paycol_1');
 }
+
+describe('the open amount of abandonTargetOf', () => {
+  it('reads the open amount of the order summary', async () => {
+    await expect(targetOfSummary({ pending_difference: 70 })).resolves.toMatchObject({ replacement_amount: 70 });
+  });
+
+  it.each([
+    ['no summary', undefined],
+    ['a summary without pending_difference', {}],
+  ])('refuses with a conflict for %s instead of counting 0', async (_name, summary) => {
+    await expect(targetOfSummary(summary)).rejects.toMatchObject({
+      type: 'conflict',
+      message: expect.stringContaining('open amount'),
+    });
+  });
+});
 
 describe('abandonTargetOf of a stuck payment whose authorization is gone', () => {
   const base = {

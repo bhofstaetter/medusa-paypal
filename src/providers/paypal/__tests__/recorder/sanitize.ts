@@ -2,8 +2,8 @@
 // by fixed placeholders, numbered in order of appearance, and times are moved to a fixed epoch keeping their distances.
 // Re-recording the same scenario then changes only what PayPal changed.
 
-export type RecordedRequest = { method: string; path: string; headers: Record<string, string>; body?: unknown };
-export type RecordedResponse = { status: number; headers: Record<string, string>; body?: unknown };
+type RecordedRequest = { method: string; path: string; headers: Record<string, string>; body?: unknown };
+type RecordedResponse = { status: number; headers: Record<string, string>; body?: unknown };
 export type Exchange = { name: string; request: RecordedRequest; response: RecordedResponse };
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };

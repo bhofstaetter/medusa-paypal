@@ -7,13 +7,13 @@ import type { SessionState } from './types';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-export const LOOKBACK_MS = 30 * DAY_MS;
+const LOOKBACK_MS = 30 * DAY_MS;
 // Without an order and payment, money arises only as a capture without an order; PENDING (e.g. eCheck) takes several days
-export const UNPAID_LOOKBACK_MS = 7 * DAY_MS;
+const UNPAID_LOOKBACK_MS = 7 * DAY_MS;
 const PAID_LOOKBACK_MS = 180 * DAY_MS;
 // Transaction Search lists a transaction up to 3 hours late; until then plus the 1-hour wait, the session is read every run
-export const RECENT_MS = 6 * HOUR_MS;
-export const CANCELED_ORDER_MS = DAY_MS;
+const RECENT_MS = 6 * HOUR_MS;
+const CANCELED_ORDER_MS = DAY_MS;
 // The safety sweep reads each session of the old windows once a week: those created in the current hour of the week
 const SWEEP_HOURS = 7 * 24;
 

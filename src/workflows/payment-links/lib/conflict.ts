@@ -20,7 +20,7 @@ export function paymentLinkBusy() {
 }
 
 // A lock that was not acquired is turned into paymentLinkBusy where it is taken (steps/acquire-lock.ts, issue-token.ts)
-export function paymentLinkConflictBodyOf(error: unknown, busyMessage = BUSY_MESSAGE) {
+function paymentLinkConflictBodyOf(error: unknown, busyMessage = BUSY_MESSAGE) {
   if (MedusaError.isMedusaError(error) && error.type === MedusaError.Types.CONFLICT) {
     if (error.code === PAYMENT_LINK_CONFLICT_CODE) {
       return { code: error.code, type: error.type, message: error.message };

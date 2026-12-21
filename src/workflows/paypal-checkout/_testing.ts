@@ -1,6 +1,6 @@
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
-export const PAYPAL_PROVIDER_RESOLVE = '@bhofstaetter/medusa-paypal/providers/paypal';
+const PAYPAL_PROVIDER_RESOLVE = '@bhofstaetter/medusa-paypal/providers/paypal';
 
 export const providerEntryOf = (options: Record<string, unknown> = {}, entry: Record<string, unknown> = {}) => ({
   resolve: PAYPAL_PROVIDER_RESOLVE,
