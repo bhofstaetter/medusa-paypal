@@ -1,33 +1,41 @@
-import type { WebhookActionResult } from '@medusajs/framework/types';
-import { MathBN, PaymentActions } from '@medusajs/framework/utils';
+import type { IBigNumber, WebhookActionResult } from '@medusajs/framework/types';
+import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import type { PayPalAlert } from './alerts';
 import { isMedusaRefund } from './refunds';
-import type { PayPalAmount } from './types';
+import { PayPalAmount, PayPalLinks } from './types';
 
-type Resource = {
-  id?: string;
-  dispute_id?: string;
-  custom_id?: string;
-  amount?: Partial<PayPalAmount>;
+const text = z.string().optional();
+
+const Resource = z.looseObject({
+  id: text,
+  dispute_id: text,
+  custom_id: text,
+  amount: PayPalAmount.partial().optional(),
   // Legacy dispute events (RISK.DISPUTE.CREATED) write currency instead of currency_code
-  dispute_amount?: Partial<PayPalAmount> & { currency?: string };
+  dispute_amount: PayPalAmount.partial().extend({ currency: text }).optional(),
   // a dispute names the session only in custom of its disputed transaction
-  disputed_transactions?: { seller_transaction_id?: string; custom?: string }[];
-  status?: string;
-  links?: { href: string; rel: string }[];
+  disputed_transactions: z.array(z.looseObject({ seller_transaction_id: text, custom: text })).optional(),
+  status: text,
+  links: z.array(PayPalLinks.element.partial()).optional(),
   // Legacy (v1) refund events name the refunded capture as sale_id instead of a link up
-  sale_id?: string;
-};
+  sale_id: text,
+});
+type Resource = z.output<typeof Resource>;
 
-export type WebhookEvent = {
-  id?: string;
-  event_type?: string;
-  resource?: Resource & {
-    purchase_units?: Resource[];
-    supplementary_data?: { related_ids?: { order_id?: string } };
-  };
-};
+export const WebhookEvent = z.looseObject({
+  id: text,
+  event_type: text,
+  resource: Resource.extend({
+    purchase_units: z.array(Resource).optional(),
+    supplementary_data: z.looseObject({ related_ids: z.looseObject({ order_id: text }).optional() }).optional(),
+  }).optional(),
+});
+export type WebhookEvent = z.output<typeof WebhookEvent>;
+
+// Medusa's BigNumber declares raw as a getter, which exactOptionalPropertyTypes does not accept as IBigNumber's raw
+const MedusaAmount = z.custom<IBigNumber>((amount) => amount instanceof BigNumber);
 
 export function orderIdOfEvent(event: WebhookEvent): string | undefined {
   const { resource } = event;
@@ -88,7 +96,7 @@ function paypalIdsOf(resource: NonNullable<WebhookEvent['resource']>): string[] 
   // A refund names its capture only by the link up
   const upId = resource.links
     ?.find(({ rel }) => rel === 'up')
-    ?.href.split('/')
+    ?.href?.split('/')
     .pop();
   const ids = [resource.id, upId ?? resource.sale_id, resource.supplementary_data?.related_ids?.order_id];
   return ids.filter((id): id is string => typeof id === 'string' && id !== '');
@@ -118,7 +126,7 @@ export function deletedSessionAlertOf(
   };
 }
 
-function orderAmountOf(resource: WebhookEvent['resource']): Partial<PayPalAmount> | undefined {
+function orderAmountOf(resource: WebhookEvent['resource']): Resource['amount'] {
   return resource?.amount ?? resource?.purchase_units?.[0]?.amount;
 }
 
@@ -179,7 +187,7 @@ function alertIdsOf(resource: WebhookEvent['resource']): PayPalAlert['ids'] {
   };
 }
 
-function disputeAmountOf(amount: Resource['dispute_amount']): Partial<PayPalAmount> | undefined {
+function disputeAmountOf(amount: Resource['dispute_amount']): Resource['amount'] {
   if (!amount) {
     return undefined;
   }
@@ -195,7 +203,7 @@ export function webhookActionResultOf(event: WebhookEvent): WebhookActionResult 
   if (!action || !sessionId || !value) {
     return { action: PaymentActions.NOT_SUPPORTED };
   }
-  return { action, data: { session_id: sessionId, amount: MathBN.convert(value) } };
+  return { action, data: { session_id: sessionId, amount: MedusaAmount.parse(new BigNumber(value)) } };
 }
 
 function sessionResourceOf(event: WebhookEvent): Resource | undefined {

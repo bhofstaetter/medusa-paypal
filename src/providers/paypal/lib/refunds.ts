@@ -49,7 +49,7 @@ export function medusaRefundKeyOf(refund: CustomId): string | undefined {
 const RECORDED_KEY_PREFIX = 'paypal-refund:';
 
 // With the amount in the key, Medusa never meets the key with another amount, which it refuses even after a failed attempt
-export const recordedRefundKeyOf = (paypalRefundId: string, value?: string) =>
+export const recordedRefundKeyOf = (paypalRefundId: string | undefined, value?: string) =>
   `${RECORDED_KEY_PREFIX}${paypalRefundId}${value === undefined ? '' : `:${value}`}`;
 
 export function recordedRefundIdOf(idempotencyKey: string | undefined): string | undefined {

@@ -84,8 +84,9 @@ import {
   webhookActionResultOf,
   webhookAlertLogOf,
   webhookAlertOf,
+  WebhookEvent,
 } from './webhook';
-import type { ReconcileRequest, WebhookEvent } from './webhook';
+import type { ReconcileRequest } from './webhook';
 import { checkWebhookSignature, isJson } from './webhook-signature';
 
 type Options = PayPalOptions;
@@ -238,15 +239,17 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, 'PayPal refund needs an idempotency key');
     }
     const recordedId = recordedRefundIdOf(idempotencyKey);
-    const refund = recordedId
+    const booked = recordedId
       ? await confirmExternalRefund(this.client, recordedId, data, { captureId, value, currencyCode })
-      : await createRefund(this.client, data, { captureId, value, currencyCode, idempotencyKey });
+      : undefined;
+    const refund =
+      booked ?? (await createRefund(this.client, data, { captureId, value, currencyCode, idempotencyKey }));
     return {
       data: {
         ...sessionDataOf(data),
         paypal_refund_ids: [...new Set([...refundIdsOf(data), refund.id])],
-        ...(recordedId !== undefined && {
-          paypal_refund_booked_values: { ...bookedRefundValuesOf(data), [refund.id]: value },
+        ...(booked !== undefined && {
+          paypal_refund_booked_values: { ...bookedRefundValuesOf(data), [booked.id]: value },
         }),
         ...payableFeesOf(data, refund),
       },
@@ -389,7 +392,8 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     }
   }
 
-  private async actionOfSignedEvent(event: WebhookEvent): Promise<WebhookActionResult> {
+  private async actionOfSignedEvent(data: unknown): Promise<WebhookActionResult> {
+    const event = WebhookEvent.parse(data);
     const reconcileRequest = reconcileRequestOf(event);
     if (reconcileRequest) {
       await this.emitReconcileRequest(reconcileRequest);

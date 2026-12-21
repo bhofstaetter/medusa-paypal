@@ -1,4 +1,4 @@
-import { MathBN, PaymentActions } from '@medusajs/framework/utils';
+import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, mockPayPal, stringMatching } from '../_testing';
@@ -41,7 +41,7 @@ describe('getWebhookActionAndData', () => {
 
     const result = await service.getWebhookActionAndData(payload(recordedEvent(event_type)));
 
-    expect(result).toEqual({ action, data: { session_id: 'payses_1', amount: MathBN.convert('10.50') } });
+    expect(result).toEqual({ action, data: { session_id: 'payses_1', amount: new BigNumber('10.50') } });
   });
 
   it('sends the raw body verbatim to the verification', async () => {

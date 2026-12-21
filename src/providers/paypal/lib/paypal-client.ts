@@ -17,12 +17,14 @@ const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(unde
 // OAuth errors (token endpoint) name themselves in error, REST errors in name and details
 const ErrorBody = z
   .looseObject({
-    name: lenient(z.string()),
-    error: lenient(z.string()),
-    debug_id: lenient(z.string()),
-    details: lenient(z.array(z.looseObject({ issue: lenient(z.string()) }))),
+    name: z.unknown().optional(),
+    error: z.unknown().optional(),
+    debug_id: z.unknown().optional(),
+    details: lenient(z.array(z.looseObject({ issue: z.unknown().optional() }).catch({}))),
   })
   .catch({});
+
+const Text = z.coerce.string();
 
 type ErrorDetails = { debugId?: string | undefined; retryAfterMs?: number | undefined };
 
@@ -193,13 +195,13 @@ export class PayPalClient {
     });
     if (!response.ok) {
       const error = ErrorBody.parse(await parseBody(operation, response));
-      const issues = error.details?.flatMap((detail) => (detail.issue ? [detail.issue] : [])) ?? [];
+      const issues = error.details?.flatMap((detail) => (detail.issue ? [Text.parse(detail.issue)] : [])) ?? [];
       throw new PayPalApiError(
         operation,
         response.status,
-        issues.length > 0 ? issues : [error.name ?? error.error ?? 'UNKNOWN'],
+        issues.length > 0 ? issues : [Text.parse(error.name ?? error.error ?? 'UNKNOWN')],
         {
-          debugId: response.headers.get('PayPal-Debug-Id') ?? error.debug_id,
+          debugId: response.headers.get('PayPal-Debug-Id') ?? (error.debug_id ? Text.parse(error.debug_id) : undefined),
           retryAfterMs: retryAfterMsOf(response),
         },
       );

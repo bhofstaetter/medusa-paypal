@@ -1,20 +1,16 @@
 import type { AuthorizePaymentOutput } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 
-import type { PayPalAlert } from './alerts';
 import { getOrder } from './get-order';
 import { authorizeResultOf } from './orders';
 import { PayPalApiError, pathId } from './paypal-client';
 import type { PayPalClient } from './paypal-client';
 import { resultAfterRefusal } from './refusal';
+import type { Gateway } from './refusal';
 import { RefusedOrder, SettledOrder } from './response-schemas';
 
 export async function settleApprovedOrder(
-  {
-    moneyClient,
-    client,
-    emit,
-  }: { moneyClient: PayPalClient; client: PayPalClient; emit: (alert: PayPalAlert) => Promise<void> },
+  { moneyClient, client, emit }: { moneyClient: PayPalClient; client: PayPalClient; emit: Gateway['emit'] },
   data: Record<string, unknown>,
   { orderId, sessionId, capturing }: { orderId: string; sessionId: string; capturing: boolean },
 ): Promise<AuthorizePaymentOutput> {

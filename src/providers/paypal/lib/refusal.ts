@@ -52,7 +52,7 @@ async function orderOrUndefined(readOrder: () => Promise<Order>): Promise<Order 
   }
 }
 
-type Gateway = { readOrder: () => Promise<Order>; emit: (alert: PayPalAlert) => Promise<void> };
+export type Gateway = { readOrder: () => Promise<Order>; emit: (alert: PayPalAlert) => Promise<void> };
 
 export async function resultAfterRefusal(
   error: PayPalApiError,

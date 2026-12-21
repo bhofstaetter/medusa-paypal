@@ -57,10 +57,12 @@ export function receivableFeesOf(capture: { seller_receivable_breakdown?: unknow
 
 export function payableFeesOf(
   data: Record<string, unknown> | undefined,
-  refund: { id: string; seller_payable_breakdown?: unknown },
+  refund: { id?: string | undefined; seller_payable_breakdown?: unknown },
 ) {
   const breakdown = breakdownOf(refund.seller_payable_breakdown, PAYABLE_FIELDS);
-  return breakdown ? { seller_payable_breakdowns: { ...payableBreakdownsOf(data), [refund.id]: breakdown } } : {};
+  return breakdown
+    ? { seller_payable_breakdowns: { ...payableBreakdownsOf(data), [String(refund.id)]: breakdown } }
+    : {};
 }
 
 export function retainedFeesOf(data: Record<string, unknown> | undefined) {

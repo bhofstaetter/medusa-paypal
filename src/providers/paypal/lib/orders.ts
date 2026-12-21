@@ -1,18 +1,21 @@
 import type { AuthorizePaymentOutput, PaymentSessionStatus } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
+import type { z } from '@medusajs/framework/zod';
 
 import { receivableFeesOf } from './fees';
 import { requireString, sessionDataOf } from './session-data';
-import type { PayPalAmount, PayPalOrder, PayPalOrderPayment } from './types';
+import type { PayPalOrder, PayPalOrderPayment, PayPalUnit, orderSchemaOf } from './types';
 
-type Payments<A, C> = { authorizations?: A[] | undefined; captures?: C[] | undefined };
-type OrderOf<A, C> = { purchase_units?: { payments?: Payments<A, C> | undefined }[] | undefined };
+type OrderOf<A, C, U extends z.ZodRawShape = {}> = z.output<
+  ReturnType<typeof orderSchemaOf<z.ZodType<A>, z.ZodType<C>, U>>
+>;
 
 type Id = Pick<PayPalOrderPayment, 'id'>;
 type Status = Pick<PayPalOrderPayment, 'status'>;
 type Created = Pick<PayPalOrderPayment, 'create_time'>;
 type Expiring = Pick<PayPalOrderPayment, 'expiration_time'>;
 type Fees = Pick<PayPalOrderPayment, 'seller_receivable_breakdown'>;
+type MaybeStatus = { status?: PayPalOrder['status'] | undefined };
 
 function paymentsOf<A, C>(order: OrderOf<A, C>) {
   return order.purchase_units?.[0]?.payments;
@@ -118,9 +121,8 @@ export function heldPaymentOf<A extends Status, C extends Status>(order: OrderOf
   return paymentsOf(order)?.authorizations?.find((authorization) => authorization.status === 'PENDING');
 }
 
-type SessionOrder = Pick<PayPalOrder, 'id'> & {
-  purchase_units?: { custom_id?: string | undefined; amount?: PayPalAmount | undefined }[] | undefined;
-};
+type SessionOrder = Pick<PayPalOrder, 'id'> &
+  OrderOf<unknown, unknown, Pick<typeof PayPalUnit, 'custom_id' | 'amount'>>;
 
 export function assertOrderMatchesSession(order: SessionOrder, data: Record<string, unknown>): void {
   const unit = order.purchase_units?.[0];
@@ -136,11 +138,18 @@ export function assertOrderMatchesSession(order: SessionOrder, data: Record<stri
   }
 }
 
-export function awaitsPayment(order: Pick<PayPalOrder, 'status'>): boolean {
-  return ['CREATED', 'SAVED', 'APPROVED', 'PAYER_ACTION_REQUIRED'].includes(order.status);
+const AWAITING_PAYMENT: ReadonlySet<string | undefined> = new Set([
+  'CREATED',
+  'SAVED',
+  'APPROVED',
+  'PAYER_ACTION_REQUIRED',
+]);
+
+export function awaitsPayment(order: MaybeStatus): boolean {
+  return AWAITING_PAYMENT.has(order.status);
 }
 
-type OrderWithPayments = OrderOf<Id & Status, Id & Status & Fees> & Pick<PayPalOrder, 'status'>;
+type OrderWithPayments = OrderOf<Id & Status, Id & Status & Fees> & MaybeStatus;
 
 export function authorizeResultOf(
   order: OrderWithPayments,
@@ -154,7 +163,6 @@ export function authorizeResultOf(
   return { status: settledStatusOf(capture?.status ?? authorization?.status ?? ''), data: paymentDataOf(order, data) };
 }
 
-// The payment data the plugin keeps, brought up to date with the live PayPal order
 export function paymentDataOf(order: OrderWithPayments, data: Record<string, unknown>): Record<string, unknown> {
   const capture = firstCaptureOf(order);
   return {
@@ -188,7 +196,7 @@ function settledStatusOf(paymentStatus: string): AuthorizePaymentOutput['status'
 }
 
 export function paymentStatusOf(
-  order: OrderOf<Status & Created & Expiring, Status> & Pick<PayPalOrder, 'status'>,
+  order: OrderOf<Status & Created & Expiring, Status> & MaybeStatus,
 ): PaymentSessionStatus {
   if (order.status === 'PAYER_ACTION_REQUIRED') {
     return 'requires_more';

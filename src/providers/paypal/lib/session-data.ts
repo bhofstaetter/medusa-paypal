@@ -52,7 +52,7 @@ export function requireIntent(data: Record<string, unknown> | undefined): Intent
 
 export function sessionDataOf(
   data: Record<string, unknown> | undefined,
-  changes: Partial<Record<Field, string | null>> = {},
+  changes: Partial<Record<Field, string | null | undefined>> = {},
 ): Record<string, unknown> {
   const pick = (field: Field) => optionalString(data, field) ?? null;
   const refundIds = refundIdsOf(data);

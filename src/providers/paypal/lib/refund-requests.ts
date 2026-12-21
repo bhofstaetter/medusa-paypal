@@ -14,13 +14,13 @@ import {
   recordedRefundKeyOf,
   refundIdsOf,
 } from './refunds';
-import type { PayPalRefundDetails } from './refunds';
 import { FetchedRefund, OrderRefunds, RequestedRefund } from './response-schemas';
+import type { ListedRefund } from './response-schemas';
 import { requireString } from './session-data';
 
 const VOID_REFUND_STATUSES = new Set(['FAILED', 'CANCELLED']);
 
-type Refund<K extends keyof PayPalRefundDetails> = Pick<PayPalRefundDetails, K>;
+type Refund<K extends keyof ListedRefund> = Pick<ListedRefund, K>;
 type BookedRefund = Refund<'id' | 'seller_payable_breakdown'>;
 
 const isVoid = (refund: Refund<'status'>) => VOID_REFUND_STATUSES.has(refund.status ?? '');
@@ -38,7 +38,9 @@ async function bookingGapOf(client: PayPalClient, data: Record<string, unknown>)
   const refunds = (payments?.refunds ?? []).filter((refund) => !isDisputeHold(refund, captures));
   const knownIds = refundIdsOf(data);
   const bookedValues = bookedRefundValuesOf(data);
-  const known = refunds.filter((refund) => knownIds.includes(refund.id));
+  const isKnown = (refund: ListedRefund): refund is ListedRefund & { id: NonNullable<ListedRefund['id']> } =>
+    refund.id !== undefined && knownIds.includes(refund.id);
+  const known = refunds.filter(isKnown);
   const live = refunds.filter((refund) => !isVoid(refund));
   const bookedCents = known.reduce(
     (total, refund) => total + centsOfValue(bookedValues[refund.id] ?? refund.amount?.value),
@@ -46,7 +48,7 @@ async function bookingGapOf(client: PayPalClient, data: Record<string, unknown>)
   );
   return {
     live,
-    unbooked: live.filter((refund) => !knownIds.includes(refund.id)),
+    unbooked: live.filter((refund) => !isKnown(refund)),
     failedBooked: known.filter(isVoid),
     uncoveredCents: centsOf(live) - bookedCents,
   };
@@ -73,7 +75,7 @@ export async function confirmExternalRefund(
   refundId: string,
   data: Record<string, unknown>,
   expected: { captureId: string; value: string; currencyCode: string },
-): Promise<BookedRefund> {
+): Promise<Pick<z.output<typeof FetchedRefund>, 'id' | 'seller_payable_breakdown'>> {
   const refund = await client.request('get refund', 'GET', `/v2/payments/refunds/${pathId('payment', refundId)}`, {
     schema: FetchedRefund,
   });
@@ -132,8 +134,12 @@ function lockedMessageOf(gap: BookingGap, currencyCode: string): string {
   return `PayPal holds refund ${idsOf(madeInPayPal)} that Medusa has not booked; ${ONLY_IF_MEDUSA_SHOWS_LESS}, record it first with idempotency key ${recordedKeysOf(madeInPayPal)}, then refund only what is still owed; ${IF_MEDUSA_SHOWS_AS_MUCH}${otherMedusaNote}`;
 }
 
-function assertNotRecordedSeparately(refundId: string, data: Record<string, unknown>, captureId: string): void {
-  if (Object.hasOwn(bookedRefundValuesOf(data), refundId)) {
+function assertNotRecordedSeparately(
+  refundId: string | undefined,
+  data: Record<string, unknown>,
+  captureId: string,
+): void {
+  if (Object.hasOwn(bookedRefundValuesOf(data), String(refundId))) {
     throw new MedusaError(
       MedusaError.Types.NOT_ALLOWED,
       `PayPal refund ${refundId} of this Medusa refund is already booked in Medusa under an idempotency key starting with ${recordedRefundKeyOf(refundId)}; do not retry it (capture ${captureId})`,
