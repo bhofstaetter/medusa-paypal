@@ -6,6 +6,7 @@ import lockingPostgres from '@medusajs/medusa/locking-postgres';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
+import { ANY_DATE } from './authorization-void-rows';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -22,7 +23,6 @@ import { apiOf } from './http';
 import { advisoryLocksOf } from './lock-holders';
 import { locksAndRowChangesInOrder, orderWithOpenCollection, sessionOf } from './payment-link-order';
 
-const ANY_DATE: unknown = expect.any(Date);
 const WRITTEN_AT = new Date('2026-01-02T03:04:05Z');
 const amountOf = (value: number) => ({ amount: value, raw_amount: { value: String(value), precision: 20 } });
 
@@ -270,20 +270,18 @@ medusaIntegrationTestRunner({
       expect((await storedPayment()).refunds).toMatchObject([{ amount: 5, created_at: WRITTEN_AT }]);
     });
 
-    it('lists status and updated_at of a refund, which the module leaves pending until the provider has answered', async () => {
+    it('lists status and updated_at of a refund', async () => {
       const { paymentId } = await refundedPaymentOfOrder(getContainer());
-      const refundOfPayment = async () => {
-        const { data } = await getContainer()
-          .resolve(ContainerRegistrationKeys.QUERY)
-          .graph({
-            entity: 'payment',
-            fields: ['refunds.status', 'refunds.updated_at'],
-            filters: { id: paymentId },
-          });
-        return z.array(z.object({ refunds: z.unknown() })).parse(data)[0]?.refunds;
-      };
 
-      expect(await refundOfPayment()).toMatchObject([{ status: 'succeeded', updated_at: ANY_DATE }]);
+      const { data } = await getContainer()
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({
+          entity: 'payment',
+          fields: ['refunds.status', 'refunds.updated_at'],
+          filters: { id: paymentId },
+        });
+
+      expect(data).toMatchObject([{ refunds: [{ status: 'succeeded', updated_at: ANY_DATE }] }]);
     });
 
     it('reads status and canceled_at of an order from the table order (authorization-void-rows.ts, authorization-void.canceled-order.test.ts, stored-sessions.ts)', async () => {

@@ -207,8 +207,8 @@ const refundNotRecordedFinding: FindingRule = ({ payment, refundedAmount }) =>
   payment && refundedAmount > payment.refunded_amount + REFUND_TOLERANCE ? 'refund-not-recorded' : undefined;
 
 const refundMissingAtPayPalFinding: FindingRule = ({ payment, refundedAmount, ageOf }) => {
-  const pendingSince = payment?.latest_pending_refund_at;
-  const awaitsAnswer = pendingSince && ageOf(pendingSince) <= REFUND_ANSWER_WAIT_MS;
+  const latestPendingAt = payment?.latest_pending_refund_at;
+  const awaitsAnswer = latestPendingAt && ageOf(latestPendingAt) <= REFUND_ANSWER_WAIT_MS;
   return payment && !awaitsAnswer && payment.refunded_amount > refundedAmount + REFUND_TOLERANCE
     ? 'refund-missing-at-paypal'
     : undefined;
