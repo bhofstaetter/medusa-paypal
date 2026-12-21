@@ -90,7 +90,11 @@ function addressOf(address: Record<string, unknown>) {
     country_code: stringOrNull(address['country_code']),
   };
   // A non-text field must not become null: otherwise PayPal would get an address without the line the customer entered.
-  return Object.entries(fields).every(([key, value]) => value !== null || address[key] == null) ? fields : null;
+  return Object.entries(fields).every(
+    ([key, value]) => value !== null || address[key] === null || address[key] === undefined,
+  )
+    ? fields
+    : null;
 }
 
 export function shippingAddressOf(cart: { shipping_address?: Record<string, unknown> | null }) {

@@ -79,9 +79,12 @@ type GraphQuery = { entity: string; filters: GraphFilters; withDeleted?: boolean
 
 const dateOf = (value: unknown) => (value instanceof Date ? value : new Date(String(value)));
 const inRange = (value: unknown, { $gte, $lt }: Range) =>
-  value != null && ($gte === undefined || dateOf(value) >= $gte) && ($lt === undefined || dateOf(value) < $lt);
+  value !== null &&
+  value !== undefined &&
+  ($gte === undefined || dateOf(value) >= $gte) &&
+  ($lt === undefined || dateOf(value) < $lt);
 const matchesDate = (value: unknown, filter: Range | null | undefined) =>
-  filter === undefined || (filter === null ? value == null : inRange(value, filter));
+  filter === undefined || (filter === null ? value === null || value === undefined : inRange(value, filter));
 const matchesJson = (data: unknown, filter: JsonFilter | undefined) =>
   filter === undefined ||
   Object.entries(filter).every(([field, { $in }]) => {
@@ -103,7 +106,7 @@ export function matcherOf(filters: GraphFilters): (row: Row) => boolean {
   const paymentFilter = filters.payment;
   return (row) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- rows are built by sessionRow and paymentRow
-    const payment = row.payment as Payment;
+    const payment = row.payment as Payment | undefined;
     return (
       (filters.created_at === undefined || inRange(row.created_at, filters.created_at)) &&
       (filters.status === undefined || row.status === filters.status) &&
@@ -111,7 +114,8 @@ export function matcherOf(filters: GraphFilters): (row: Row) => boolean {
       matchesJson(row.data, filters.data) &&
       (alternatives === undefined || alternatives.some((matches) => matches(row))) &&
       (paymentFilter === undefined ||
-        (payment != null &&
+        (payment !== null &&
+          payment !== undefined &&
           matchesDate(payment.captured_at, paymentFilter.captured_at) &&
           matchesDate(payment.canceled_at, paymentFilter.canceled_at) &&
           matchesJson(payment.data, paymentFilter.data) &&

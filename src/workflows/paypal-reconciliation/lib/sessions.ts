@@ -118,7 +118,8 @@ async function findPayPalSessions(query: Pick<RemoteQueryFunction, 'graph'>, fil
       paypal_ids: paypalIdsOf(row.data, paymentData),
       order_id: row.payment_collection.order?.id ?? null,
       order_canceled:
-        row.payment_collection.order?.status === 'canceled' || row.payment_collection.order?.canceled_at != null,
+        row.payment_collection.order?.status === 'canceled' ||
+        (row.payment_collection.order?.canceled_at ?? null) !== null,
       order_status: row.payment_collection.order?.status ?? null,
       order_canceled_at: asDate(row.payment_collection.order?.canceled_at),
       order_capture_ids: captureTransactionIdsOf(row.payment_collection.order?.transactions),
@@ -178,8 +179,11 @@ function isInOldWindows({ created_at, payment, order_id }: SessionState, now: Da
   const age = now.getTime() - created_at.getTime();
   const lookback = payment === null && order_id === null ? UNPAID_LOOKBACK_MS : LOOKBACK_MS;
   // A late capture on an abandoned payment must still be found
-  const canceledRecently = payment?.canceled_at != null && now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS;
-  return age <= PAID_LOOKBACK_MS && (age <= lookback || payment?.captured_at != null || canceledRecently);
+  const canceledRecently =
+    payment?.canceled_at !== null &&
+    payment?.canceled_at !== undefined &&
+    now.getTime() - payment.canceled_at.getTime() <= LOOKBACK_MS;
+  return age <= PAID_LOOKBACK_MS && (age <= lookback || (payment?.captured_at ?? null) !== null || canceledRecently);
 }
 
 function sweepRangesOf(now: Date) {

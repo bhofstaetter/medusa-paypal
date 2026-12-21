@@ -64,8 +64,8 @@ export function classify(session: SessionState, order: PayPalOrderState, now: Da
   } = paypalFactsOf(order);
   const { payment } = session;
   const hasOrder = session.order_id !== null;
-  const canceled = payment?.canceled_at != null;
-  const captured = payment?.captured_at != null;
+  const canceled = (payment?.canceled_at ?? null) !== null;
+  const captured = (payment?.captured_at ?? null) !== null;
   const medusaAuthorized = payment !== null && !captured && !canceled;
   const authorizationLost = deadAuthorization || order.status === 'VOIDED';
   const lostAtPayPal =

@@ -523,18 +523,6 @@
       "rules": {
         "eslint/max-params": "off"
       }
-    },
-    // geparkt (10): eslint/eqeqeq
-    {
-      "files": [
-        "src/workflows/payment-links/lib/*",
-        "src/workflows/paypal-checkout/lib/*",
-        "src/workflows/paypal-reconciliation/*",
-        "src/workflows/paypal-reconciliation/lib/*"
-      ],
-      "rules": {
-        "eslint/eqeqeq": "off"
-      }
     }
   ],
   // every rule of the Medusa plugin except no-non-serializable-step-return and no-workflow-call-without-container: they need

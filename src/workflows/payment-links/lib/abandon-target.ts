@@ -74,7 +74,7 @@ export async function abandonTargetOf(query: Query, paypal: PayPal | undefined, 
   if (!collection || !order) {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Payment link not found');
   }
-  const stuck = stuckPaymentOf(collection, order.canceled_at != null);
+  const stuck = stuckPaymentOf(collection, (order.canceled_at ?? null) !== null);
   const refusal = lostAuthorizationRefusalOf(await freshPayPalOrderOf(paypal, stuck.paypal_order_id), new Date());
   if (refusal) {
     throw paymentLinkRefusal(`${refusal} ${NOTHING_CHANGED}`);
