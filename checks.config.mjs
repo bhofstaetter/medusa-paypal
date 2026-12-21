@@ -9,14 +9,9 @@
  */
 export default {
   tokenLimitIgnored: [
-    // geparkt (7): Dateigröße
+    // geparkt (2): Dateigröße
     /^integration-tests\/checkout\.test\.ts$/,
     /^integration-tests\/payment-link\.test\.ts$/,
-    /^src\/providers\/paypal\/__tests__\/client\.transport\.test\.ts$/,
-    /^src\/providers\/paypal\/__tests__\/service\.capture-cancel\.test\.ts$/,
-    /^src\/providers\/paypal\/__tests__\/service\.refund-lock\.test\.ts$/,
-    /^src\/providers\/paypal\/__tests__\/service\.session\.test\.ts$/,
-    /^src\/workflows\/paypal-checkout\/__tests__\/held-payment-lock\.test\.ts$/,
   ],
   conventionExportNames: [
     // flags of a Medusa route file: node_modules/@medusajs/framework/dist/http/routes-loader.js:22,28
