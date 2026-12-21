@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 
 import { MedusaError } from '@medusajs/framework/utils';
 import { chromium } from 'playwright';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 
 import { requiredEnv } from './required-env';
 
@@ -46,12 +46,14 @@ async function logIn(page: Page): Promise<void> {
   });
 }
 
+async function approvalIsDone(page: Page, clicked: boolean, isApproved?: () => Promise<boolean>) {
+  return (
+    (clicked && isApproved && (await isApproved())) || page.isClosed() || !page.url().includes('sandbox.paypal.com')
+  );
+}
+
 async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise<boolean>, choose?: string) {
-  if (
-    (clicked && isApproved && (await isApproved())) ||
-    page.isClosed() ||
-    !page.url().includes('sandbox.paypal.com')
-  ) {
+  if (await approvalIsDone(page, clicked, isApproved)) {
     return { clicked, done: true };
   }
   if (await page.locator('#password, #email').first().isVisible()) {
@@ -70,14 +72,18 @@ async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise
   const button = page.locator(APPROVE_BUTTONS).first();
   const visible = await button.isVisible();
   if (visible) {
-    // The funding source to pay with, e.g. Pay Later; PayPal pre-selects one otherwise
-    if (choose && !clicked) {
-      await page.locator(choose).first().check({ force: true });
-    }
-    await button.click();
+    await clickApprove(page, button, clicked, choose);
   }
   await page.waitForTimeout(2000);
   return { clicked: clicked || visible, done: false };
+}
+
+async function clickApprove(page: Page, button: Locator, clicked: boolean, choose?: string) {
+  // The funding source to pay with, e.g. Pay Later; PayPal pre-selects one otherwise
+  if (choose && !clicked) {
+    await page.locator(choose).first().check({ force: true });
+  }
+  await button.click();
 }
 
 // Approves a PayPal order on its payer-action page as the sandbox buyer; true once PayPal reports it APPROVED

@@ -68,6 +68,110 @@ export type Scenario = {
   alias: (real: string, placeholder: string) => void;
 };
 
+type ActiveStep = { name: string; count: number } & StepOptions;
+type StepState = { current: ActiveStep | undefined };
+
+function exchangeOf(
+  active: ActiveStep,
+  sent: { url: string; init: RequestInit | undefined; headers: Headers },
+  answer: { response: Response; text: string },
+): Exchange {
+  const { url, init, headers } = sent;
+  const { response, text } = answer;
+  return {
+    name: active.count === 1 ? active.name : `${active.name} #${active.count}`,
+    request: {
+      method: init?.method ?? 'GET',
+      path: url.slice(SANDBOX.length),
+      headers: pick(headers, KEPT_REQUEST_HEADERS),
+      ...(typeof init?.body === 'string' ? { body: parsed(init.body) } : {}),
+    },
+    response: {
+      status: response.status,
+      headers: pick(response.headers, KEPT_RESPONSE_HEADERS),
+      ...(text === '' ? {} : { body: active.keep ? active.keep(parsed(text)) : parsed(text) }),
+    },
+  };
+}
+
+function isRecordedRequest(active: ActiveStep | undefined, url: string): active is ActiveStep {
+  return !(!active || (url.endsWith('/v1/oauth2/token') && !active.token) || !url.startsWith(SANDBOX));
+}
+
+function recordingFetch(realFetch: typeof fetch, exchanges: Exchange[], state: StepState): typeof fetch {
+  return async (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const active = state.current;
+    const headers = new Headers(init?.headers);
+    if (active?.mockResponse) {
+      headers.set('PayPal-Mock-Response', JSON.stringify(active.mockResponse));
+    }
+    const response = await realFetch(input, { ...init, headers });
+    if (!isRecordedRequest(active, url)) {
+      return response;
+    }
+    const text = await response.text();
+    active.count += 1;
+    exchanges.push(exchangeOf(active, { url, init, headers }, { response, text }));
+    return new Response(text === '' ? null : text, { status: response.status, headers: response.headers });
+  };
+}
+
+function approvedOrderCheck(scenario: Scenario, orderId: string) {
+  return async () =>
+    (
+      await scenario.quietly(() =>
+        scenario.client.request('get order', 'GET', `/v2/checkout/orders/${orderId}`, {
+          schema: ApprovalStatus,
+        }),
+      )
+    ).status === 'APPROVED';
+}
+
+function scenarioOf(
+  name: string,
+  client: PayPalClient,
+  { exchanges, aliases, state }: { exchanges: Exchange[]; aliases: Record<string, string>; state: StepState },
+): Scenario {
+  const scenario: Scenario = {
+    client,
+    sessionId: (placeholder) => {
+      const real = `payses_rec${randomBytes(8).toString('hex')}`;
+      aliases[real] = placeholder;
+      return real;
+    },
+    step: async (stepName, fn, options = {}) => {
+      if (exchanges.some((exchange) => exchange.name === stepName)) {
+        throw new MedusaError(MedusaError.Types.INVALID_DATA, `Step "${stepName}" is recorded twice in ${name}`);
+      }
+      state.current = { name: stepName, count: 0, ...options };
+      try {
+        return await fn();
+      } finally {
+        state.current = undefined;
+      }
+    },
+    quietly: async (fn) => {
+      const outer = state.current;
+      state.current = undefined;
+      try {
+        return await fn();
+      } finally {
+        state.current = outer;
+      }
+    },
+    approve: async (orderId, choose) => {
+      const isApproved = approvedOrderCheck(scenario, orderId);
+      await approveAsBuyer(orderId, isApproved, choose);
+      await poll(async () => ((await isApproved()) ? true : undefined), 30_000);
+    },
+    alias: (real, placeholder) => {
+      aliases[real] = placeholder;
+    },
+  };
+  return scenario;
+}
+
 // Runs one scenario against the PayPal sandbox and writes its sanitized recording to recordings/<name>.json
 export async function recordScenario(
   name: string,
@@ -86,79 +190,9 @@ export async function recordScenario(
     ? { [process.env['PAYPAL_WEBHOOK_ID']]: 'WH1' }
     : {};
   const realFetch = globalThis.fetch;
-  let current: ({ name: string; count: number } & StepOptions) | undefined;
-  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : input.toString();
-    const active = current;
-    const headers = new Headers(init?.headers);
-    if (active?.mockResponse) {
-      headers.set('PayPal-Mock-Response', JSON.stringify(active.mockResponse));
-    }
-    const response = await realFetch(input, { ...init, headers });
-    if (!active || (url.endsWith('/v1/oauth2/token') && !active.token) || !url.startsWith(SANDBOX)) {
-      return response;
-    }
-    const text = await response.text();
-    active.count += 1;
-    exchanges.push({
-      name: active.count === 1 ? active.name : `${active.name} #${active.count}`,
-      request: {
-        method: init?.method ?? 'GET',
-        path: url.slice(SANDBOX.length),
-        headers: pick(headers, KEPT_REQUEST_HEADERS),
-        ...(typeof init?.body === 'string' ? { body: parsed(init.body) } : {}),
-      },
-      response: {
-        status: response.status,
-        headers: pick(response.headers, KEPT_RESPONSE_HEADERS),
-        ...(text === '' ? {} : { body: active.keep ? active.keep(parsed(text)) : parsed(text) }),
-      },
-    });
-    return new Response(text === '' ? null : text, { status: response.status, headers: response.headers });
-  };
-  const scenario: Scenario = {
-    client,
-    sessionId: (placeholder) => {
-      const real = `payses_rec${randomBytes(8).toString('hex')}`;
-      aliases[real] = placeholder;
-      return real;
-    },
-    step: async (stepName, fn, options = {}) => {
-      if (exchanges.some((exchange) => exchange.name === stepName)) {
-        throw new MedusaError(MedusaError.Types.INVALID_DATA, `Step "${stepName}" is recorded twice in ${name}`);
-      }
-      current = { name: stepName, count: 0, ...options };
-      try {
-        return await fn();
-      } finally {
-        current = undefined;
-      }
-    },
-    quietly: async (fn) => {
-      const outer = current;
-      current = undefined;
-      try {
-        return await fn();
-      } finally {
-        current = outer;
-      }
-    },
-    approve: async (orderId, choose) => {
-      const isApproved = async () =>
-        (
-          await scenario.quietly(() =>
-            client.request('get order', 'GET', `/v2/checkout/orders/${orderId}`, {
-              schema: ApprovalStatus,
-            }),
-          )
-        ).status === 'APPROVED';
-      await approveAsBuyer(orderId, isApproved, choose);
-      await poll(async () => ((await isApproved()) ? true : undefined), 30_000);
-    },
-    alias: (real, placeholder) => {
-      aliases[real] = placeholder;
-    },
-  };
+  const state: StepState = { current: undefined };
+  globalThis.fetch = recordingFetch(realFetch, exchanges, state);
+  const scenario = scenarioOf(name, client, { exchanges, aliases, state });
   try {
     await run(scenario);
   } finally {

@@ -187,9 +187,15 @@ export class Sanitizer {
     if (!isObject(value)) {
       return;
     }
+    const resourceKind = resourceKindOf(value);
+    this.learnOwnId(value, kind);
+    for (const [key, child] of Object.entries(value)) {
+      this.learnChild(key, child, parentKey, resourceKind);
+    }
+  }
+
+  private learnOwnId(value: Record<string, unknown>, kind: string | undefined) {
     const id = value['id'];
-    const resourceKind =
-      typeof value['resource_type'] === 'string' ? KIND_OF_RESOURCE[value['resource_type']] : undefined;
     if (typeof id === 'string') {
       if (id.startsWith('WH-')) {
         this.placeholderOf(id, 'WH');
@@ -199,16 +205,17 @@ export class Sanitizer {
         this.placeholderOf(id, 'ORDER');
       }
     }
-    for (const [key, child] of Object.entries(value)) {
-      if (typeof child === 'string' && KIND_OF_KEY[key]) {
-        this.placeholderOf(child, KIND_OF_KEY[key]);
-      } else if (typeof child === 'string' && key === 'email_address') {
-        this.placeholderOf(child, parentKey === 'payee' ? 'merchant@' : 'buyer@');
-      } else if (key === 'resource') {
-        this.learn(child, resourceKind);
-      } else {
-        this.learn(child, KIND_OF_ARRAY[key], key);
-      }
+  }
+
+  private learnChild(key: string, child: unknown, parentKey: string | undefined, resourceKind: string | undefined) {
+    if (typeof child === 'string' && KIND_OF_KEY[key]) {
+      this.placeholderOf(child, KIND_OF_KEY[key]);
+    } else if (typeof child === 'string' && key === 'email_address') {
+      this.placeholderOf(child, parentKey === 'payee' ? 'merchant@' : 'buyer@');
+    } else if (key === 'resource') {
+      this.learn(child, resourceKind);
+    } else {
+      this.learn(child, KIND_OF_ARRAY[key], key);
     }
   }
 
@@ -245,6 +252,10 @@ export class Sanitizer {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed JSON holds only JSON values
       return value as Json;
     }
+    return this.stringValue(value, key);
+  }
+
+  private stringValue(value: string, key: string | undefined): string {
     if (key !== undefined && FIXED[key] !== undefined) {
       return FIXED[key];
     }
@@ -297,6 +308,10 @@ export class Sanitizer {
 
 // Payer and merchant ids keep PayPal's format (13 of [2-9A-HJ-NP-Z]) so recordings stay valid against the spec
 const ACCOUNT_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function resourceKindOf(value: Record<string, unknown>): string | undefined {
+  return typeof value['resource_type'] === 'string' ? KIND_OF_RESOURCE[value['resource_type']] : undefined;
+}
 
 function placeholderText(kind: string, next: number): string {
   if (kind.endsWith('@')) {
