@@ -1,8 +1,6 @@
-import type { IEventBusModuleService, Logger } from '@medusajs/framework/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, sessionData } from '../_testing';
-import { PayPalProviderService } from '../lib/service';
 import { recordedReply } from './recorded';
 import { json, recordedToken, retrieve, stubPayPal } from './transport-stub';
 
@@ -77,21 +75,7 @@ describe('access token', () => {
 describe('environment', () => {
   it('talks to the production API in production', async () => {
     const { seen } = stubPayPal();
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only the logger methods used by the service
-    const logger = {
-      error: vi.fn<() => void>(),
-      warn: vi.fn<() => void>(),
-      info: vi.fn<() => void>(),
-    } as unknown as Logger;
-    const service = new PayPalProviderService(
-      {
-        logger,
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this test neither emits nor looks up sessions
-        event_bus: {} as IEventBusModuleService,
-        paymentSessionService: { list: () => Promise.resolve([]), update: () => Promise.resolve({}) },
-      },
-      { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', environment: 'production' },
-    );
+    const { service } = createService({ environment: 'production' });
 
     await service.retrievePayment({ data: sessionData() });
 

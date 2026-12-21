@@ -1,14 +1,20 @@
+import { Console } from 'node:console';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 
-import type { IEventBusModuleService, Logger } from '@medusajs/framework/types';
-import { MedusaError } from '@medusajs/framework/utils';
+import { logger } from '@medusajs/framework/logger';
+import type { EventBusTypes } from '@medusajs/framework/types';
+import { MedusaError, createMedusaContainer } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
+import { service as LocalEventBusService } from '@medusajs/medusa/event-bus-local';
 import { afterEach, expect, vi } from 'vitest';
 
 import { specViolations } from './__tests__/paypal-spec';
 import { breakdownOf, recordedBody, recordedCapture, recordedEvent } from './__tests__/recorded';
 import { authorizationOf, captureOf, errorBody, orderOf } from './__tests__/unrecordable';
 import { PayPalProviderService } from './lib/service';
+import type { PayPalEnvironment } from './lib/types';
 import { reconcileRequestOf, requiresManualAction, webhookActionResultOf } from './lib/webhook';
 import type { WebhookEvent } from './lib/webhook';
 
@@ -119,7 +125,52 @@ function responseOf(reply: Reply): Response {
   });
 }
 
+type Emitted = Omit<EventBusTypes.Event, 'metadata'>;
+
+function localEventBusOf(emitted: Emitted[], failing = false) {
+  const eventBus = new LocalEventBusService(
+    Object.assign(createMedusaContainer(), { logger }),
+    {},
+    { scope: 'internal' },
+  );
+  eventBus.subscribe('*', ({ metadata: _addedByTheBus, ...event }) => Promise.resolve(void emitted.push(event)));
+  return failing
+    ? Object.assign(eventBus, {
+        emit: () => Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'event bus down')),
+      })
+    : eventBus;
+}
+
+const LOG_LINE = z.object({ message: z.string() });
+const LOGGED_BY_THE_EVENT_BUS = /^Processing \S+ which has \d+ subscribers$/;
+let logsOfTest: string[][] = [];
+
+afterEach(() => {
+  logsOfTest = [];
+});
+
+const loggerOutput = new Console(
+  new Writable({
+    decodeStrings: false,
+    write: (line: string, _encoding, done) => {
+      const { message } = LOG_LINE.parse(JSON.parse(line));
+      if (!LOGGED_BY_THE_EVENT_BUS.test(message)) {
+        logsOfTest.forEach((logged) => logged.push(message));
+      }
+      done();
+    },
+  }),
+);
+
+function readLoggerOutput(): string[] {
+  const logged: string[] = [];
+  logsOfTest.push(logged);
+  vi.stubGlobal('console', loggerOutput);
+  return logged;
+}
+
 type ServiceOptions = {
+  environment?: PayPalEnvironment;
   auto_capture?: boolean;
   retrieve_fields?: string[];
   brand_name?: string;
@@ -160,25 +211,10 @@ export function createService(options: ServiceOptions = {}) {
       return Promise.resolve(data);
     },
   };
-  const logged: string[] = [];
-  const emitted: { name: string; data: unknown }[] = [];
-  const log = (message: string) => {
-    logged.push(message);
-  };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only the logger methods used by the service
-  const logger = { error: log, warn: log, info: log } as unknown as Logger;
-  const eventBus = {
-    emit: (message: { name: string; data: unknown }) => {
-      if (failingEventBus) {
-        return Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'event bus down'));
-      }
-      emitted.push(message);
-      return Promise.resolve();
-    },
-  };
+  const logged = readLoggerOutput();
+  const emitted: Emitted[] = [];
   const service = new PayPalProviderService(
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stub fills only emit of the event bus
-    { logger, event_bus: eventBus as unknown as IEventBusModuleService, paymentSessionService },
+    { logger, event_bus: localEventBusOf(emitted, failingEventBus), paymentSessionService },
     { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1', ...providerOptions },
   );
   return { service, logged, emitted, sessionLookups, sessionWrites };
