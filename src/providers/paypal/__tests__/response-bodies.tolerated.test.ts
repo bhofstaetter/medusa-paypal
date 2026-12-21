@@ -21,6 +21,18 @@ const read = () =>
   });
 const withoutStatus = (body: object) => brokenAt(body, ['status']);
 
+const handleSigned = async (event: Record<string, unknown>, options: Parameters<typeof createService>[0] = {}) => {
+  stubPayPal({ api: [json(VERIFIED)] });
+  const { service, emitted, logged } = createService(options);
+  const result = await service.getWebhookActionAndData({
+    data: event,
+    rawData: JSON.stringify(event),
+    headers: SIGNED_HEADERS,
+  });
+  return { result, emitted, logged };
+};
+const capturedEvent = () => recordedEvent('PAYMENT.CAPTURE.COMPLETED');
+
 describe('a listed refund that lacks fields the refund lock does not need', () => {
   it('leaves a dispute hold without id out of the refunded amount', async () => {
     const disputed = brokenAt(recordedBody('dispute-hold', 'get order after dispute'), [...REFUND_0, 'id']);
@@ -67,6 +79,12 @@ describe('an error answer with details the client does not read', () => {
     stubPayPal({ api: [json(brokenAt(unknown.body, ['debug_id'], 15), 404)] });
 
     await expect(read()).rejects.toMatchObject({ message: stringMatching(/\(debug id 15\)$/) });
+  });
+
+  it.each([0, false])('names no debug id for the debug id %j', async (debugId) => {
+    stubPayPal({ api: [json(brokenAt(unknown.body, ['debug_id'], debugId), 404)] });
+
+    await expect(read()).rejects.toMatchObject({ message: stringMatching(/ INVALID_RESOURCE_ID$/) });
   });
 
   it.each(['', null])('keeps the debug id %j of the answer', async (debugId) => {
@@ -129,36 +147,17 @@ describe('an order without status while the payment is authorized', () => {
 
 describe('a signed webhook event whose fields have another type than PayPal sends', () => {
   it('fails the event before it reconciles anything', async () => {
-    stubPayPal({ api: [json(VERIFIED)] });
-    const { service, emitted, logged } = createService();
     const pending = brokenAt(recordedEvent('PAYMENT.CAPTURE.REFUNDED'), ['resource', 'status'], 'PENDING');
-    const event = brokenAt(pending, ['resource', 'links'], 'up');
 
-    const result = await service.getWebhookActionAndData({
-      data: event,
-      rawData: JSON.stringify(event),
-      headers: SIGNED_HEADERS,
-    });
+    const outcome = await handleSigned(brokenAt(pending, ['resource', 'links'], 'up'));
 
-    expect({ result, emitted, logged }).toEqual({
+    expect(outcome).toEqual({
       result: { action: PaymentActions.FAILED },
       emitted: [],
       logged: [stringMatching(/^\[paypal\] Webhook processing failed: /)],
     });
   });
 });
-
-const handleSigned = async (event: Record<string, unknown>, options: Parameters<typeof createService>[0] = {}) => {
-  stubPayPal({ api: [json(VERIFIED)] });
-  const { service, emitted, logged } = createService(options);
-  const result = await service.getWebhookActionAndData({
-    data: event,
-    rawData: JSON.stringify(event),
-    headers: SIGNED_HEADERS,
-  });
-  return { result, emitted, logged };
-};
-const capturedEvent = () => recordedEvent('PAYMENT.CAPTURE.COMPLETED');
 
 describe('a signed webhook event whose fields have a JSON type the event handling does not depend on', () => {
   it('books a capture whose amount is a number', async () => {
@@ -189,13 +188,32 @@ describe('a signed webhook event whose fields have a JSON type the event handlin
     });
   });
 
+  it('names the session of a capture whose session id is a list as JavaScript reads it as text', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['resource', 'custom_id'], ['payses_1']));
+
+    expect(outcome.result).toEqual({
+      action: PaymentActions.SUCCESSFUL,
+      data: { session_id: 'payses_1', amount: new BigNumber('10.50') },
+    });
+  });
+
+  it('reads the order of an approval for a deleted session whose order id is a list as JavaScript reads it as text', async () => {
+    const approved = brokenAt(recordedEvent('CHECKOUT.ORDER.APPROVED'), ['resource', 'id'], ['ORDER1']);
+
+    const outcome = await handleSigned(approved, { missingSessions: ['payses_1'] });
+
+    expect(outcome.logged).toEqual([
+      '[paypal] Webhook CHECKOUT.ORDER.APPROVED ignored: payment session payses_1 was deleted',
+    ]);
+  });
+
   it('ignores an event whose type is null', async () => {
     const outcome = await handleSigned(brokenAt(capturedEvent(), ['event_type'], null));
 
     expect(outcome).toEqual({ result: { action: PaymentActions.NOT_SUPPORTED }, emitted: [], logged: [] });
   });
 
-  it('reconciles a refund event whose resource is no object by no id', async () => {
+  it('asks to reconcile no session and no PayPal id for a refund event whose resource is no object', async () => {
     const outcome = await handleSigned(brokenAt(recordedEvent('PAYMENT.CAPTURE.REFUNDED'), ['resource'], 'refund'));
 
     expect(outcome).toEqual({

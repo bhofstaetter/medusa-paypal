@@ -90,7 +90,12 @@ async function clickApprove(page: Page, button: Locator, clicked: boolean, fundi
   await button.click();
 }
 
-// Approves a PayPal order on its payer-action page as the sandbox buyer; true once PayPal reports it APPROVED
+function keepBuyerLoginPrivate() {
+  if (existsSync(STATE_FILE)) {
+    chmodSync(STATE_FILE, 0o600);
+  }
+}
+
 export async function approveAsBuyer(
   orderId: string,
   isApproved?: () => Promise<boolean>,
@@ -112,10 +117,7 @@ export async function approveAsBuyer(
       ({ clicked, done } = await nextStep(page, clicked, isApproved, fundingSourceSelector));
     }
     await context.storageState({ path: STATE_FILE }).catch(() => {});
-    // Login cookies of the sandbox buyer: readable by this user only
-    if (existsSync(STATE_FILE)) {
-      chmodSync(STATE_FILE, 0o600);
-    }
+    keepBuyerLoginPrivate();
     return clicked;
   } finally {
     await browser.close();

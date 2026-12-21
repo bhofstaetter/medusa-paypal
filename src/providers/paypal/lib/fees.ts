@@ -1,9 +1,9 @@
+import { isRecord } from './record';
+
 type Reader = (value: unknown) => unknown;
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : undefined;
+  return isRecord(value) ? Object.fromEntries(Object.entries(value)) : undefined;
 }
 
 function stringFieldsOf(value: unknown, fields: string[]): Record<string, string> | undefined {

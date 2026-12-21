@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createService, mockPayPal, objectContaining, stringMatching } from '../_testing';
 import { recordedEvent, recordedReply } from './recorded';
+import { SIGNED_HEADERS } from './response-body-cases';
 import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -11,13 +12,7 @@ const completed = () => recordedEvent('PAYMENT.CAPTURE.COMPLETED');
 const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
 const verified = { [VERIFY]: { body: VERIFIED } };
 const forged = { [VERIFY]: recordedReply('webhook-events-simulated', 'verify forged signature') };
-const headers: Record<string, unknown> = {
-  'paypal-auth-algo': 'SHA256withRSA',
-  'paypal-cert-url': 'https://api.paypal.com/cert.pem',
-  'paypal-transmission-id': 'tx-1',
-  'paypal-transmission-sig': 'sig',
-  'paypal-transmission-time': '2026-01-01T00:00:00Z',
-};
+const headers: Record<string, unknown> = SIGNED_HEADERS;
 
 const deliver = (
   event: Record<string, unknown>,

@@ -13,6 +13,7 @@ import {
   stringMatching,
 } from '../_testing';
 import { recordedBody, recordedEvent } from './recorded';
+import { SIGNED_HEADERS } from './response-body-cases';
 import { errorBody, VERIFIED } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -23,13 +24,6 @@ const routesOf = (reply: { status?: number; body?: unknown }) => ({
   [VERIFY]: { body: VERIFIED },
   [ORDER]: reply,
 });
-const headers = {
-  'paypal-auth-algo': 'SHA256withRSA',
-  'paypal-cert-url': 'https://api.paypal.com/cert.pem',
-  'paypal-transmission-id': 'tx-1',
-  'paypal-transmission-sig': 'sig',
-  'paypal-transmission-time': '2026-01-01T00:00:00Z',
-};
 const amount = { currency_code: 'EUR', value: '10.50' };
 // An order's amount as PayPal sends it, with the empty breakdown
 const orderAmount = { ...amount, breakdown: {} };
@@ -50,7 +44,7 @@ const withSession = (type: string, sessionId: string) => {
 const authorizedOf = (sessionId: string) => withSession('PAYMENT.AUTHORIZATION.CREATED', sessionId);
 const capturedOf = (sessionId: string) => withSession('PAYMENT.CAPTURE.COMPLETED', sessionId);
 const deliver = (service: ReturnType<typeof createService>['service'], event: Record<string, unknown>) =>
-  service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers });
+  service.getWebhookActionAndData({ data: event, rawData: JSON.stringify(event), headers: SIGNED_HEADERS });
 
 const ignored = (event: string) => `[paypal] Webhook ${event} ignored: payment session payses_1 was deleted`;
 

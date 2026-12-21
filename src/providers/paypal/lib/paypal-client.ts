@@ -21,7 +21,10 @@ const ErrorBody = z
   .looseObject({
     name: z.unknown().optional(),
     error: z.unknown().optional(),
-    debug_id: z.union([z.string().nullish(), AsString]),
+    debug_id: z.union([
+      z.string().nullish(),
+      z.unknown().transform((value) => (value ? AsString.parse(value) : undefined)),
+    ]),
     details: lenient(z.array(z.looseObject({ issue: z.unknown().optional() }).catch({}))),
   })
   .catch({});

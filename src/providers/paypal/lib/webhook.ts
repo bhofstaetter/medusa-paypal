@@ -3,10 +3,8 @@ import { BigNumber, MedusaError, PaymentActions } from '@medusajs/framework/util
 import { z } from '@medusajs/framework/zod';
 
 import type { WebhookAlert } from './alerts';
+import { isRecord } from './record';
 import { isMedusaRefund } from './refunds';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const WebhookEvent = z.preprocess(
   (value) => (isRecord(value) || value === null || value === undefined ? value : {}),
@@ -41,12 +39,7 @@ function textOrNoneOf(name: string, value: unknown): string | undefined {
   throw new MedusaError(MedusaError.Types.INVALID_DATA, `${name} is no text`);
 }
 
-export function idTextOf(value: unknown): string {
-  if (typeof value === 'string') {
-    return value;
-  }
-  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value);
-}
+export const idTextOf = (value: unknown) => z.coerce.string().parse(value);
 
 const BigNumberAsIBigNumber = z.custom<IBigNumber>((amount) => amount instanceof BigNumber);
 
@@ -94,12 +87,7 @@ export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | unde
     return undefined;
   }
   const customId = field(event, 'custom_id');
-  // Medusa books its own completed refunds; reading the order then would race that booking
-  if (
-    event.event_type === 'PAYMENT.CAPTURE.REFUNDED' &&
-    field(event, 'status') === 'COMPLETED' &&
-    isMedusaRefund({ custom_id: textOrNoneOf('custom_id', customId) })
-  ) {
+  if (isOwnCompletedRefund(event, customId)) {
     return undefined;
   }
   const paypalIds = paypalIdsOf(event);
@@ -110,8 +98,12 @@ export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | unde
   };
 }
 
-// A refund names its capture only by the link up
-function upIdOf(event: WebhookEvent): string | undefined {
+const isOwnCompletedRefund = (event: WebhookEvent, customId: unknown) =>
+  event.event_type === 'PAYMENT.CAPTURE.REFUNDED' &&
+  field(event, 'status') === 'COMPLETED' &&
+  isMedusaRefund({ custom_id: textOrNoneOf('custom_id', customId) });
+
+function captureIdOfRefundLink(event: WebhookEvent): string | undefined {
   const links = field(event, 'links');
   if (links === null || links === undefined) {
     return undefined;
@@ -139,7 +131,7 @@ function upIdOf(event: WebhookEvent): string | undefined {
 function paypalIdsOf(event: WebhookEvent): string[] {
   const ids = [
     field(event, 'id'),
-    upIdOf(event) ?? field(event, 'sale_id'),
+    captureIdOfRefundLink(event) ?? field(event, 'sale_id'),
     field(event, 'supplementary_data', 'related_ids', 'order_id'),
   ];
   return ids.filter((id): id is string => typeof id === 'string' && id !== '');
@@ -172,11 +164,15 @@ function approvedOrderIdOf(event: WebhookEvent, orderId: unknown): unknown {
   return event.event_type === 'CHECKOUT.ORDER.APPROVED' ? (orderId ?? field(event, 'id')) : undefined;
 }
 
+const alertIdsOf = (event: WebhookEvent) => ({
+  resource_id: field(event, 'id') ?? field(event, 'dispute_id'),
+  custom_id: field(event, 'custom_id') ?? field(event, 'disputed_transactions', 0, 'custom'),
+});
+
 export function webhookAlertLogOf(event: WebhookEvent): string {
   return `[paypal] ALERT webhook ${JSON.stringify({
     event_type: event.event_type,
-    resource_id: field(event, 'id') ?? field(event, 'dispute_id'),
-    custom_id: field(event, 'custom_id') ?? field(event, 'disputed_transactions', 0, 'custom'),
+    ...alertIdsOf(event),
     amount: field(event, 'amount'),
   })}`;
 }
@@ -210,8 +206,7 @@ export function webhookAlertOf(event: WebhookEvent): WebhookAlert {
     kind: event.event_type ?? '',
     reference: field(event, 'id') ?? event['id'] ?? '',
     ids: {
-      resource_id: field(event, 'id') ?? field(event, 'dispute_id'),
-      custom_id: field(event, 'custom_id') ?? field(event, 'disputed_transactions', 0, 'custom'),
+      ...alertIdsOf(event),
       capture_id: field(event, 'disputed_transactions', 0, 'seller_transaction_id'),
     },
     amount: field(event, 'amount') ?? disputeAmountOf(field(event, 'dispute_amount')),
