@@ -1,4 +1,6 @@
-import { MedusaError } from '@medusajs/framework/utils';
+import { logger as medusaLogger } from '@medusajs/framework/logger';
+import { createMedusaContainer, MedusaError } from '@medusajs/framework/utils';
+import { service as LocalEventBusService } from '@medusajs/medusa/event-bus-local';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { containerOf, projectedRow } from '../../workflows/payment-links/_testing';
@@ -51,12 +53,14 @@ const orderModule = {
     );
   },
 };
-const eventBus = {
-  emit: (messages: { name: string }[] | { name: string }) =>
-    Promise.resolve(void state.emitted.push(...[messages].flat().map(({ name }) => name))),
-  releaseGroupedEvents: async () => {},
-  clearGroupedEvents: async () => {},
-};
+const eventBus = new LocalEventBusService(
+  Object.assign(createMedusaContainer(), { logger: medusaLogger }),
+  {},
+  {
+    scope: 'internal',
+  },
+);
+eventBus.subscribe('*', ({ name }) => Promise.resolve(void state.emitted.push(name)));
 const locking = {
   execute: async <T>(_key: string, job: () => Promise<T>) => {
     if (state.acquireError) throw state.acquireError;
