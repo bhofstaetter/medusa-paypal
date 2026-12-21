@@ -3,8 +3,9 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PayPalClient } from '../../../providers/paypal/client';
 import { configModuleOf, providerEntryOf } from '../_testing';
-import { payPalClientOf, payPalSettingsOf } from '../index';
+import { payPalClientOf, payPalSettingsOf, payPalWebhookIdOf } from '../index';
 
 const containerOf = (configModule: unknown) =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fake container only provides resolve
@@ -73,12 +74,31 @@ describe('payPalClientOf', () => {
     expect(requests.filter(({ url }) => url.endsWith('/v1/oauth2/token'))).toHaveLength(1);
   });
 
-  it('refuses a PayPal provider registered under another id', () => {
-    const container = containerOf(configModuleOf(providerEntryOf({}, { id: 'shop' })));
+  it.each([
+    ['another id', { id: 'shop' }, 'shop'],
+    ['an empty id', { id: '' }, ''],
+    ['an undefined id', { id: undefined }, ''],
+  ])('refuses a PayPal provider registered with %s', (_name, entry, foundId) => {
+    const container = containerOf(configModuleOf(providerEntryOf({}, entry)));
 
     expect(() => payPalClientOf(container)).toThrow(
-      'Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id "shop"',
+      `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id "${foundId}"`,
     );
+  });
+
+  it('refuses a PayPal provider registered without id', () => {
+    const { id: _id, ...entry } = providerEntryOf();
+
+    expect(() => payPalClientOf(containerOf(configModuleOf(entry)))).toThrow(
+      'Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id ""',
+    );
+  });
+
+  it('finds PayPal next to a payment provider without id', () => {
+    const container = containerOf(configModuleOf({ resolve: './src/modules/invoice', options: {} }, providerEntryOf()));
+
+    expect(payPalClientOf(container)).toBeInstanceOf(PayPalClient);
+    expect([payPalWebhookIdOf(container), payPalSettingsOf(container)?.['client_id']]).toEqual(['wh', 'id']);
   });
 
   it('takes the provider with id paypal also when it is resolved by a path', () => {

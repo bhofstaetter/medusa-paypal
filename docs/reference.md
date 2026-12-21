@@ -289,7 +289,7 @@ plugin passes such an error on unchanged, Medusa answers 500 with this text; a r
 | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `PayPal option "<name>" is required` and the other `PayPal option …` texts                      | Start, invalid provider option ([Provider options](setup.md#provider-options))           |
 | `<name> must be empty, "true" or "false", got "<value>"`                                        | `flagOf` with another value ([`medusa-config.ts`](setup.md#medusa-configts))             |
-| `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id "<id>"` | Provider entry with another `id`                                                         |
+| `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id "<id>"` | Provider entry with another `id`; `""` means none or an empty one                        |
 | `PayPal does not support currency "<code>"`                                                     | Payment session in an unsupported currency ([currencies](setup.md#supported-currencies)) |
 | `STOREFRONT_URL must be an absolute http(s) URL`                                                | `POST /admin/payment-links`, 400                                                         |
 

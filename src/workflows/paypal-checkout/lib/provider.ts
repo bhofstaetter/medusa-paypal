@@ -11,7 +11,7 @@ const PROVIDER_RESOLVE = '@bhofstaetter/medusa-paypal/providers/paypal';
 const PROVIDER_CONFIG_ID = 'paypal';
 
 const PaymentModuleConfig = z.object({
-  options: z.object({ providers: z.array(z.looseObject({ resolve: z.unknown(), id: z.unknown() })) }),
+  options: z.object({ providers: z.array(z.looseObject({ resolve: z.unknown(), id: z.unknown().default('') })) }),
 });
 // Medusa has checked these options with validateOptions of the provider before the plugin runs
 const ProviderOptions = z.object({

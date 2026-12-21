@@ -180,8 +180,8 @@ switch for the integration tests) and has no `projectConfig`, so copy its parts,
 
 Rules for the entry:
 
-- Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another
-  id, every cart change, payment-link check and reconciliation run fails with
+- Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another id
+  or none, every cart change, payment-link check and reconciliation run fails with
   `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal) …`.
 - Middlewares, payment links and reconciliation take `client_id`, `client_secret`, `environment` and `webhook_id` from
   this provider entry (found by `id: 'paypal'` or by `resolve: '@bhofstaetter/medusa-paypal/providers/paypal'`); they do
