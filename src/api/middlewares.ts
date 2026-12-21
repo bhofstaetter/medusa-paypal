@@ -24,11 +24,7 @@ import {
   withCompletionOfCollectionLocked,
 } from '../workflows/paypal-checkout';
 import type { OrderEditTarget, PaymentHolder } from '../workflows/paypal-checkout';
-import {
-  cartIdOfPaymentCollection,
-  isPayPalPayment,
-  paymentWithFields,
-} from '../workflows/paypal-checkout/payment-owners';
+import { cartIdOfPaymentCollection, isPayPalPayment, paymentById } from '../workflows/paypal-checkout/payment-owners';
 
 const CaptureBody = z.object({ amount: z.number().optional() });
 const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(), z.unknown()).optional() });
@@ -235,7 +231,7 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
         await refundPaymentOfCanceledOrderWorkflow(req.scope).run({
           input: { payment_id: paymentId, created_by: auth.actor_id, ...validatedBody },
         });
-        const payment = await paymentWithFields(query, paymentId, req.queryConfig.fields);
+        const payment = await paymentById(query, paymentId, req.queryConfig.fields);
         res.status(200).json({ payment });
       },
       req.scope.resolve(ContainerRegistrationKeys.LOGGER),

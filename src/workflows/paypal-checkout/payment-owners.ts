@@ -1,1 +1,1 @@
-export { cartIdOfPaymentCollection, isPayPalPayment, paymentWithFields } from './lib/payment-owners';
+export { cartIdOfPaymentCollection, isPayPalPayment, paymentById } from './lib/payment-owners';

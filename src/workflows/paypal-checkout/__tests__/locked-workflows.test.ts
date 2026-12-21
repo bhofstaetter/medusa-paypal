@@ -320,8 +320,7 @@ describe('locked workflows follow Medusa', () => {
     expect(isLocked(createCartWorkflowId)).toBe(false);
   });
 
-  // it deletes no session, but changes the totals of a cart whose PayPal payment may be held
-  it('rejects refresh-cart-promotion-adjustments', () => {
+  it('rejects refresh-cart-promotion-adjustments, it changes the totals of a cart whose PayPal payment may be held', () => {
     expect(isLocked(refreshCartPromotionAdjustmentsWorkflowId)).toBe(true);
   });
 

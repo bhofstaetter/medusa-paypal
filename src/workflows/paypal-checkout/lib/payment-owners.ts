@@ -30,7 +30,7 @@ export async function cartIdOfPaymentCollection(
   return CollectionCartRow.optional().parse(data[0])?.cart?.id ?? undefined;
 }
 
-export async function paymentWithFields(query: Query, paymentId: string, fields: string[]): Promise<unknown> {
+export async function paymentById(query: Query, paymentId: string, fields: string[]): Promise<unknown> {
   const { data } = await query.graph({ entity: 'payment', fields, filters: { id: paymentId } });
   return data[0];
 }
