@@ -23,15 +23,23 @@ export async function updateOrderAmount(client: PayPalClient, input: UpdatePayme
   }
   const details = checkoutDetailsOf(data);
   const lines = details && orderLinesOf(details, currencyCode, value);
-  const hasItems = ((await getOrder(client, orderId, UpdatableOrder)).purchase_units?.[0]?.items?.length ?? 0) > 0;
+  const hasItems = await orderHasItems(client, orderId);
+  await client.request('update order', 'PATCH', `/v2/checkout/orders/${pathId('order', orderId)}`, {
+    schema: z.unknown(),
+    body: amountPatchOf(currencyCode, value, lines, hasItems),
+  });
+  return { data: sessionDataOf(data, { amount: value }) };
+}
+
+async function orderHasItems(client: PayPalClient, orderId: string): Promise<boolean> {
+  return ((await getOrder(client, orderId, UpdatableOrder)).purchase_units?.[0]?.items?.length ?? 0) > 0;
+}
+
+function amountPatchOf(currencyCode: string, value: string, lines: ReturnType<typeof orderLinesOf>, hasItems: boolean) {
   const unit = "/purchase_units/@reference_id=='default'";
   const itemsOp = lines
     ? { op: 'replace', path: `${unit}/items`, value: lines.items }
     : { op: 'remove', path: `${unit}/items` };
   const amount = { currency_code: currencyCode, value, ...(hasItems && lines && { breakdown: lines.breakdown }) };
-  await client.request('update order', 'PATCH', `/v2/checkout/orders/${pathId('order', orderId)}`, {
-    schema: z.unknown(),
-    body: [...(hasItems ? [itemsOp] : []), { op: 'replace', path: `${unit}/amount`, value: amount }],
-  });
-  return { data: sessionDataOf(data, { amount: value }) };
+  return [...(hasItems ? [itemsOp] : []), { op: 'replace', path: `${unit}/amount`, value: amount }];
 }

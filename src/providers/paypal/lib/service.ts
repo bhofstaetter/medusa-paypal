@@ -56,19 +56,18 @@ import { PayPalApiError, PayPalClient, isRetryable, pathId } from './paypal-clie
 import { reauthorize } from './reauthorize';
 import { confirmExternalRefund, createRefund } from './refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './refunds';
-import { resultAfterRefusal } from './refusal';
 import { releaseAuthorization } from './release-authorization';
 import {
   AuthorizableOrder,
   CancelableOrder,
   CapturableOrder,
   MoneyHoldingOrder,
-  RefusedOrder,
   SettledOrder,
   SettledPayment,
   StatusOrder,
 } from './response-schemas';
 import { mayHoldMoney, optionalString, requireIntent, requireString, sessionDataOf } from './session-data';
+import { settleApprovedOrder } from './settle-approved-order';
 import type { PayPalOptions } from './types';
 import { updateOrderAmount } from './update-order';
 import { voidAuthorization } from './void-authorization';
@@ -165,31 +164,11 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       id: sessionId,
       data: { ...data, payment_requested_at: new Date().toISOString() },
     });
-    try {
-      const result = await this.moneyClient.request(
-        'authorize order',
-        'POST',
-        `/v2/checkout/orders/${pathId('order', orderId)}/${capturing ? 'capture' : 'authorize'}`,
-        {
-          schema: SettledOrder,
-          requestId: `${sessionId}-${capturing ? 'capture-order' : 'authorize'}`,
-          representation: true,
-        },
-      );
-      const resultSettled = authorizeResultOf(result, data);
-      if (!resultSettled) {
-        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `PayPal order ${orderId} returned no payment`);
-      }
-      return resultSettled;
-    } catch (error) {
-      if (!(error instanceof PayPalApiError) || error.httpStatus !== 422) {
-        throw error;
-      }
-      return resultAfterRefusal(error, data, {
-        readOrder: () => getOrder(this.client, orderId, RefusedOrder),
-        emit: (alert) => this.emitAlert(alert),
-      });
-    }
+    return settleApprovedOrder(
+      { moneyClient: this.moneyClient, client: this.client, emit: (alert) => this.emitAlert(alert) },
+      data,
+      { orderId, sessionId, capturing },
+    );
   }
 
   async capturePayment(input: CapturePaymentInput): Promise<CapturePaymentOutput> {
@@ -292,6 +271,23 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       await this.alertVoidFailed(ids, paymentId, error);
       throw error;
     });
+    this.refuseCancelOfCapturedOrder(order, sessionId, orderId);
+    const authorizationId = authorizationToVoidOf(order, data);
+    if (!authorizationId) {
+      return { data: sessionDataOf(data) };
+    }
+    if (holdsNoMoneyAnywhere(order)) {
+      return { data: sessionDataOf(data, { status: 'VOIDED', authorization_id: authorizationId }) };
+    }
+    await this.voidOrAlert(order, { sessionId, orderId, authorizationId, paymentId });
+    return { data: sessionDataOf(data, { status: 'VOIDED', authorization_id: authorizationId }) };
+  }
+
+  private refuseCancelOfCapturedOrder(
+    order: z.output<typeof CancelableOrder>,
+    sessionId: string,
+    orderId: string,
+  ): void {
     const capture = firstCaptureOf(order);
     if (capture) {
       this.logger.error(
@@ -302,23 +298,20 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
         `PayPal order ${orderId} has capture ${capture.id} (${capture.status}), cancel refused; refund it instead`,
       );
     }
-    const authorization = authorizationOf(order);
-    const authorizationId =
-      capturableAuthorizationOf(order)?.id ?? optionalString(data, 'authorization_id') ?? authorization?.id;
-    if (!authorizationId) {
-      return { data: sessionDataOf(data) };
-    }
-    if (holdsNoMoneyAnywhere(order)) {
-      return { data: sessionDataOf(data, { status: 'VOIDED', authorization_id: authorizationId }) };
-    }
+  }
+
+  private async voidOrAlert(
+    order: z.output<typeof CancelableOrder>,
+    ids: { sessionId: string; orderId: string; authorizationId: string; paymentId: string },
+  ): Promise<void> {
+    const { sessionId, orderId, authorizationId, paymentId } = ids;
     try {
       await voidAuthorization(this.client, sessionId, authorizationId);
     } catch (error) {
-      const ids = { session_id: sessionId, paypal_order_id: orderId, authorization_id: authorizationId };
-      await this.alertVoidFailed(ids, paymentId, error, order.purchase_units?.[0]?.amount);
+      const alertIds = { session_id: sessionId, paypal_order_id: orderId, authorization_id: authorizationId };
+      await this.alertVoidFailed(alertIds, paymentId, error, order.purchase_units?.[0]?.amount);
       throw error;
     }
-    return { data: sessionDataOf(data, { status: 'VOIDED', authorization_id: authorizationId }) };
   }
 
   private async alertVoidFailed(
@@ -384,22 +377,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
         this.logger.warn(unsignedWebhookLogOf(payload.data));
         return { action: PaymentActions.FAILED };
       }
-      const event = payload.data as WebhookEvent;
-      const reconcileRequest = reconcileRequestOf(event);
-      if (reconcileRequest) {
-        await this.emitReconcileRequest(reconcileRequest);
-      }
-      if (requiresManualAction(event)) {
-        this.logger.error(webhookAlertLogOf(event));
-        await this.emitAlert(webhookAlertOf(event));
-        return { action: PaymentActions.NOT_SUPPORTED };
-      }
-      const result = webhookActionResultOf(event);
-      const sessionId = result.data?.session_id;
-      if (sessionId && (this.deletedSessions.has(sessionId) || !(await this.sessionExists(sessionId)))) {
-        return await this.settleDeletedSession(event, sessionId);
-      }
-      return result;
+      return await this.actionOfSignedEvent(payload.data);
     } catch (error) {
       // Medusa's Redis event bus runs a thrown event again; only the signature check gets here, nothing ran before it
       if (error instanceof PayPalApiError && isRetryable(error)) {
@@ -409,6 +387,24 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       this.logger.warn(failedWebhookLogOf(payload.data, errorMessageOf(error)));
       return { action: PaymentActions.FAILED };
     }
+  }
+
+  private async actionOfSignedEvent(event: WebhookEvent): Promise<WebhookActionResult> {
+    const reconcileRequest = reconcileRequestOf(event);
+    if (reconcileRequest) {
+      await this.emitReconcileRequest(reconcileRequest);
+    }
+    if (requiresManualAction(event)) {
+      this.logger.error(webhookAlertLogOf(event));
+      await this.emitAlert(webhookAlertOf(event));
+      return { action: PaymentActions.NOT_SUPPORTED };
+    }
+    const result = webhookActionResultOf(event);
+    const sessionId = result.data?.session_id;
+    if (sessionId && (this.deletedSessions.has(sessionId) || !(await this.sessionExists(sessionId)))) {
+      return this.settleDeletedSession(event, sessionId);
+    }
+    return result;
   }
 
   private async holdsMoneyAt(orderId: string): Promise<boolean> {
@@ -472,4 +468,9 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       this.logger.warn(`[paypal] Reconcile event failed: ${errorMessageOf(error)}`);
     }
   }
+}
+
+function authorizationToVoidOf(order: z.output<typeof CancelableOrder>, data: Record<string, unknown>) {
+  const authorization = authorizationOf(order);
+  return capturableAuthorizationOf(order)?.id ?? optionalString(data, 'authorization_id') ?? authorization?.id;
 }

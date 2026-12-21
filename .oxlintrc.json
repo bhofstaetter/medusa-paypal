@@ -325,10 +325,9 @@
         "eslint/no-restricted-globals": "off"
       }
     },
-    // geparkt (13): eslint/complexity
+    // geparkt (7): eslint/complexity
     {
       "files": [
-        "src/providers/paypal/lib/*",
         "src/workflows/payment-links/lib/*",
         "src/workflows/paypal-checkout/lib/*",
         "src/workflows/paypal-reconciliation/*",

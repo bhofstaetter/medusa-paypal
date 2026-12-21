@@ -87,16 +87,22 @@ type RecordableRefund = Pick<PayPalRefundDetails, 'id' | 'status' | 'amount' | '
 const refusal = (refund: Pick<PayPalRefundDetails, 'id'>, reason: string) =>
   new MedusaError(MedusaError.Types.NOT_ALLOWED, `PayPal refund ${refund.id} cannot be recorded in Medusa: ${reason}`);
 
-export function assertRecordable(
-  refund: RecordableRefund,
-  expected: {
-    captureId: string;
-    value: string;
-    currencyCode: string;
-    knownIds: string[];
-    replacement?: { failedIds: string; bookableValue: string } | undefined;
-  },
-): void {
+type RecordingExpectation = {
+  captureId: string;
+  value: string;
+  currencyCode: string;
+  knownIds: string[];
+  replacement?: { failedIds: string; bookableValue: string } | undefined;
+};
+
+const FAILED_AT = 'that Medusa booked and that failed at PayPal';
+
+export function assertRecordable(refund: RecordableRefund, expected: RecordingExpectation): void {
+  assertUnbookedCompletedRefundOfCapture(refund, expected);
+  assertBookableAmount(refund, expected);
+}
+
+function assertUnbookedCompletedRefundOfCapture(refund: RecordableRefund, expected: RecordingExpectation): void {
   const capturePath = `/v2/payments/captures/${expected.captureId}`;
   const belongsToCapture = refund.links?.some(
     (link) => link.rel === 'up' && new URL(link.href).pathname === capturePath,
@@ -110,20 +116,23 @@ export function assertRecordable(
   if (expected.knownIds.includes(refund.id)) {
     throw refusal(refund, 'Medusa already booked it');
   }
+}
+
+function assertBookableAmount(refund: RecordableRefund, expected: RecordingExpectation): void {
   const { replacement } = expected;
-  const failedAt = 'that Medusa booked and that failed at PayPal';
   if (replacement && !(Number(replacement.bookableValue) > 0)) {
-    throw refusal(refund, `it replaces refunds ${replacement.failedIds} ${failedAt}`);
+    throw refusal(refund, `it replaces refunds ${replacement.failedIds} ${FAILED_AT}`);
   }
   const matches =
     refund.amount?.currency_code === expected.currencyCode &&
     expected.value === (replacement?.bookableValue ?? refund.amount.value);
   if (!matches) {
-    throw refusal(
-      refund,
-      replacement
-        ? `amount ${expected.value} ${expected.currencyCode} differs from the ${replacement.bookableValue} ${expected.currencyCode} not covered by refunds ${replacement.failedIds} ${failedAt}; record it with idempotency key ${recordedRefundKeyOf(refund.id, replacement.bookableValue)} and amount ${replacement.bookableValue} ${expected.currencyCode}`
-        : `amount ${refund.amount?.value} ${refund.amount?.currency_code} differs from the request`,
-    );
+    throw refusal(refund, amountMismatchReasonOf(refund, expected));
   }
+}
+
+function amountMismatchReasonOf(refund: RecordableRefund, { value, currencyCode, replacement }: RecordingExpectation) {
+  return replacement
+    ? `amount ${value} ${currencyCode} differs from the ${replacement.bookableValue} ${currencyCode} not covered by refunds ${replacement.failedIds} ${FAILED_AT}; record it with idempotency key ${recordedRefundKeyOf(refund.id, replacement.bookableValue)} and amount ${replacement.bookableValue} ${currencyCode}`
+    : `amount ${refund.amount?.value} ${refund.amount?.currency_code} differs from the request`;
 }

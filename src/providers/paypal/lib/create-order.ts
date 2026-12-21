@@ -1,4 +1,5 @@
 import type { InitiatePaymentInput, InitiatePaymentOutput } from '@medusajs/framework/types';
+import type { z } from '@medusajs/framework/zod';
 
 import { formatAmount } from './amount';
 import { checkoutDetailsOf, orderLinesOf, shippingOf } from './checkout-details';
@@ -19,35 +20,18 @@ export async function createOrder(
   const details = checkoutDetailsOf(input.data);
   const shipping = details && shippingOf(details);
   const lines = details && orderLinesOf(details, currencyCode, amount);
-  const { brand_name, soft_descriptor, disable_funding, return_url, cancel_url } = settings;
+  const { disable_funding, return_url } = settings;
   const order = await client.request('create order', 'POST', '/v2/checkout/orders', {
     schema: CreatedOrder,
     body: {
       intent,
-      payment_source: {
-        paypal: {
-          experience_context: {
-            shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
-            ...(brand_name && { brand_name }),
-            ...(return_url && { return_url, cancel_url, user_action: 'PAY_NOW' }),
-          },
-        },
-      },
-      purchase_units: [
-        {
-          custom_id: sessionId,
-          amount: { currency_code: currencyCode, value: amount, ...(lines && { breakdown: lines.breakdown }) },
-          ...(lines && { items: lines.items }),
-          ...(shipping && { shipping }),
-          ...(soft_descriptor && { soft_descriptor }),
-        },
-      ],
+      payment_source: { paypal: { experience_context: experienceContextOf(settings, shipping) } },
+      purchase_units: [purchaseUnitOf({ sessionId, currencyCode, amount, lines, shipping }, settings)],
     },
     requestId: `${sessionId}-create`,
     representation: true,
   });
-  const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
-  const secureApproveUrl = approveUrl && URL.parse(approveUrl)?.protocol === 'https:' ? approveUrl : undefined;
+  const secureApproveUrl = secureApproveUrlOf(order);
   return {
     id: order.id,
     data: {
@@ -63,4 +47,40 @@ export async function createOrder(
       ...(return_url && secureApproveUrl && { approve_url: secureApproveUrl }),
     },
   };
+}
+
+type Shipping = ReturnType<typeof shippingOf>;
+
+function experienceContextOf(settings: PayPalOptions, shipping: Shipping) {
+  const { brand_name, return_url, cancel_url } = settings;
+  return {
+    shipping_preference: shipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
+    ...(brand_name && { brand_name }),
+    ...(return_url && { return_url, cancel_url, user_action: 'PAY_NOW' }),
+  };
+}
+
+function purchaseUnitOf(
+  unit: {
+    sessionId: string;
+    currencyCode: string;
+    amount: string;
+    lines: ReturnType<typeof orderLinesOf>;
+    shipping: Shipping;
+  },
+  { soft_descriptor }: PayPalOptions,
+) {
+  const { sessionId, currencyCode, amount, lines, shipping } = unit;
+  return {
+    custom_id: sessionId,
+    amount: { currency_code: currencyCode, value: amount, ...(lines && { breakdown: lines.breakdown }) },
+    ...(lines && { items: lines.items }),
+    ...(shipping && { shipping }),
+    ...(soft_descriptor && { soft_descriptor }),
+  };
+}
+
+function secureApproveUrlOf(order: z.output<typeof CreatedOrder>): string | undefined {
+  const approveUrl = order.links?.find((link) => link.rel === 'payer-action')?.href;
+  return approveUrl && URL.parse(approveUrl)?.protocol === 'https:' ? approveUrl : undefined;
 }
