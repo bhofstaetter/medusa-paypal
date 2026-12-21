@@ -42,8 +42,7 @@ medusaIntegrationTestRunner({
       );
       const collectionId: string = link.payment_link.payment_collection_id;
       const token = new URL(link.payment_link.url).hash.replace('#token=', '');
-      // The paid checkout order is not read again; the link gets a fresh PayPal order
-      const paypal = fakePayPal();
+      const linkPayPal = fakePayPal();
 
       const started = await api.post(
         `/store/payment-links/${collectionId}/paypal`,
@@ -58,11 +57,8 @@ medusaIntegrationTestRunner({
 
       const storefrontSession = { paypal_order_id: PAYPAL_ORDER_ID, intent: 'CAPTURE', disable_funding: ['card'] };
       expect([started.data, reused.data]).toStrictEqual([storefrontSession, storefrontSession]);
-      // the second call reads the order at PayPal from the workflow step instead of creating another one
-      expect(paypal.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
-        'POST /v2/checkout/orders',
-        `GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`,
-      ]);
+      const createdThenReadAgain = ['POST /v2/checkout/orders', `GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`];
+      expect(linkPayPal.calls.map((call) => `${call.method} ${call.path}`)).toEqual(createdThenReadAgain);
 
       const one = await api.get(`/store/orders/${orderId}`, { headers: store.headers });
       const list = await api.get('/store/orders?fields=*payment_collections', {
@@ -74,8 +70,8 @@ medusaIntegrationTestRunner({
         expect(JSON.stringify(order)).not.toContain(token);
       }
 
-      paypal.state.status = 'APPROVED';
-      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      linkPayPal.state.status = 'APPROVED';
+      linkPayPal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = linkPayPal.captureWith('COMPLETED');
       const completed = await api.post(
         `/store/payment-links/${collectionId}/complete`,
         { token, paypal_funding_source: 'sepa' },

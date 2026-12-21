@@ -3,7 +3,16 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { createCart, fakePayPal, seedStore, startPayPalSession } from './helpers';
+import {
+  PAYPAL_ORDER_ID,
+  completeCart,
+  createCart,
+  eventually,
+  fakePayPal,
+  loggedFromNow,
+  seedStore,
+  startPayPalSession,
+} from './helpers';
 
 // Guard against the installed Medusa (see src/__tests__/medusa-internals.test.ts): the keys the plugin resolves by
 // name must be registered in a real app, and the payment module must list the provider id the plugin assumes
@@ -61,6 +70,55 @@ medusaIntegrationTestRunner({
         missing: await sessions.list({ id: 'payses_missing' }, { select: ['id'] }),
         stored: data[0]?.data.w4_marker,
       }).toStrictEqual({ keys: ['object', 'object'], found: [session.id], missing: [], stored: 'set' });
+    });
+
+    it('appends each logger line as JSON with level and message to the LOG_FILE set before the app booted (setup.ts, loggedFromNow)', async () => {
+      const logged = loggedFromNow();
+
+      getContainer().resolve(ContainerRegistrationKeys.LOGGER).warn('w4 log marker');
+
+      expect(
+        await eventually(() => Promise.resolve(logged('warn').length > 0 ? logged('warn') : undefined)),
+      ).toStrictEqual(['w4 log marker']);
+    });
+
+    it('keeps a session in the table payment_session and deletes its row for good in deletePaymentSession (deleted-session.test.ts)', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      fakePayPal();
+      const session = await startPayPalSession(api, store, await createCart(api, store));
+      const rows = () =>
+        container
+          .resolve(ContainerRegistrationKeys.PG_CONNECTION)('payment_session')
+          .where({ id: session.id })
+          .pluck('id');
+      const before = await rows();
+
+      await container.resolve(Modules.PAYMENT).deletePaymentSession(session.id);
+
+      expect({ before, after: await rows() }).toStrictEqual({ before: [session.id], after: [] });
+    });
+
+    it('books the transactions of an order in the table order_transaction (checkout.test.ts refuses bookings there)', async () => {
+      const container = getContainer();
+      const store = await seedStore(container);
+      const paypal = fakePayPal();
+      const cartId = await createCart(api, store);
+      await startPayPalSession(api, store, cartId);
+      paypal.state.status = 'APPROVED';
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
+      await completeCart(api, store, cartId);
+
+      const transactionIds = (await container.resolve(Modules.ORDER).listOrderTransactions({}, { select: ['id'] })).map(
+        ({ id }) => id,
+      );
+      const booked = await container
+        .resolve(ContainerRegistrationKeys.PG_CONNECTION)('order_transaction')
+        .whereIn('id', transactionIds)
+        .pluck('id');
+
+      expect(new Set(booked)).toStrictEqual(new Set(transactionIds));
+      expect(booked).not.toStrictEqual([]);
     });
   },
 });
