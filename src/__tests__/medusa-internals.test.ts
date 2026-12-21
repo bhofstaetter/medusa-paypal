@@ -5,7 +5,6 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
-import { asValue } from '@medusajs/framework/awilix';
 import { getHttpResponseFromError } from '@medusajs/framework/http';
 import { WorkflowManager } from '@medusajs/framework/orchestration';
 import {
@@ -14,7 +13,6 @@ import {
   Modules,
   PaymentCollectionStatus,
   PaymentSessionStatus,
-  createMedusaContainer,
 } from '@medusajs/framework/utils';
 import { WorkflowResponse, createHook, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import * as coreFlows from '@medusajs/medusa/core-flows';
@@ -22,6 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import defineMiddlewares, { RefundRequest } from '../api/middlewares';
 import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/call-budgets';
+import { containerOf } from '../workflows/payment-links/_testing';
 
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));
@@ -183,9 +182,10 @@ describe('workflow hooks and step ids of Medusa', () => {
 
   it('cancelPaymentStep swallows the error of the provider (only a note: alertVoidFailed alerts before it and does not rely on this)', async () => {
     const error = vi.fn<(message: string) => void>();
-    const container = createMedusaContainer();
-    container.register(ContainerRegistrationKeys.LOGGER, asValue({ error }));
-    container.register(Modules.PAYMENT, asValue({ cancelPayment: () => Promise.reject(new Error('provider down')) }));
+    const container = containerOf({
+      [ContainerRegistrationKeys.LOGGER]: { error },
+      [Modules.PAYMENT]: { cancelPayment: () => Promise.reject(new Error('provider down')) },
+    });
     const cancel = createWorkflow('cancel', (input: { paymentIds: string }) => {
       coreFlows.cancelPaymentStep(input);
       return new WorkflowResponse(input);

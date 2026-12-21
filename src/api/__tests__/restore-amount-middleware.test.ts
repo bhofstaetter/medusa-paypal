@@ -3,7 +3,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lockingOf } from '../../workflows/paypal-reconciliation/_testing';
 
 const state = {
-  restores: [] as unknown[],
   endError: undefined as Error | undefined,
   finishRestore: () => {},
   restoreDone: Promise.resolve(),
@@ -13,7 +12,6 @@ const state = {
 
 const query = {
   graph: async ({ filters }: { filters: { id: string } }) => {
-    state.restores.push(filters.id);
     await state.restoreDone;
     const cart = state.carts.get(filters.id);
     return { data: cart ? [cart] : [] };
@@ -22,6 +20,12 @@ const query = {
 const payment = {
   updatePaymentCollections: (id: string, { amount }: { amount: unknown }) =>
     Promise.resolve(void state.collectionAmounts.set(id, amount)),
+};
+
+const raisedPayPalCart = {
+  total: 30,
+  raw_total: 30,
+  payment_collection: { id: 'paycol_1', raw_amount: 40, payment_sessions: [{ provider_id: 'pp_paypal_paypal' }] },
 };
 
 const logger = { error: vi.fn<(message: string) => void>() };
@@ -37,7 +41,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  state.restores = [];
   state.endError = undefined;
   state.restoreDone = new Promise<void>((resolve) => {
     state.finishRestore = resolve;
@@ -74,11 +77,7 @@ function call(statusCode: number, params: Record<string, string> = { id: 'cart_1
 
 describe('restore of the collection amount after a refused cart change', () => {
   it('restores the amount of an empty cart id when the request has none, and skips headers without a value', async () => {
-    state.carts.set('', {
-      total: 30,
-      raw_total: 30,
-      payment_collection: { id: 'paycol_1', raw_amount: 40, payment_sessions: [{ provider_id: 'pp_paypal_paypal' }] },
-    });
+    state.carts.set('', raisedPayPalCart);
     const { res, ended } = call(400, {});
     res.getHeaders = () => ({ 'content-length': '22', etag: undefined });
 
@@ -89,31 +88,38 @@ describe('restore of the collection amount after a refused cart change', () => {
     expect(state.collectionAmounts).toEqual(new Map([['paycol_1', 30]]));
   });
 
-  it('passes an answer below 400 straight through without a restore', () => {
+  it('passes an answer below 400 straight through without a restore', async () => {
+    state.carts.set('cart_1', raisedPayPalCart);
     const { res, ended, next } = call(200);
 
     expect(res.end('body', 'utf8')).toBe(res);
-    expect([next.mock.calls.length, ended, state.restores]).toEqual([
+    state.finishRestore();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([next.mock.calls.length, ended, state.collectionAmounts]).toEqual([
       1,
       [['body', 'utf8', 200, { 'content-length': '22' }]],
-      [],
+      new Map(),
     ]);
   });
 
-  it('holds back the end of a refusal until the restore is done and passes its arguments unchanged', async () => {
+  it('holds back the end of a refusal until the restore of its cart is done and passes its arguments unchanged', async () => {
+    state.carts.set('cart_1', raisedPayPalCart);
     const { res, ended } = call(400);
     const callback = vi.fn<() => void>();
 
     expect(res.end('{"type":"not_allowed"}', 'utf8', callback)).toBe(res);
-    expect([ended, state.restores]).toEqual([[], ['cart_1']]);
+    expect([ended, state.collectionAmounts]).toEqual([[], new Map()]);
 
     state.finishRestore();
     await vi.waitFor(() =>
-      expect(ended).toEqual([['{"type":"not_allowed"}', 'utf8', callback, 400, { 'content-length': '22' }]]),
+      expect([ended, state.collectionAmounts]).toEqual([
+        [['{"type":"not_allowed"}', 'utf8', callback, 400, { 'content-length': '22' }]],
+        new Map([['paycol_1', 30]]),
+      ]),
     );
   });
 
-  it('runs one restore and ends once when the refusal is sent a second time while held back', async () => {
+  it('runs one restore, seen as one end after all settled, when the refusal is sent a second time while held back', async () => {
     const { res, ended } = call(400);
 
     res.end('first');
@@ -122,7 +128,8 @@ describe('restore of the collection amount after a refused cart change', () => {
     await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
     res.end('third');
 
-    expect([ended, state.restores.length]).toEqual([[['first', 400, { 'content-length': '22' }]], 1]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]);
   });
 
   // Medusa's error handler sets status and headers of a second answer before its end; the held first answer keeps its own

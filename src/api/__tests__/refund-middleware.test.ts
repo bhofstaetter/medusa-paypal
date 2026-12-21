@@ -6,9 +6,8 @@ import type { Row } from '../../workflows/payment-links/_testing';
 
 const state = {
   canceled: false,
-  refunds: [] as unknown[],
+  refunds: [] as Row[],
   refundError: undefined as Error | undefined,
-  earlierRefunds: [] as Row[],
   orderTransactions: [] as unknown[],
   bookedTransactions: [] as Row[],
   idempotencyKey: undefined as string | undefined,
@@ -23,7 +22,7 @@ const state = {
 const paymentRowOf = (payment: Row): Row => ({
   id: 'pay_1',
   amount: 10,
-  refunds: state.earlierRefunds,
+  refunds: state.refunds,
   payment_collection: {
     order: { id: 'order_1', status: state.canceled ? 'canceled' : 'pending', transactions: state.bookedTransactions },
   },
@@ -37,15 +36,10 @@ const query = {
   },
 };
 const paymentModule = {
-  refundPayment: (input: unknown) => {
-    state.refunds.push(input);
-    return state.refundError
-      ? Promise.reject(state.refundError)
-      : Promise.resolve({
-          id: 'pay_1',
-          currency_code: 'eur',
-          refunds: [...state.earlierRefunds, { id: 'ref_new', amount: 5 }],
-        });
+  refundPayment: (input: Row) => {
+    if (state.refundError) return Promise.reject(state.refundError);
+    state.refunds.push({ id: 'ref_new', ...input });
+    return Promise.resolve({ id: 'pay_1', currency_code: 'eur', refunds: [...state.refunds] });
   },
 };
 const orderModule = {
@@ -152,7 +146,6 @@ beforeEach(async () => {
   state.canceled = false;
   state.refunds = [];
   state.refundError = undefined;
-  state.earlierRefunds = [];
   state.orderTransactions = [];
   state.bookedTransactions = [];
   state.idempotencyKey = undefined;
@@ -203,18 +196,21 @@ describe('POST /admin/payments/:id/refund', () => {
     const { result, sent } = call(answerWithJson, false, {});
     await result;
 
-    expect(state.refunds).toEqual([{ payment_id: '', created_by: 'user_1', amount: 5, note: 'n' }]);
+    expect(state.refunds).toEqual([{ id: 'ref_new', payment_id: '', created_by: 'user_1', amount: 5, note: 'n' }]);
     expect(sent).toEqual([[200, { payment: { id: '', amount: 10 } }]]);
   });
 
   it('refunds the payment of a canceled order with the workflow, books only the new refund in the order and answers 200 with the asked fields of the payment', async () => {
     state.canceled = true;
-    state.earlierRefunds = [{ id: 'ref_old', idempotency_key: 'k_old' }];
+    state.refunds = [{ id: 'ref_old', idempotency_key: 'k_old' }];
     const { result, sent, next } = call();
     await result;
 
     expect(next).not.toHaveBeenCalled();
-    expect(state.refunds).toEqual([{ payment_id: 'pay_1', created_by: 'user_1', amount: 5, note: 'n' }]);
+    expect(state.refunds).toEqual([
+      { id: 'ref_old', idempotency_key: 'k_old' },
+      { id: 'ref_new', payment_id: 'pay_1', created_by: 'user_1', amount: 5, note: 'n' },
+    ]);
     expect(state.orderTransactions).toEqual([{ order_id: 'order_1', reference_id: 'ref_new' }]);
     expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
     expect(state.events).toEqual(['acquire', 'answer 200', 'release']);
@@ -244,7 +240,7 @@ describe('POST /admin/payments/:id/refund', () => {
   ])('%s', async (_name, booked: Row[], emitted) => {
     state.canceled = true;
     state.idempotencyKey = 'k_old';
-    state.earlierRefunds = [
+    state.refunds = [
       { id: 'ref_other', idempotency_key: 'k_other' },
       { id: 'ref_old', idempotency_key: 'k_old' },
     ];

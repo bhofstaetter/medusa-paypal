@@ -1,8 +1,8 @@
-import { asValue } from '@medusajs/framework/awilix';
-import { ContainerRegistrationKeys, MedusaError, Modules, createMedusaContainer } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
+import { containerOf } from '../_testing';
 import { acquirePaymentLinkLockStep, releasePaymentLinkLockStep } from '../steps/acquire-lock';
 
 const workflow = createWorkflow('workflow', (input: { payment_collection_id: string; timeout: number }) => {
@@ -11,10 +11,11 @@ const workflow = createWorkflow('workflow', (input: { payment_collection_id: str
 });
 
 const run = (locking: object, timeout = 0, cart?: { id: string }) => {
-  const container = createMedusaContainer();
-  container.register(Modules.LOCKING, asValue(locking));
-  container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{ cart }] }) }));
-  container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+  const container = containerOf({
+    [Modules.LOCKING]: locking,
+    [ContainerRegistrationKeys.QUERY]: { graph: () => Promise.resolve({ data: [{ cart }] }) },
+    [ContainerRegistrationKeys.LOGGER]: { warn: () => undefined },
+  });
   return workflow(container).run({ input: { payment_collection_id: 'paycol_1', timeout } });
 };
 
@@ -122,10 +123,11 @@ describe('the lock steps of a payment link', () => {
       ...ownedLocking(),
       release: () => Promise.reject(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'down')),
     };
-    const container = createMedusaContainer();
-    container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [] }) }));
-    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn }));
+    const container = containerOf({
+      [Modules.LOCKING]: locking,
+      [ContainerRegistrationKeys.QUERY]: { graph: () => Promise.resolve({ data: [] }) },
+      [ContainerRegistrationKeys.LOGGER]: { warn },
+    });
 
     await expect(
       workflow(container).run({ input: { payment_collection_id: 'paycol_1', timeout: 0 } }),
@@ -149,10 +151,11 @@ describe('the lock steps of a payment link, failure paths', () => {
 
   it('releases the key with the owner of the acquire when a later step fails', async () => {
     const locking = ownedLocking();
-    const container = createMedusaContainer();
-    container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{}] }) }));
-    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+    const container = containerOf({
+      [Modules.LOCKING]: locking,
+      [ContainerRegistrationKeys.QUERY]: { graph: () => Promise.resolve({ data: [{}] }) },
+      [ContainerRegistrationKeys.LOGGER]: { warn: () => undefined },
+    });
 
     await expect(
       failingAfterAcquire(container).run({ input: { payment_collection_id: 'paycol_1', timeout: 0 } }),
@@ -172,10 +175,11 @@ describe('the lock steps of a payment link, a refused acquire', () => {
     const locking = ownedLocking();
     await locking.acquire('paypal:payment-collection:paycol_1', { ownerId: 'someone else' });
     locking.calls.length = 0;
-    const container = createMedusaContainer();
-    container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{}] }) }));
-    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+    const container = containerOf({
+      [Modules.LOCKING]: locking,
+      [ContainerRegistrationKeys.QUERY]: { graph: () => Promise.resolve({ data: [{}] }) },
+      [ContainerRegistrationKeys.LOGGER]: { warn: () => undefined },
+    });
 
     const { errors, transaction } = await workflow(container).run({
       input: { payment_collection_id: 'paycol_1', timeout: 0 },
@@ -196,10 +200,11 @@ describe('the lock steps of a payment link, an empty transaction id', () => {
   // hands '' to every step, and '' must not become the owner of the key
   it('refuses before it takes the lock', async () => {
     const locking = ownedLocking();
-    const container = createMedusaContainer();
-    container.register(Modules.LOCKING, asValue(locking));
-    container.register(ContainerRegistrationKeys.QUERY, asValue({ graph: () => Promise.resolve({ data: [{}] }) }));
-    container.register(ContainerRegistrationKeys.LOGGER, asValue({ warn: () => undefined }));
+    const container = containerOf({
+      [Modules.LOCKING]: locking,
+      [ContainerRegistrationKeys.QUERY]: { graph: () => Promise.resolve({ data: [{}] }) },
+      [ContainerRegistrationKeys.LOGGER]: { warn: () => undefined },
+    });
 
     await expect(
       workflow(container).run({
