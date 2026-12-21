@@ -2,7 +2,7 @@
   "$schema": "./node_modules/knip/schema-jsonc.json",
   // knip finds tests, configs and scripts of package.json through its plugins
   // "!" marks production code: knip --production does not count an import from tests only as use
-  // geparkt (19): unbenutzte Exporte und Typen (knip und knip --production)
+  // geparkt (18): unbenutzte Exporte und Typen (knip und knip --production)
   "ignoreIssues": {
     "src/providers/paypal/__tests__/recorder/record.ts": ["exports"],
     "src/providers/paypal/__tests__/recorder/sanitize.ts": ["types"],

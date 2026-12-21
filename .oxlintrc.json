@@ -497,7 +497,7 @@
         "typescript/only-throw-error": "off"
       }
     },
-    // geparkt (12): eslint/max-lines-per-function
+    // geparkt (11): eslint/max-lines-per-function
     {
       "files": [
         "integration-tests/*",
