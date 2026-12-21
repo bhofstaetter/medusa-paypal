@@ -99,8 +99,9 @@ Tests haben die Richtungen ihrer Gruppe: das eigene Modul frei samt `lib/`, frem
 
 - **Externe Grenze:** Ein Test prüft Ergebnisse: Rückgabewert, gespeicherten Stand, gerenderte Ausgabe. Ersetzt (Fake,
   Spy, Mock) und auf Aufrufe geprüft wird ausschließlich: ausgehender Request, Mail, Uhr, Prop-Callback, Navigation,
-  Zahl der Ladevorgänge bei Cache-Tests. Alles andere läuft echt, auch andere Module. Verlangt oxlint dort ein
-  `oxlint-disable`, nennt dessen Grund die Grenze aus dieser Liste.
+  Zahl der Ladevorgänge bei Cache-Tests, Zahl und Schlüssel der Sperren bei Lock-Tests (als Spy auf das echte Modul).
+  Alles andere läuft echt, auch andere Module. Verlangt oxlint dort ein `oxlint-disable`, nennt dessen Grund die Grenze
+  aus dieser Liste.
 - **Mutationstests:** Ändert der Diff eine Datei, die `mutate` in `stryker.config.mjs` nennt, nach grünem `check`
   `pnpm run test:mutation:changed` ausführen (Basis `origin/main`, sonst `MUTATION_BASE=<ref>`); `check` enthält ihn
   nicht. Je überlebendem Mutanten in Fachlogik: einen Test schreiben, der ihn tötet, oder den mutierten Code löschen.
