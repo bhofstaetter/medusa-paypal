@@ -75,7 +75,7 @@ async function webhookCheckOf(logger: Logger, client: PayPalClient, webhookId: s
 
 async function searchCheckOf(logger: Logger, client: PayPalClient, now: Date) {
   try {
-    await searchPage(client, new Date(now.getTime() - SEARCH_PROBE_MS), now, 1, 1);
+    await searchPage(client, { start: new Date(now.getTime() - SEARCH_PROBE_MS), end: now }, 1, 1);
     return OK;
   } catch (error) {
     return failureOf(logger, error, isSearchNotPermitted);

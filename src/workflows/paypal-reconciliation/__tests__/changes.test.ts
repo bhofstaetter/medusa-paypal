@@ -88,7 +88,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
     vi.unstubAllGlobals();
   });
 
-  it.each<[string, Record<string, unknown>, Parameters<typeof transaction>, object, string[]]>([
+  it.for<[string, Record<string, unknown>, Parameters<typeof transaction>, object, string[]]>([
     [
       'a capture declined at PayPal: capture-missing-at-paypal',
       { payment: capturedPayment(), ...withOrder },
@@ -158,7 +158,7 @@ describe('changes Transaction Search shows for sessions no other window reads', 
       },
       ['info'],
     ],
-  ])('reads the PayPal order for %s', async (_name, row, info, payments, outcomes) => {
+  ])('reads the PayPal order for %s', async ([_name, row, info, payments, outcomes]) => {
     const result = await reconcile(row, [transaction(...info)], { [ORDER_PATH]: paypalOrder(payments) });
 
     expect({ outcomes: result.outcomes, read: result.paths.includes(ORDER_PATH) }).toEqual({ outcomes, read: true });

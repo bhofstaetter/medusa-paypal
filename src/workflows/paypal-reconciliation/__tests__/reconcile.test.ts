@@ -131,7 +131,7 @@ describe('reconcilePayPalPayments', () => {
   });
 
   // Whole weeks ago means: created in this hour of the week, so the weekly check reads it in this run
-  it.each([
+  it.for<[string, number, ReturnType<typeof paymentRow> | null, Parameters<typeof sessionRow>[0], boolean]>([
     ['no payment, created exactly 6 hours ago', 0.25, null, {}, true],
     ['no payment, created a minute more than 6 hours ago', 0.25 + 1 / 1440, null, {}, false],
     ['an authorized payment of 20 days', 20, authorized(20), {}, true],
@@ -153,7 +153,7 @@ describe('reconcilePayPalPayments', () => {
     ['a payment of 5 weeks canceled 29 days ago', 35, canceledAgo(35, 29), {}, true],
     ['a payment of 5 weeks canceled exactly 30 days ago', 35, canceledAgo(35, 30), {}, true],
     ['a payment of 5 weeks canceled 31 days ago', 35, canceledAgo(35, 31), {}, false],
-  ])('reads the PayPal order of a session with %s', async (_name, days, payment, order, read) => {
+  ])('reads the PayPal order of a session with %s', async ([_name, days, payment, order, read]) => {
     const status = payment ? 'authorized' : 'pending';
     const row = sessionRow({ created_at: DAYS_AGO(days), status, payment, ...order });
     const { container, requests, fetchStub } = setup([row], { ORDER1: paypalOrder({}) });

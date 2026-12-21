@@ -41,7 +41,12 @@ async function alertNotPermitted(container: MedusaContainer, logger: Logger, err
 class NotPermitted extends Error {}
 
 // Shared by the hourly run and the admin status page, which reads the last day to prove the permission
-export function searchPage(client: PayPalClient, start: Date, end: Date, page: number, pageSize = 500) {
+export function searchPage(
+  client: PayPalClient,
+  { start, end }: ReturnType<typeof searchWindowsOf>[number],
+  page: number,
+  pageSize = 500,
+) {
   const window = new URLSearchParams({
     start_date: rfc3339(start),
     end_date: rfc3339(end),
@@ -62,7 +67,7 @@ async function searchWindow(logger: Logger, client: PayPalClient, start: Date, e
   for (let page = 1; page <= totalPages; page++) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- pages sequentially, to spare PayPal rate limits
-      const body = await searchPage(client, start, end, page);
+      const body = await searchPage(client, { start, end }, page);
       transactions.push(...(body.transaction_details ?? []).flatMap(({ transaction_info }) => transaction_info ?? []));
       totalPages = body.total_pages ?? 1;
     } catch (error) {

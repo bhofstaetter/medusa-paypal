@@ -35,6 +35,7 @@ import type { FindingKind, PayPalOrderState, SessionState } from './types';
 import { checkWebhookSubscription } from './webhook-subscription';
 
 type Env = Record<string, string | undefined>;
+type ReconcileRun = { container: MedusaContainer; client: PayPalClient; now: Date; autoVoid: boolean };
 
 function holdingOrSettledCaptureOf(order: PayPalOrderState) {
   const { holdingCapture, settledCapture } = paypalFactsOf(order);
@@ -118,11 +119,9 @@ async function alertFinding(
 }
 
 async function releaseAuthorizationOfCanceledOrder(
-  container: MedusaContainer,
+  { container, now, autoVoid }: ReconcileRun,
   session: SessionState,
   order: PayPalOrderState,
-  now: Date,
-  autoVoid: boolean,
 ) {
   const kind = 'canceled-order-authorization-open';
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
@@ -193,15 +192,8 @@ async function recordExternalRefunds(container: MedusaContainer, session: Sessio
   return recordedTotal;
 }
 
-async function actOnFinding(
-  kind: FindingKind,
-  container: MedusaContainer,
-  client: PayPalClient,
-  session: SessionState,
-  order: PayPalOrderState,
-  now: Date,
-  autoVoid: boolean,
-) {
+async function actOnFinding(kind: FindingKind, run: ReconcileRun, session: SessionState, order: PayPalOrderState) {
+  const { container, now, autoVoid } = run;
   const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER);
   const references = referencesOf(session, order);
   if (kind === 'authorization-without-order' && !autoVoid) {
@@ -250,7 +242,7 @@ async function actOnFinding(
       await emitPayPalAlert(container, findingAlertOf(kind, session, order, stillMissing));
     }
   } else if (kind === 'canceled-order-authorization-open') {
-    await releaseAuthorizationOfCanceledOrder(container, session, order, now, autoVoid);
+    await releaseAuthorizationOfCanceledOrder(run, session, order);
   } else {
     await alertFinding(container, kind, session, order);
   }
@@ -262,12 +254,10 @@ function readPayPalOrder(client: PayPalClient, paypalOrderId: string) {
 
 // Against an admin action during the run and a stale PayPal response; Medusa first, then PayPal already shows what was booked
 async function settledFindingsOf(
-  container: MedusaContainer,
-  client: PayPalClient,
+  { container, client, now }: ReconcileRun,
   session: SessionState,
   paypalOrderId: string,
   order: PayPalOrderState,
-  now: Date,
 ) {
   const findings = classify(session, order, now);
   if (findings.length === 0) {
@@ -283,22 +273,17 @@ async function settledFindingsOf(
   };
 }
 
-async function reconcileSessionNow(
-  container: MedusaContainer,
-  client: PayPalClient,
-  session: SessionState,
-  now: Date,
-  autoVoid: boolean,
-) {
+async function reconcileSessionNow(run: ReconcileRun, session: SessionState) {
+  const { container, client } = run;
   try {
     if (session.paypal_order_id === null) {
       return;
     }
     const order = await readPayPalOrder(client, session.paypal_order_id);
-    const settled = await settledFindingsOf(container, client, session, session.paypal_order_id, order, now);
+    const settled = await settledFindingsOf(run, session, session.paypal_order_id, order);
     for (const kind of settled.findings) {
       // oxlint-disable-next-line no-await-in-loop -- the actions of one session build on each other
-      await actOnFinding(kind, container, client, settled.session, settled.order, now, autoVoid);
+      await actOnFinding(kind, run, settled.session, settled.order);
     }
   } catch (error) {
     const orderNotFound = error instanceof PayPalApiError && error.httpStatus === 404;
@@ -313,18 +298,13 @@ async function reconcileSessionNow(
 const SKIP_AFTER_SECONDS = 1;
 
 // The hourly run and a webhook can name the same session at once; one reconciles it, the other skips it
-async function reconcileSession(
-  container: MedusaContainer,
-  client: PayPalClient,
-  session: SessionState,
-  now: Date,
-  autoVoid: boolean,
-) {
+async function reconcileSession(run: ReconcileRun, session: SessionState) {
+  const { container } = run;
   // Only the plugin takes this key: execute, so a restart mid-run leaves no row that blocks the session on Postgres
   await executeOnce(
     container.resolve<ILockingModule>(Modules.LOCKING),
     `paypal-reconciliation:${session.id}`,
-    () => reconcileSessionNow(container, client, session, now, autoVoid),
+    () => reconcileSessionNow(run, session),
     { timeout: SKIP_AFTER_SECONDS, logger: container.resolve<Logger>(ContainerRegistrationKeys.LOGGER) },
   );
 }
@@ -381,7 +361,7 @@ export async function reconcilePayPalPayments(container: MedusaContainer, env: E
         const changed = await changedSessionsOf(container, client, now);
         const selected = await findPayPalSessionsToReconcile(container.resolve(ContainerRegistrationKeys.QUERY), now);
         const sessions = [...new Map([...selected, ...changed].map((session) => [session.id, session])).values()];
-        await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
+        await forEachBounded(sessions, (session) => reconcileSession({ container, client, now, autoVoid }, session));
         succeeded = true;
       } finally {
         await recordReconciliationRun(container, now, succeeded);
@@ -418,5 +398,5 @@ export async function reconcilePayPalSessionsOf(
       .error(`[paypal] reconciliation failed for webhook ${JSON.stringify(request)}: ${errorMessageOf(error)}`);
     return;
   }
-  await forEachBounded(sessions, (session) => reconcileSession(container, client, session, now, autoVoid));
+  await forEachBounded(sessions, (session) => reconcileSession({ container, client, now, autoVoid }, session));
 }

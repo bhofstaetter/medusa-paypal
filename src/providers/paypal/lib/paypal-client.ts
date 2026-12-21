@@ -70,6 +70,7 @@ export function isUnknownToPayPal(error: unknown): boolean {
 type RequestOptions = { body?: object | string; requestId?: string; representation?: boolean; retry?: boolean };
 
 type Call = RequestOptions & { deadline: number };
+type Retried = { operation: string; method: string; path: string; call: Call; idempotent: boolean };
 
 export class PayPalClient {
   private readonly baseUrl: string;
@@ -88,7 +89,7 @@ export class PayPalClient {
     const idempotent =
       method === 'GET' || options.retry === true || (method === 'POST' && options.requestId !== undefined);
     const call = { ...options, deadline: Date.now() + (this.limits.budgetMs ?? Infinity) };
-    return this.requestWithRetries<T>(operation, method, path, call, idempotent, 0);
+    return this.requestWithRetries<T>({ operation, method, path, call, idempotent }, 0);
   }
 
   // Proves the credentials now: a cached token would outlive a revoked secret by hours
@@ -97,14 +98,8 @@ export class PayPalClient {
     await this.accessToken(Date.now() + (this.limits.budgetMs ?? Infinity));
   }
 
-  private async requestWithRetries<T>(
-    operation: string,
-    method: string,
-    path: string,
-    call: Call,
-    idempotent: boolean,
-    attempt: number,
-  ): Promise<T> {
+  private async requestWithRetries<T>(retried: Retried, attempt: number): Promise<T> {
+    const { operation, method, path, call, idempotent } = retried;
     try {
       return await this.requestOnce<T>(operation, method, path, call);
     } catch (error) {
@@ -116,7 +111,7 @@ export class PayPalClient {
         throw error;
       }
       await sleep(waitMs);
-      return this.requestWithRetries<T>(operation, method, path, call, idempotent, attempt + 1);
+      return this.requestWithRetries<T>(retried, attempt + 1);
     }
   }
 

@@ -168,7 +168,15 @@ describe('paypal.alert events of the reconciliation', () => {
     expect(events).toEqual([]);
   });
 
-  it.each([
+  it.for<
+    [
+      string,
+      string,
+      Parameters<typeof sessionRow>[0],
+      NonNullable<Parameters<typeof paypalOrder>[0]>['refunds'],
+      string,
+    ]
+  >([
     [
       'refund-missing-at-paypal',
       'the Medusa refund PayPal failed',
@@ -183,7 +191,7 @@ describe('paypal.alert events of the reconciliation', () => {
       [{ id: 'REF1', status: 'COMPLETED', amount: { currency_code: 'EUR', value: '300.00' } }],
       '700.00',
     ],
-  ])('emits %s with %s as amount', async (kind, _amount, order, refunds, open) => {
+  ])('emits %s with %s as amount', async ([kind, _amount, order, refunds, open]) => {
     const payment = paymentRow({ captured_at: HOURS_AGO(4).toISOString(), refunds: [{ amount: 300 }] });
     const { container, events, fetchStub } = setup([sessionRow({ payment, ...order })], {
       ORDER1: paypalOrder({ captures: [capture('PARTIALLY_REFUNDED', '1000.00')], refunds }),
