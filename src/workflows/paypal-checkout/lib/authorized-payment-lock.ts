@@ -1,4 +1,4 @@
-import type { RemoteQueryFunction } from '@medusajs/framework/types';
+import type { PaymentDTO, RemoteQueryFunction, ReturnDTO } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import {
@@ -41,28 +41,29 @@ import {
   upsertTaxLinesWorkflowId,
 } from '@medusajs/medusa/core-flows';
 
+import type { Nullish } from '../../../shared/queried-money';
 import { REFUND_OF_CANCELED_ORDER_WORKFLOW_ID } from './canceled-order-refund';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
 type Query = Pick<RemoteQueryFunction, 'graph'>;
-const OrderIdRow = z.object({ order_id: z.string().nullish() }).optional();
+const OrderIdRow = z.object({ order_id: z.string().nullish() }).optional() satisfies z.ZodType<
+  Nullish<Pick<ReturnDTO, 'order_id'>> | undefined
+>;
+const PaymentStateRow = z.object({
+  provider_id: z.string().nullish(),
+  captured_at: z.unknown().optional(),
+  canceled_at: z.unknown().optional(),
+}) satisfies z.ZodType<
+  Nullish<Pick<PaymentDTO, 'provider_id'>> &
+    Partial<Record<keyof Pick<PaymentDTO, 'captured_at' | 'canceled_at'>, unknown>>
+>;
 const OrderPaymentsRow = z
   .object({
     payment_collections: z
       .array(
         z
           .object({
-            payments: z
-              .array(
-                z
-                  .object({
-                    provider_id: z.string().nullish(),
-                    captured_at: z.unknown().optional(),
-                    canceled_at: z.unknown().optional(),
-                  })
-                  .nullable(),
-              )
-              .nullish(),
+            payments: z.array(PaymentStateRow.nullable()).nullish(),
           })
           .nullable(),
       )

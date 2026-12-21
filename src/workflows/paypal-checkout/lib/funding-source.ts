@@ -88,7 +88,6 @@ export async function recordCartFundingSource(
     return;
   }
   try {
-    // completeCartWorkflow and processPaymentWorkflow lock the cart id while they authorize
     await executeLocked(
       deps.locking,
       cartId,

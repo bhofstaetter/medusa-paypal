@@ -72,7 +72,7 @@ describe('findOpenCollectionOfOrder', () => {
     await expect(findOpen(collections)).rejects.toThrow('Order order_1 has no open payment collection');
   });
 
-  it('rejects a draft order with an open collection', async () => {
+  it('rejects a draft order with an open collection, as Medusa unlinks it without a lock or a look at PayPal when the draft is deleted', async () => {
     const draft = { id: 'order_1', is_draft_order: true, payment_collections: [collectionOf()] };
 
     await expect(findOpenCollectionOfOrder(queryOf({ order: [draft] }).query, 'order_1')).rejects.toThrow(
@@ -237,7 +237,7 @@ const rows = (order: unknown): Rows => ({
 });
 
 describe('paymentLinkViewOf', () => {
-  it('shows the order number, the amount to pay and the items', async () => {
+  it('shows the order number, the amount to pay and the items, whose totals Medusa computes only when the order total is queried too', async () => {
     const order = { display_id: 7, items: [{ id: 'ordli_1', title: 'Ofen', quantity: 1, total: 25.5 }] };
     const { query, requests } = queryOf(rows(order));
 

@@ -141,7 +141,7 @@ describe('POST /admin/payment-collections/:id/payment-sessions locking', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 
-  it('holds the completion lock of a collection without cart until the answer', async () => {
+  it('holds the completion lock of a collection without cart, for which Medusa locks nothing, until the answer', async () => {
     rows.set('payment_collection pc_2', { cart: null });
     const { heldDuringRoute, heldAfter, next } = await locksOfCartless('pc_2');
 

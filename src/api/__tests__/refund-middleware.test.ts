@@ -1,3 +1,4 @@
+import type { OrderTransactionDTO } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,7 +46,7 @@ const paymentModule = {
 };
 const orderModule = {
   listOrderTransactions: () => Promise.resolve([]),
-  addOrderTransactions: (transactions: { order_id: string; reference_id: string }[]) => {
+  addOrderTransactions: (transactions: Pick<OrderTransactionDTO, 'order_id' | 'reference_id'>[]) => {
     state.orderTransactions.push(...transactions.map(({ order_id, reference_id }) => ({ order_id, reference_id })));
     return Promise.resolve(
       transactions.map((transaction) => ({ id: `ordtrx_${transaction.reference_id}`, ...transaction })),
@@ -82,15 +83,8 @@ type Res = {
 };
 const answerWithJson = (res: Res) => res.status(200).json({ payment: 'from medusa' });
 
-// next() stands for Medusa's route: it answers once, later
-function call(
-  medusaAnswers: (res: Res) => unknown = answerWithJson,
-  destroyed = false,
-  params: Record<string, string> = { id: 'pay_1' },
-) {
-  const sent: [number, unknown][] = [];
+function expressResponseOf(sent: [number, unknown][], destroyed: boolean): Res {
   let code = 200;
-  // as Express: json calls send, send calls end, and a second answer throws ERR_HTTP_HEADERS_SENT
   const res: Res = {
     destroyed,
     status: (status: number) => {
@@ -106,10 +100,23 @@ function call(
       return res;
     },
   };
-  const next = vi.fn<() => void>(() => {
+  return res;
+}
+
+const medusaRouteAnsweringLater = (medusaAnswers: (res: Res) => unknown, res: Res) =>
+  vi.fn<() => void>(() => {
     state.events.push('next');
     setTimeout(() => medusaAnswers(res), 5);
   });
+
+function call(
+  medusaAnswers: (res: Res) => unknown = answerWithJson,
+  destroyed = false,
+  params: Record<string, string> = { id: 'pay_1' },
+) {
+  const sent: [number, unknown][] = [];
+  const res = expressResponseOf(sent, destroyed);
+  const next = medusaRouteAnsweringLater(medusaAnswers, res);
   const logger = { warn: (message: string) => state.warnings.push(message), info: () => {}, error: () => {} };
   const scope = containerOf({
     locking,
@@ -196,7 +203,7 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(sent).toEqual([[200, { payment: { id: '', amount: 10 } }]]);
   });
 
-  it('refunds the payment of a canceled order with the workflow, books only the new refund in the order and answers 200 with the asked fields of the payment', async () => {
+  it('refunds the payment of a canceled order, which the route of Medusa refuses (credit line), with the workflow, books only the new refund in the order and answers 200 with the asked fields of the payment', async () => {
     state.canceled = true;
     state.refunds = [{ id: 'ref_old', idempotency_key: 'k_old' }];
     const { result, sent, next } = call();
@@ -248,7 +255,7 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(state.emitted.map(({ name }) => name)).toEqual(emitted);
   });
 
-  it('answers a refund held up by another refund with 409 as JSON that keeps its own text', async () => {
+  it('answers a refund held up by another refund with 409 as JSON that keeps its own text, which the error handler of Medusa replaces for every conflict', async () => {
     state.acquireError = new Error('taken');
     vi.useFakeTimers();
     const { result, sent, next } = call();
@@ -291,12 +298,11 @@ describe('POST /admin/payments/:id/refund', () => {
     },
   );
 
-  it('answers once and logs it when the lock cannot be released after the refund', async () => {
+  it('answers once and logs it when the lock cannot be released after the refund: a rejection would make the error handler of Medusa answer again', async () => {
     state.releaseError = new Error('ECONNREFUSED');
     const warning = 'could not be released';
     const { result, sent } = call();
 
-    // a rejection after Medusa's answer would reach Medusa's error handler, which answers a second time
     await expect(result).resolves.toBeUndefined();
     expect(sent).toEqual([[200, { payment: 'from medusa' }]]);
     expect(state.warnings).toEqual([expect.stringContaining(warning)]);
@@ -357,7 +363,7 @@ describe('POST /admin/payments/:id/refund', () => {
     expect(sent).toEqual([[200, { payment: { id: 'pay_1', amount: 10 } }]]);
   });
 
-  it('starts nothing for a caller that hung up while it waited, and frees its place', async () => {
+  it('starts nothing for a caller that hung up while it waited, as it never learns the outcome and may retry, and frees its place', async () => {
     const gone = call(answerWithJson, true);
     await gone.result;
     const other = call(answerWithJson, true);

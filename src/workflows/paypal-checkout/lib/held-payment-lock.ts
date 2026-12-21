@@ -1,4 +1,11 @@
-import type { BigNumberInput, ILockingModule, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  BigNumberInput,
+  CartDTO,
+  ILockingModule,
+  PaymentCollectionDTO,
+  PaymentSessionDTO,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
@@ -11,6 +18,7 @@ import {
   pathId,
 } from '../../../providers/paypal/client';
 import { QueriedMoney } from '../../../shared/queried-money';
+import type { Nullish } from '../../../shared/queried-money';
 import { executeLocked } from './execute-locked';
 import { PAYPAL_PROVIDER_ID } from './provider';
 
@@ -34,23 +42,21 @@ export type PaymentHolder = 'cart' | 'payment_collection';
 
 const SessionRow = z
   .object({ provider_id: z.string().nullish(), data: z.record(z.string(), z.unknown()).nullish() })
-  .nullable();
+  .nullable() satisfies z.ZodType<Nullish<Pick<PaymentSessionDTO, 'provider_id' | 'data'>> | null>;
 const SessionRows = z.array(SessionRow).nullish();
-const CartSessionsRow = z
-  .object({
-    completed_at: z.unknown().optional(),
-    payment_collection: z.object({ payment_sessions: SessionRows }).nullish(),
-  })
-  .optional();
-const CollectionSessionsRow = z
-  .object({ cart: z.object({ completed_at: z.unknown().optional() }).nullish(), payment_sessions: SessionRows })
-  .optional();
+const CompletionRow = z.object({ completed_at: z.unknown().optional() }) satisfies z.ZodType<
+  Partial<Record<keyof Pick<CartDTO, 'completed_at'>, unknown>>
+>;
+const CartSessionsRow = CompletionRow.extend({
+  payment_collection: z.object({ payment_sessions: SessionRows }).nullish(),
+}).optional();
+const CollectionSessionsRow = z.object({ cart: CompletionRow.nullish(), payment_sessions: SessionRows }).optional();
+const CollectionAmountRow = z.object({ id: z.string(), raw_amount: QueriedMoney }) satisfies z.ZodType<
+  Pick<PaymentCollectionDTO, 'id'>
+>;
 const AmountsRow = z
-  .object({
-    raw_total: QueriedMoney,
-    payment_collection: z.object({ id: z.string(), raw_amount: QueriedMoney }).nullish(),
-  })
-  .optional();
+  .object({ raw_total: QueriedMoney, payment_collection: CollectionAmountRow.nullish() })
+  .optional() satisfies z.ZodType<Record<keyof Pick<CartDTO, 'raw_total'>, BigNumberInput> | undefined>;
 
 type Session = z.infer<typeof SessionRow>;
 
@@ -152,7 +158,6 @@ export async function assertPayPalHoldsNoPaymentOf(
   );
 }
 
-// The fields and the comparison of refresh-payment-collection.js:59-62,89 (2.23.0 to 2.25.0); raw_total needs total
 async function raisedCollectionOf(
   query: Query,
   cartId: string,

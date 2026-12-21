@@ -19,9 +19,10 @@ import type { RefundPaymentWorkflowInput } from '@medusajs/medusa/core-flows';
 
 import type { Nullish, Related } from '../../../shared/queried-money';
 
-const PaymentOrderStatus = z
-  .object({ payment_collection: z.object({ order: z.object({ status: z.unknown().optional() }).nullish() }) })
-  .optional();
+const OrderStatusRow = z.object({ status: z.unknown().optional() }) satisfies z.ZodType<
+  Partial<Record<keyof Pick<OrderDTO, 'status'>, unknown>>
+>;
+const PaymentOrderStatus = z.object({ payment_collection: z.object({ order: OrderStatusRow.nullish() }) }).optional();
 
 const EarlierRefund = z.object({ id: z.string(), idempotency_key: z.string().nullish() }) satisfies z.ZodType<
   Pick<RefundDTO, 'id'> & Nullish<Pick<RefundDTO, 'idempotency_key'>>
@@ -58,8 +59,7 @@ export async function isOrderOfPaymentCanceled(query: Pick<RemoteQueryFunction, 
   return PaymentOrderStatus.parse(data[0])?.payment_collection.order?.status === OrderStatus.CANCELED;
 }
 
-// refundPaymentWorkflow additionally books a credit line, which Medusa refuses on canceled orders (create-order-refund-credit-lines.js).
-// Its order lock guards that credit line against order changes, which Medusa refuses on canceled orders too: no lock here
+// No order lock: in refundPaymentWorkflow it guards the credit line, which Medusa refuses on canceled orders (docs/reference.md W3)
 export const REFUND_OF_CANCELED_ORDER_WORKFLOW_ID = 'refund-payment-of-canceled-order';
 export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
   REFUND_OF_CANCELED_ORDER_WORKFLOW_ID,
@@ -109,14 +109,13 @@ export const refundPaymentOfCanceledOrderWorkflow = createWorkflow(
         }));
     });
     addOrderTransactionStep(transactions);
-    // as refundPaymentWorkflow (refund-payment.js 2.24.1:155): a replay is a run whose refund was already booked in the order
     const refundedNow = transform({ input, before }, (data) => {
       const key = data.input.idempotency_key;
-      const earlier = data.before.refunds.find((refund) => key !== undefined && refund?.idempotency_key === key);
-      const booked = (data.before.payment_collection.order?.transactions ?? []).some(
-        (trx) => trx?.reference === 'refund' && trx.reference_id === earlier?.id,
+      const earlierRefund = data.before.refunds.find((refund) => key !== undefined && refund?.idempotency_key === key);
+      const isBooked = (data.before.payment_collection.order?.transactions ?? []).some(
+        (trx) => trx?.reference === 'refund' && trx.reference_id === earlierRefund?.id,
       );
-      return earlier === undefined || !booked;
+      return earlierRefund === undefined || !isBooked;
     });
     when('refunded-now', { refundedNow }, (data) => data.refundedNow).then(() =>
       emitEventStep({ eventName: PaymentEvents.REFUNDED, data: { id: payment.id } }),

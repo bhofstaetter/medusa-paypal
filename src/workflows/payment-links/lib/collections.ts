@@ -110,7 +110,6 @@ export async function findOpenCollectionOfOrderIfAny(
     fields: ['id', 'is_draft_order', ...COLLECTION_FIELDS.map((field) => `payment_collections.${field}`)],
     filters: { id: orderId },
   });
-  // Deleting a draft order unlinks its collections without a lock or a look at PayPal (delete-draft-order.js)
   const order = OrderWithCollections.parse(data[0]);
   if (order?.is_draft_order) {
     return undefined;
@@ -208,7 +207,6 @@ export async function paymentLinkViewOf(query: Query, collectionId: string, toke
   const { collection, orderId, status } = await findCollectionByToken(query, collectionId, token);
   const { data } = await query.graph({
     entity: 'order',
-    // Medusa computes items.total only if an order total is queried at the top level (shouldIncludeTotals)
     fields: ['display_id', 'currency_code', 'total', 'items.id', 'items.title', 'items.quantity', 'items.total'],
     filters: { id: orderId },
   });

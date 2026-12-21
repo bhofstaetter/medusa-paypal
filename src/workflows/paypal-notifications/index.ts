@@ -5,23 +5,15 @@ import type {
   MedusaContainer,
 } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
-import { z } from '@medusajs/framework/zod';
 
 import type { PayPalAlert } from '../../providers/paypal/client';
 import { paymentLinkOfCollection } from '../payment-links';
 import { notificationLocaleOf, type NotificationLocale } from './lib/locale';
 import { paymentLinkNotificationOf } from './lib/payment-link';
+import { findPaymentLinkRecipientByOrderId } from './lib/payment-link-recipient';
 import { alertGoesToMail, paypalAlertNotificationsOf } from './lib/paypal-alert';
 
 type Env = Record<string, string | undefined>;
-
-const Recipient = z.object({ email: z.string().nullish() }).optional();
-const OrderOfLink = z.object({
-  display_id: z.union([z.number(), z.string()]).nullable(),
-  email: z.string(),
-  currency_code: z.string(),
-  locale: z.string().nullish(),
-});
 
 let unsupportedLocaleWarned = false;
 
@@ -56,16 +48,10 @@ export async function notifyPaymentLinkCreated(
   env: Env,
 ) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
-  const { data } = await query.graph({
-    entity: 'order',
-    fields: ['display_id', 'email', 'currency_code', 'locale'],
-    filters: { id: link.order_id },
-  });
-  const row: unknown = data[0];
-  if (!Recipient.parse(row)?.email) {
+  const order = await findPaymentLinkRecipientByOrderId(query, link.order_id);
+  if (!order) {
     return;
   }
-  const order = OrderOfLink.parse(row);
   const { url, amount } = await paymentLinkOfCollection(query, link.payment_collection_id, env['STOREFRONT_URL']);
   await send(container, [
     paymentLinkNotificationOf(

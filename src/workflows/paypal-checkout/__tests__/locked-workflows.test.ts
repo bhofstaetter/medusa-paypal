@@ -212,8 +212,7 @@ describe('locked workflows follow Medusa', () => {
     ).toEqual([]);
   });
 
-  // measured on 2.24.1 (integration-tests/checkout): when deletePayment refuses, Medusa keeps the raised amount
-  it('rejects every core-flows workflow that deletes payment sessions, except create-cart', () => {
+  it('rejects every core-flows workflow that deletes payment sessions, except create-cart: Medusa keeps the raised amount when deletePayment refuses (integration-tests/checkout.held-session.test.ts)', () => {
     const deleting = workflowsRunning([deletePaymentSessionsWorkflowId]);
 
     expect(deleting.toSorted((a, b) => a.localeCompare(b))).toEqual([
@@ -236,8 +235,7 @@ describe('locked workflows follow Medusa', () => {
     expect(deleting.filter((id) => id !== createCartWorkflowId && !isLocked(id))).toEqual([]);
   });
 
-  // run directly they skip the held check of the cart routes, so the capture webhook could no longer complete the cart
-  it('rejects every core-flows workflow that writes carts, payment collections or links, except the open ones', () => {
+  it('rejects every core-flows workflow that writes carts, payment collections or links, except the open ones: run directly they skip the held check, and the capture webhook could no longer complete the cart', () => {
     expect(
       CART_AND_PAYMENT_WORKFLOWS.filter((id) => !OPEN_CART_AND_PAYMENT_WORKFLOWS.has(id) && !isLocked(id)),
     ).toEqual([]);
@@ -285,8 +283,7 @@ describe('locked workflows follow Medusa', () => {
     ).toEqual([]);
   });
 
-  // update-line-items-with-selector exports its id as ...StepWithSelectorId, which a narrower pattern misses
-  it('finds a step id in every step file it scans', () => {
+  it('finds a step id in every step file it scans, also one exported as ...StepWithSelectorId', () => {
     expect(STEP_FILES.filter(({ source }) => stepIdsOf(source).length === 0).map(({ path }) => basename(path))).toEqual(
       [],
     );
@@ -339,17 +336,19 @@ describe('locked workflows follow Medusa', () => {
     },
   );
 
-  // no admin route runs create-cart-credit-lines, so the text names no route
   it.each([
     createPaymentSessionsWorkflowId,
     deletePaymentSessionsWorkflowId,
     deleteOrderPaymentCollectionsId,
     'create-cart-credit-lines',
-  ])('says that %s can change links or the data PayPal payments depend on', (id) => {
-    expect(() => assertWorkflowIsNotLocked(id)).toThrow(
-      `The workflow ${id} can change links or the carts, payment collections and payment sessions that PayPal payments depend on; the plugin refuses to run it here`,
-    );
-  });
+  ])(
+    'says that %s can change links or the data PayPal payments depend on, and names no route, as none runs create-cart-credit-lines',
+    (id) => {
+      expect(() => assertWorkflowIsNotLocked(id)).toThrow(
+        `The workflow ${id} can change links or the carts, payment collections and payment sessions that PayPal payments depend on; the plugin refuses to run it here`,
+      );
+    },
+  );
 
   it.each([capturePaymentWorkflowId, refundPaymentsWorkflowId, markPaymentCollectionAsPaidId])(
     'names the route to use for the money workflow %s',
@@ -358,9 +357,8 @@ describe('locked workflows follow Medusa', () => {
     },
   );
 
-  // the block is total: the middleware sees only the ID, so it also refuses links that have nothing to do with a payment
   it.each(['create-link', 'update-link', 'dismiss-link', 'batch-links'])(
-    'refuses the link workflow %s for any link',
+    'refuses the link workflow %s for any link, also one without a payment, as the middleware sees only the id',
     (id) => {
       expect(() => assertWorkflowIsNotLocked(id)).toThrow(/can change links or the carts/);
     },

@@ -110,7 +110,6 @@ function rejectChangeWhilePayPalHoldsPayment(holder: PaymentHolder, refusal?: st
   };
 }
 
-// Medusa keeps the collection amount it raised when the session deletion fails; the next request needs the cart total
 function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
   const deps = {
     query: req.scope.resolve(ContainerRegistrationKeys.QUERY),
@@ -121,7 +120,6 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
   // the error handler that answers a refusal sees other req.params
   const cartId = req.params['id'] ?? '';
   const end = res.end.bind(res);
-  // Medusa may answer again (next(err) after the answer) while the end is held back; the held answer wins
   let held = false;
   Object.assign(res, {
     end: (...args: unknown[]): unknown => {
@@ -134,10 +132,8 @@ function restoreCollectionAmountOfRefusedCartChange(req: MedusaRequest, res: Med
       held = true;
       const { statusCode } = res;
       const headers = res.getHeaders();
-      // the restore never rejects (a failed restore is logged); a throwing end must not become an unhandled rejection
       void restoreCollectionAmountOfCart(deps, cartId)
         .then((): unknown => {
-          // a later answer that already wrote its head owns the response: end it without the held body
           if (res.headersSent) {
             return end();
           }
@@ -195,7 +191,6 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
 const MAX_ADMIN_REFUNDS = 2;
 let adminRefunds = 0;
 
-// Medusa's route refuses refunds of canceled orders (credit line), there the plugin answers within the lock
 async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
   const paymentId = req.params['id'] ?? '';
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY);
@@ -218,7 +213,6 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
       req.scope.resolve(Modules.LOCKING),
       paymentId,
       async () => {
-        // A caller that hung up while waiting for the lock never learns the outcome and may retry: start nothing
         if (res.destroyed) {
           return;
         }
@@ -237,7 +231,6 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
       req.scope.resolve(ContainerRegistrationKeys.LOGGER),
     );
   } catch (error) {
-    // Medusa's error handler replaces the text of every CONFLICT with a generic retry message
     if (!MedusaError.isMedusaError(error) || error.code !== REFUND_BUSY_CODE) {
       throw error;
     }
@@ -247,7 +240,6 @@ async function refundExclusivelyUntilAnswered(req: MedusaRequest, res: MedusaRes
   }
 }
 
-// core-flows 2.24.1 createPaymentSessionsWorkflow locks the cart id itself (5 s), but nothing for a collection without cart
 async function lockCartlessCollectionUntilAnswered(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
   if (await cartIdOfPaymentCollection(req.scope.resolve(ContainerRegistrationKeys.QUERY), req.params['id'] ?? '')) {
     next();

@@ -102,7 +102,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     ]);
   });
 
-  it('holds back the end of a refusal until the restore of its cart is done and passes its arguments unchanged', async () => {
+  it('holds back the end of a refusal until the restore of its cart is done, as Medusa keeps the raised collection amount and the next request needs the cart total, and passes its arguments unchanged', async () => {
     state.carts.set('cart_1', raisedPayPalCart);
     const { res, ended } = call(400);
     const callback = vi.fn<() => void>();
@@ -119,7 +119,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     );
   });
 
-  it('runs one restore, seen as one end after all settled, when the refusal is sent a second time while held back', async () => {
+  it('runs one restore, seen as one end after all settled, when Medusa answers a second time (next(err) after the answer) while the refusal is held back', async () => {
     const { res, ended } = call(400);
 
     res.end('first');
@@ -132,8 +132,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]);
   });
 
-  // Medusa's error handler sets status and headers of a second answer before its end; the held first answer keeps its own
-  it('ends the held refusal with its own status and headers when a second answer changes them meanwhile', async () => {
+  it('ends the held refusal with its own status and headers when a second answer of the error handler of Medusa changes them meanwhile', async () => {
     const { res, ended } = call(400);
 
     res.end('first');
@@ -146,7 +145,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     await vi.waitFor(() => expect(ended).toEqual([['first', 400, { 'content-length': '22' }]]));
   });
 
-  it('ends without the held body when a later answer already wrote its head', async () => {
+  it('ends without the held body when a later answer already wrote its head and so owns the response', async () => {
     const { res, ended } = call(400);
 
     res.end('first');
@@ -163,7 +162,7 @@ describe('restore of the collection amount after a refused cart change', () => {
     await vi.waitFor(() => expect(ended).toEqual([[500, { 'content-length': '22' }]]));
   });
 
-  it('logs instead of rejecting when the held end throws', async () => {
+  it('logs instead of leaving an unhandled rejection when the held end throws', async () => {
     const { res } = call(400);
     state.endError = new TypeError('socket gone');
 

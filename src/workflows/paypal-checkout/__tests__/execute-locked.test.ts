@@ -134,16 +134,15 @@ describe('executeLocked', () => {
 
   it('answers busy at the timeout with the error of the provider as cause, whatever it says, and logs it once', async () => {
     vi.useFakeTimers();
-    // @medusajs/locking-postgres 2.24.1 and 2.25.0, dist/services/advisory-lock.js:66 (acquire)
-    const taken = new Error('"k" is already locked.');
+    const postgresLockTakenError = new Error('"k" is already locked.');
     const warn = vi.fn<(message: string) => void>();
-    const locking = { ...lockingOf(), acquire: () => Promise.reject(taken) };
+    const locking = { ...lockingOf(), acquire: () => Promise.reject(postgresLockTakenError) };
 
     const run = executeLocked(locking, 'k', () => Promise.resolve('done'), { timeout: 2, busy, logger: { warn } });
     const refused = run.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(3000);
 
-    expect(await refused).toMatchObject({ code: 'x_busy', cause: taken });
+    expect(await refused).toMatchObject({ code: 'x_busy', cause: postgresLockTakenError });
     expect(warn.mock.calls).toEqual([['[paypal] lock of k not acquired: Error: "k" is already locked.']]);
   });
 

@@ -7,7 +7,6 @@ type Query = Pick<RemoteQueryFunction, 'graph'>;
 
 const LOCK_TIMEOUT_SECONDS = 30;
 
-// completeCartWorkflow and processPaymentWorkflow lock the bare cart id, Medusa no payment collection id (core-flows 2.24.1, 2.25.0)
 export async function completionLockKeyOf(query: Query, paymentCollectionId: string): Promise<string> {
   return (
     (await cartIdOfPaymentCollection(query, paymentCollectionId)) ?? `paypal:payment-collection:${paymentCollectionId}`

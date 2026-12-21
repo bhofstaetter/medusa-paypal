@@ -11,8 +11,6 @@ const CollectionOfCart = z.object({ cart: z.unknown().optional(), metadata: Meta
   Nullish<Pick<PaymentCollectionDTO, 'metadata'>> | undefined
 >;
 
-// A new store session replaces the sessions of the collection, so nobody may touch a link collection;
-// other providers may still pay order collections without link, as in plain Medusa
 export async function assertStoreSessionIsAllowed(
   query: Pick<RemoteQueryFunction, 'graph'>,
   paymentCollectionId: string,

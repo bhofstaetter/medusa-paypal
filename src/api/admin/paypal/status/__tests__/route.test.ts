@@ -19,8 +19,7 @@ describe('GET /admin/paypal/status', () => {
     expect(json.mock.calls).toStrictEqual([[status]]);
   });
 
-  // Medusa authenticates every /admin route unless it exports AUTHENTICATE (framework http/routes-loader.js)
-  it('exports only GET, so Medusa requires an admin user', () => {
+  it('exports only GET and no AUTHENTICATE, so Medusa requires an admin user', () => {
     expect(Object.keys(route)).toStrictEqual(['GET']);
   });
 });

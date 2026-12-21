@@ -193,9 +193,7 @@ describe('the lock steps of a payment link, a refused acquire', () => {
 });
 
 describe('the lock steps of a payment link, an empty transaction id', () => {
-  // workflow-export.js 2.24.1:106 fills in a transaction id only for a missing one (??=): run({ context: { transactionId: '' } })
-  // hands '' to every step, and '' must not become the owner of the key
-  it('refuses before it takes the lock', async () => {
+  it('refuses before it takes the lock: Medusa replaces only a missing id, and an empty one must not own the key', async () => {
     const locking = ownedLocking();
     const container = containerOf({
       [Modules.LOCKING]: locking,
