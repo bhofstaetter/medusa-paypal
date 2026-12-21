@@ -57,6 +57,16 @@ describe('reconciliation with a PayPal answer that does not have the shape it re
     });
   });
 
+  it.each(['CHECKOUT.ORDER.APPROVED', 1])('counts the event type %s that is no object as not sent', async (entry) => {
+    const webhook = brokenAt(recordedBody('webhook-lookup', 'get webhook'), ['event_types', 0], entry);
+    mockPayPal({ 'GET /v1/notifications/webhooks/WH1': { body: webhook } }, { specChecked: false });
+
+    await expect(webhookSubscriptionOf(new PayPalClient('id', 'secret', 'sandbox'), 'WH1')).resolves.toEqual({
+      url: 'https://example.com/paypal-webhook',
+      missing: ['CHECKOUT.ORDER.APPROVED'],
+    });
+  });
+
   it.each([null, 1, undefined])('passes on the webhook url %s as PayPal sends it', async (url) => {
     const webhook = brokenAt(recordedBody('webhook-lookup', 'get webhook'), ['url'], url);
     mockPayPal({ 'GET /v1/notifications/webhooks/WH1': { body: webhook } }, { specChecked: false });

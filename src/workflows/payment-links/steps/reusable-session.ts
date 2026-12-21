@@ -1,7 +1,8 @@
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
+import { z } from '@medusajs/framework/zod';
 
-import { CALL_LIMITS, OrderStatus, PayPalApiError, pathId } from '../../../providers/paypal/client';
+import { CALL_LIMITS, PayPalApiError, pathId } from '../../../providers/paypal/client';
 import type { PayPalClient } from '../../../providers/paypal/client';
 import { PAYPAL_PROVIDER_ID, payPalClientOf } from '../../paypal-checkout';
 import { findCollectionByToken } from '../lib/collections';
@@ -9,6 +10,8 @@ import { paymentLinkConflict } from '../lib/conflict';
 import { pendingSessionOf, pendingSessionOfOpenAmount, storefrontSessionOf } from '../lib/session';
 
 type Input = { payment_collection_id: string; token: string };
+
+const ReportedOrderStatus = z.looseObject({ status: z.unknown().optional() });
 
 const OPEN_ORDER_STATUSES = new Set(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED']);
 
@@ -18,9 +21,9 @@ async function orderStatusAtPayPal(client: PayPalClient | undefined, orderId: st
   }
   try {
     const order = await client.request('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`, {
-      schema: OrderStatus.partial(),
+      schema: ReportedOrderStatus,
     });
-    return order.status;
+    return typeof order.status === 'string' ? order.status : undefined;
   } catch (error) {
     if (error instanceof PayPalApiError && error.httpStatus === 404) {
       return undefined;

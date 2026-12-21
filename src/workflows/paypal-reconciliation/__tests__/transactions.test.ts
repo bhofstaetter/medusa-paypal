@@ -192,15 +192,14 @@ describe('isAlreadyBookedInMedusa', () => {
     ['a pending refund', ['T1107', 'P'], recorded, false],
     ['a currency conversion', ['T0200', 'S'], withoutOrder, true],
     ['a reversal', ['T1106', 'S'], captured, false],
-  ])('%s', (_name, [code, status], session, explained) => {
-    expect(isAlreadyBookedInMedusa(transactionOf(code, status), session)).toBe(explained);
+  ])('%s', (_name, [code, status], session, booked) => {
+    expect(isAlreadyBookedInMedusa(transactionOf(code, status), session)).toBe(booked);
   });
 
-  // each base row is explained for its session while it has its event code
   it.each([
     ['a transaction without event code', 'T1300', captured],
     ['a transaction without event code booked like a refund', 'T1107', recorded],
-  ])('does not explain %s', (_name, code, session) => {
+  ])('does not count %s as booked in Medusa', (_name, code, session) => {
     expect(isAlreadyBookedInMedusa(withoutField(transactionOf(code, 'S'), 'transaction_event_code'), session)).toBe(
       false,
     );

@@ -145,5 +145,5 @@ export const AuthorizationStatus = z.looseObject({ status: z.string().optional()
 
 export const Webhook = z.looseObject({
   url: z.unknown().optional(),
-  event_types: z.array(z.looseObject({ name: z.unknown().optional() })).optional(),
+  event_types: z.array(z.custom<{ name?: unknown }>((entry) => entry !== null && entry !== undefined)).optional(),
 });

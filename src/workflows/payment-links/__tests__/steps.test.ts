@@ -166,6 +166,13 @@ describe('reusablePaymentLinkSessionStep', () => {
     await expect(run([session()])).resolves.toBeNull();
   });
 
+  it.each([null, 1])('does not reuse an order whose status PayPal sends as %s', async (status) => {
+    const body = brokenAt(recordedOrder('CREATED'), ['status'], status);
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } }, { specChecked: false });
+
+    await expect(run([session()])).resolves.toBeNull();
+  });
+
   it('does not reuse a session that no longer covers the open amount', async () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: recordedOrder('CREATED') } });
 
