@@ -272,4 +272,15 @@ describe('abandonTargetOf of a stuck payment whose authorization is gone', () =>
       needs_replacement: false,
     });
   });
+
+  it.each([
+    ['a raw value', { value: '70', precision: 20 }],
+    ['a numeric string', '70'],
+  ])('reads the open amount given as %s as a number', async (_name, pending) => {
+    await expect(targetOfSummary({ pending_difference: pending })).resolves.toEqual({
+      ...base,
+      replacement_amount: 70,
+      needs_replacement: true,
+    });
+  });
 });

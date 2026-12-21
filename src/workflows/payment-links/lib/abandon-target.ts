@@ -1,5 +1,5 @@
 import type { OrderDTO, OrderSummaryDTO, PaymentCollectionDTO, RemoteQueryFunction } from '@medusajs/framework/types';
-import { MathBN, MedusaError } from '@medusajs/framework/utils';
+import { BigNumber, MathBN, MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { CHECK_LIMITS } from '../../../providers/paypal/call-budgets';
@@ -90,7 +90,7 @@ async function pendingAmountOf(query: Query, orderId: string): Promise<number> {
   if (pending === undefined || pending === null) {
     throw paymentLinkRefusal(`The open amount of the order cannot be read. ${NOTHING_CHANGED}`);
   }
-  return Number(pending);
+  return new BigNumber(pending).numeric;
 }
 
 export async function abandonTargetOf(query: Query, paypal: PayPal | undefined, paymentCollectionId: string) {
