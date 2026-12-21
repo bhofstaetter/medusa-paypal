@@ -5,7 +5,7 @@ import { afterEach, vi } from 'vitest';
 import { specViolations } from './__tests__/paypal-spec';
 import { breakdownOf, recordedBody, recordedCapture } from './__tests__/recorded';
 import { authorizationOf, captureOf, errorBody, orderOf } from './__tests__/unrecordable';
-import PayPalProviderService from './lib/service';
+import { PayPalProviderService } from './lib/service';
 
 export { specViolations } from './__tests__/paypal-spec';
 export {

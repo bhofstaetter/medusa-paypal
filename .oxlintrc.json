@@ -557,13 +557,6 @@
       "rules": {
         "typescript/no-non-null-assertion": "off"
       }
-    },
-    // geparkt (1): import/no-default-export
-    {
-      "files": ["src/providers/paypal/lib/service.ts"],
-      "rules": {
-        "import/no-default-export": "off"
-      }
     }
   ],
   // every rule of the Medusa plugin except no-non-serializable-step-return and no-workflow-call-without-container: they need

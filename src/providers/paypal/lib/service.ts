@@ -89,7 +89,7 @@ type InjectedDependencies = {
   paymentSessionService: PaymentSessions;
 };
 
-class PayPalProviderService extends AbstractPaymentProvider<Options> {
+export class PayPalProviderService extends AbstractPaymentProvider<Options> {
   static override identifier = 'paypal';
 
   private readonly logger: Logger;
@@ -586,5 +586,3 @@ class PayPalProviderService extends AbstractPaymentProvider<Options> {
     return client.request<PayPalOrder>('get order', 'GET', `/v2/checkout/orders/${pathId('order', orderId)}`);
   }
 }
-
-export default PayPalProviderService;

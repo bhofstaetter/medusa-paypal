@@ -2,7 +2,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
 import provider from '../index';
-import PayPalProviderService from '../lib/service';
+import { PayPalProviderService } from '../lib/service';
 
 const valid = { client_id: 'id', client_secret: 'secret', webhook_id: 'WH1' };
 

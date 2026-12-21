@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { MedusaError } from '@medusajs/framework/utils';
 
 import { PayPalClient } from '../../lib/paypal-client';
-import PayPalProviderService from '../../lib/service';
+import { PayPalProviderService } from '../../lib/service';
 import { approveAsBuyer } from './approve';
 import { requiredEnv } from './required-env';
 import { Sanitizer } from './sanitize';

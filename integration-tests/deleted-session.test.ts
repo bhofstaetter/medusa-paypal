@@ -8,7 +8,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
-import PayPalProviderService from '../.medusa/server/src/providers/paypal/lib/service';
+import { PayPalProviderService } from '../.medusa/server/src/providers/paypal/lib/service';
 import {
   PAYPAL_ORDER_ID,
   SIGNED_HEADERS,

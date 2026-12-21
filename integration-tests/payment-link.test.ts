@@ -10,7 +10,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
-import PayPalProviderService from '../.medusa/server/src/providers/paypal/lib/service';
+import { PayPalProviderService } from '../.medusa/server/src/providers/paypal/lib/service';
 import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
