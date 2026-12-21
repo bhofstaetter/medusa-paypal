@@ -99,8 +99,9 @@ medusaIntegrationTestRunner({
           paypal_ids,
           refund_ids: paid?.refund_ids,
         }));
-      const selectedAt = async (ms: number) =>
-        (await findPayPalSessionsToReconcile(query, new Date(ms))).some(({ id }) => id === session.id);
+      const refundedAmountSelectedAt = async (ms: number) =>
+        (await findPayPalSessionsToReconcile(query, new Date(ms))).find(({ id }) => id === session.id)?.payment
+          ?.refunded_amount;
       const sessionOf = { id: session.id, paypal_ids: [PAYPAL_ORDER_ID, 'CAP1'], refund_ids: ['REF1'] };
       const outsideEveryWindowButTheRefund = new Date(Date.now() - 40 * 24 * HOUR_MS);
       const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
@@ -113,14 +114,14 @@ medusaIntegrationTestRunner({
         byCapture: await found(['CAP1']),
         byOrder: await found([PAYPAL_ORDER_ID]),
         unknown: await found(['CAP9']),
-        inSixHours: await selectedAt(Date.now() + 5 * HOUR_MS),
-        afterSixHours: await selectedAt(Date.now() + 7 * HOUR_MS),
+        inSixHours: await refundedAmountSelectedAt(Date.now() + 5 * HOUR_MS),
+        afterSixHours: await refundedAmountSelectedAt(Date.now() + 7 * HOUR_MS),
       }).toEqual({
         byCapture: [sessionOf],
         byOrder: [sessionOf],
         unknown: [],
-        inSixHours: true,
-        afterSixHours: false,
+        inSixHours: 30,
+        afterSixHours: undefined,
       });
     });
 

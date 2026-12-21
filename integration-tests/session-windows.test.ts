@@ -5,6 +5,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
 import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/reconcile';
+import { findPayPalSessionsToReconcile } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/sessions';
 import {
   outcomesOf,
   payPalRefund,
@@ -168,6 +169,79 @@ medusaIntegrationTestRunner({
       expect(calls.some(({ path }) => path.includes('/v2/checkout/orders/'))).toBe(read);
     });
 
+    const capturedAt = daysAgo(OUTSIDE_HOURLY_WINDOWS_DAYS);
+    const newRefund = { amount: 2, idempotency_key: 'ref_new', createdAt: hoursAgo(2) };
+    const oldRefund = { amount: 3, idempotency_key: 'ref_old', createdAt: daysAgo(50) };
+
+    it.for<[string, StoredSession, string[]]>([
+      [
+        'payment from today',
+        { createdAt: hoursAgo(3), payment: { capturedAt: hoursAgo(3), refunds: [newRefund] } },
+        [],
+      ],
+      ['old payment', { createdAt: capturedAt, payment: { capturedAt, refunds: [newRefund] } }, []],
+      [
+        'old payment captured today',
+        { createdAt: daysAgo(20.2), payment: { capturedAt: hoursAgo(3), refunds: [newRefund] } },
+        [],
+      ],
+      [
+        'older than another refund, which PayPal shows',
+        { createdAt: capturedAt, payment: { capturedAt, refunds: [oldRefund, newRefund] } },
+        ['2.00'],
+      ],
+    ])('alerts a refund missing at PayPal: %s', async ([_name, stored, shownAtPayPal]) => {
+      const { paypal } = await storeSessionWithManualCapture(getContainer(), { ...stored, ...withOrder });
+      paypal.state.payments = {
+        captures: [paypal.capture()],
+        refunds: shownAtPayPal.map((value) => ({ ...refundOf(), amount: money(value) })),
+      };
+      payPalDuringRun(paypal);
+
+      expect(outcomesOf(await reconcile())).toEqual(['refund-missing-at-paypal']);
+    });
+
+    it('reads the PayPal order of a refund both sides show only once', async () => {
+      const { paypal } = await storeSessionWithManualCapture(getContainer(), {
+        createdAt: capturedAt,
+        payment: { capturedAt, refunds: [newRefund] },
+        ...withOrder,
+      });
+      paypal.state.payments = {
+        captures: [paypal.capture('PARTIALLY_REFUNDED')],
+        refunds: [{ ...refundOf(), amount: money('2.00') }],
+      };
+      const calls = payPalDuringRun(paypal);
+
+      const logs = await reconcile();
+
+      const orderReads = calls.filter(({ path }) => path.includes('/v2/checkout/orders/')).length;
+      expect({ logs, orderReads }).toEqual({ logs: [], orderReads: 1 });
+    });
+
+    it.each(['captured_at', 'canceled_at'])(
+      'counts the refunds of a payment selected by its %s',
+      async (changedField) => {
+        const { sessionId } = await storeSessionWithManualCapture(getContainer(), {
+          createdAt: capturedAt,
+          payment: { capturedAt, refunds: [oldRefund] },
+        });
+        await getContainer()
+          .resolve(ContainerRegistrationKeys.PG_CONNECTION)('payment')
+          .where({ payment_session_id: sessionId })
+          .update({ [changedField]: hoursAgo(2) });
+
+        const selected = await findPayPalSessionsToReconcile(
+          getContainer().resolve(ContainerRegistrationKeys.QUERY),
+          NOW,
+        );
+
+        expect(selected.map(({ id, payment }) => ({ id, refunded: payment?.refunded_amount }))).toEqual([
+          { id: sessionId, refunded: 3 },
+        ]);
+      },
+    );
+
     async function reconcileListed(
       stored: Pick<StoredSession, 'payment'>,
       rowOf: (sessionId: string) => ReturnType<typeof transactionRowAt>,
@@ -193,8 +267,6 @@ medusaIntegrationTestRunner({
       };
     }
 
-    const capturedAt = daysAgo(OUTSIDE_HOURLY_WINDOWS_DAYS);
-
     it('reads the PayPal order for a refund made in PayPal: recorded in Medusa', async () => {
       const refund = payPalRefund({ id: 'REF1', amount: money('2.00') });
       const { logs, paths, refunds } = await reconcileListed(
@@ -217,7 +289,7 @@ medusaIntegrationTestRunner({
     it('finds the session of a Medusa refund that failed at PayPal through its capture: refund-missing-at-paypal', async () => {
       const refund = { amount: 5, idempotency_key: 'ref_1', createdAt: capturedAt };
       const { logs, paths } = await reconcileListed(
-        { payment: { capturedAt, refund } },
+        { payment: { capturedAt, refunds: [refund] } },
         () =>
           transactionRowAt(hoursAgo(3), 'T1107', 'D', {
             transaction_id: 'REF1',

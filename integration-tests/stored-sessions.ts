@@ -21,7 +21,7 @@ export type StoredSession = {
   payment?: {
     capturedAt?: Date;
     canceledAt?: Date;
-    refund?: Required<Pick<CreateRefundDTO, 'amount' | 'idempotency_key'>> & { createdAt: Date };
+    refunds?: (Required<Pick<CreateRefundDTO, 'amount' | 'idempotency_key'>> & { createdAt: Date })[];
   };
   order?: { canceledAt?: Date };
 };
@@ -70,16 +70,17 @@ async function storePayment(
   const payments = container.resolve(Modules.PAYMENT);
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
   const id = await authorize(container, paypal, ids.sessionId);
-  const { capturedAt, canceledAt, refund } = payment ?? {};
+  const { capturedAt, canceledAt, refunds = [] } = payment ?? {};
   if (capturedAt) {
     await capture(container, paypal, id, ids.orderId);
     await pg('capture').where({ payment_id: id }).update({ created_at: capturedAt });
   }
-  if (refund) {
-    paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswer;
-    await payments.refundPayment({ payment_id: id, amount: refund.amount, idempotency_key: refund.idempotency_key });
-    await pg('refund').where({ payment_id: id }).update({ created_at: refund.createdAt });
-  }
+  paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswerWithOwnId;
+  await refunds.reduce(async (earlierRefunds, { createdAt: refundedAt, ...refund }) => {
+    await earlierRefunds;
+    await payments.refundPayment({ payment_id: id, ...refund });
+    await pg('refund').where({ idempotency_key: refund.idempotency_key }).update({ created_at: refundedAt });
+  }, Promise.resolve());
   if (canceledAt) {
     paypal.routes['POST /v2/payments/authorizations/AUTH1/void'] = recordedReply('void-authorization', 'void');
     await payments.cancelPayment(id);

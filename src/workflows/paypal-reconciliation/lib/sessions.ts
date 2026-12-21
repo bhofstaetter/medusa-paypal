@@ -305,6 +305,21 @@ async function findSessionsOfCanceledOrders(query: Pick<RemoteQueryFunction, 'gr
   return findPayPalSessionsByIds(query, ids);
 }
 
+// A capture, void or refund in Medusa can show a finding only after the 1-hour wait, or none at PayPal at all
+async function findSessionsChangedInMedusa(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
+  const changedWithoutRefunds = await findPayPalSessions(query, {
+    $or: [
+      { payment: { captured_at: since(now, RECENT_MS) } },
+      { payment: { canceled_at: since(now, RECENT_MS) } },
+      { payment: { refunds: { created_at: since(now, RECENT_MS) } } },
+    ],
+  });
+  return findPayPalSessionsByIds(
+    query,
+    changedWithoutRefunds.map(({ id }) => id),
+  );
+}
+
 // Everything else reaches reconciliation as a change at PayPal: by webhook or through Transaction Search
 export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunction, 'graph'>, now: Date) {
   const recent = await findPayPalSessions(query, { created_at: since(now, RECENT_MS) });
@@ -314,14 +329,7 @@ export async function findPayPalSessionsToReconcile(query: Pick<RemoteQueryFunct
     created_at: since(now, LOOKBACK_MS),
     payment: { captured_at: null, canceled_at: null },
   });
-  // A capture, void or refund in Medusa can show a finding only after the 1-hour wait, or none at PayPal at all
-  const changedInMedusa = await findPayPalSessions(query, {
-    $or: [
-      { payment: { captured_at: since(now, RECENT_MS) } },
-      { payment: { canceled_at: since(now, RECENT_MS) } },
-      { payment: { refunds: { created_at: since(now, RECENT_MS) } } },
-    ],
-  });
+  const changedInMedusa = await findSessionsChangedInMedusa(query, now);
   const canceledOrders = await findSessionsOfCanceledOrders(query, now);
   const sweep = (await findPayPalSessions(query, { $or: sweepRangesOf(now) })).filter((session) =>
     isInOldWindows(session, now),
