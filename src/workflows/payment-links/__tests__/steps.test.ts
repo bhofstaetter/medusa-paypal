@@ -173,6 +173,18 @@ describe('reusablePaymentLinkSessionStep', () => {
     await expect(run([session()])).resolves.toBeNull();
   });
 
+  it.each([[[]], ['CREATED'], [1]])('does not reuse an order when PayPal answers with %j', async (body) => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body } }, { specChecked: false });
+
+    await expect(run([session()])).resolves.toBeNull();
+  });
+
+  it('fails when PayPal answers the order with null', async () => {
+    mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: null } }, { specChecked: false });
+
+    await expect(run([session()])).rejects.toThrow('INVALID_RESPONSE_BODY');
+  });
+
   it('does not reuse a session that no longer covers the open amount', async () => {
     mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: recordedOrder('CREATED') } });
 

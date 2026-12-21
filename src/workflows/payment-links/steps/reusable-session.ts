@@ -11,7 +11,13 @@ import { pendingSessionOf, pendingSessionOfOpenAmount, storefrontSessionOf } fro
 
 type Input = { payment_collection_id: string; token: string };
 
-const ReportedOrderStatus = z.looseObject({ status: z.unknown().optional() });
+const ReportedOrderStatus = z.union([
+  z.looseObject({ status: z.unknown().optional() }),
+  z
+    .unknown()
+    .refine((body) => body !== null && body !== undefined)
+    .transform(() => ({ status: undefined })),
+]);
 
 const OPEN_ORDER_STATUSES = new Set(['CREATED', 'PAYER_ACTION_REQUIRED', 'APPROVED']);
 

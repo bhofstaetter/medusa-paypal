@@ -8,8 +8,6 @@ import {
   NOW,
   authorization,
   capture,
-  heldLocksOf,
-  lockKeysOf,
   outcomesOf,
   paymentRow,
   paypalOrder,
@@ -21,6 +19,7 @@ import {
 } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 import { reconcilePayPalSessionsOf } from '../lib/reconcile';
+import { heldLocksOf, lockKeysOf } from './medusa-modules';
 
 const DAYS_AGO = (days: number) => HOURS_AGO(days * 24).toISOString();
 
@@ -294,7 +293,7 @@ describe('reconcilePayPalPayments', () => {
     });
   });
 
-  // Each running execute pins a connection of the Postgres locking provider's pool (knex default max 10)
+  // Each held lock pins a connection of the Postgres locking provider's knex pool (default max 10), https://knexjs.org/guide/#pool
   it('holds at most 3 locks at once, the run key and 2 chains of sessions (execute-once.ts), while the run and several webhooks reconcile sessions', async () => {
     const ids = ['payses_1', 'payses_2', 'payses_3', 'payses_4', 'payses_5', 'payses_6'];
     const rows = ids.map((id) => sessionRow({ id }));

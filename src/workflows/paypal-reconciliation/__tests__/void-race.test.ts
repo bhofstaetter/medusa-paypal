@@ -1,19 +1,9 @@
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import {
-  ENV,
-  NOW,
-  authorization,
-  graphOf,
-  heldLocksOf,
-  lockKeysOf,
-  paymentRow,
-  paypalOrder,
-  sessionRow,
-  setup,
-} from '../_testing';
+import { ENV, NOW, authorization, graphOf, paymentRow, paypalOrder, sessionRow, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
+import { heldLocksOf, lockKeysOf } from './medusa-modules';
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -10,10 +10,10 @@ import {
 } from '../../providers/paypal/_testing';
 import { containerOf } from '../payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
-import { eventBusOf, inMemoryLocking, type Event } from './__tests__/medusa-modules';
+import { eventBusOf, inMemoryLocking, isRow, rowAt, type Event, type Row } from './__tests__/medusa-modules';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
-export { eventBusOf, heldLocksOf, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
+export { eventBusOf, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
 export type { Event } from './__tests__/medusa-modules';
 
 export const NOW = new Date('2026-01-10T12:00:00Z');
@@ -61,7 +61,6 @@ export const emptyHistory = { [historyRoute()]: EMPTY_SEARCH };
 // PayPal credentials come from the provider options in the container, not from the environment
 export const ENV: Record<string, string | undefined> = {};
 
-type Row = Record<string, unknown>;
 type Range = { $gte?: Date; $lt?: Date };
 type JsonFilter = Record<string, { $in: string[] }>;
 type PaymentFilter = {
@@ -154,11 +153,6 @@ export function graphOf(rows: Row[], queries: GraphQuery[] = []) {
   };
 }
 
-const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
-const rowAt = (row: Row | undefined, field: string) => {
-  const value = row?.[field];
-  return isRow(value) ? value : undefined;
-};
 const rowsAt = (row: Row | undefined, field: string) => {
   const value = row?.[field];
   return Array.isArray(value) ? value.filter(isRow) : [];
@@ -297,21 +291,6 @@ function refundBookingOf(rows: Row[]) {
     refundPayment,
   };
 }
-
-export const lockKeysOf = (rows: Row[], cartIds = ['cart_1']) => [
-  ...new Set([
-    'paypal-reconciliation',
-    ...cartIds,
-    ...rows.flatMap((row) => {
-      const payment = rowAt(row, 'payment');
-      return [
-        `paypal-reconciliation:${String(row['id'])}`,
-        `paypal:payment-collection:${String(rowAt(row, 'payment_collection')?.['id'])}`,
-        ...(payment ? [`payment-refund:${String(payment['id'])}`] : []),
-      ];
-    }),
-  ]),
-];
 
 export function lockingOf() {
   const held = new Set<string>();
