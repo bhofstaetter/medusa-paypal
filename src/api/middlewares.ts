@@ -32,10 +32,10 @@ const SessionBody = z.object({ provider_id: z.string(), data: z.record(z.string(
 export const RefundRequest = z.object({
   auth_context: z.object({ actor_id: z.string() }),
   validatedBody: z.object({
-    amount: z.number().optional(),
-    refund_reason_id: z.string().optional(),
-    note: z.string().optional(),
-    idempotency_key: z.string().optional(),
+    amount: z.number().exactOptional(),
+    refund_reason_id: z.string().exactOptional(),
+    note: z.string().exactOptional(),
+    idempotency_key: z.string().exactOptional(),
   }),
 });
 

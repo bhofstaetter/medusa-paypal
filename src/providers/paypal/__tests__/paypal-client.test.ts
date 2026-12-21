@@ -33,7 +33,10 @@ function stubPayPal(...replies: Reply[]) {
     if (reply === 'network-error') {
       throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'fetch failed');
     }
-    return new Response(reply.body, { status: reply.status ?? 200, headers: reply.headers });
+    return new Response(reply.body, {
+      status: reply.status ?? 200,
+      ...(reply.headers === undefined ? {} : { headers: reply.headers }),
+    });
   });
   return apiCalls;
 }
@@ -46,8 +49,7 @@ const recordedStub = (name: string, step: string) => ({
 const serverError = recordedStub('order-created', 'authorize server error');
 const okOrder = { body: JSON.stringify(order('CREATED')) };
 const retrieve = () => createService().service.retrievePayment({ data: sessionData() });
-const update = () =>
-  createService().service.updatePayment({ data: sessionData(), amount: 20, currency_code: 'eur', context: undefined });
+const update = () => createService().service.updatePayment({ data: sessionData(), amount: 20, currency_code: 'eur' });
 const refund = () =>
   createService().service.refundPayment({
     data: sessionData({ capture_id: 'CAP1' }),

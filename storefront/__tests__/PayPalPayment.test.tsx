@@ -196,7 +196,7 @@ describe('PayPalPayment', () => {
 
   it('hands the funding source of the clicked button to the approval', async () => {
     click.data = { fundingSource: 'card' };
-    const onApprove = vi.fn<(approval: { paypalOrderId: string; fundingSource?: string }) => Promise<void>>(
+    const onApprove = vi.fn<(approval: { paypalOrderId: string; fundingSource: string | undefined }) => Promise<void>>(
       async () => {},
     );
     setup({ onApprove });
@@ -212,7 +212,7 @@ describe('PayPalPayment', () => {
 
   it('hands no funding source to the approval when PayPal names none', async () => {
     click.data = { fundingSource: 7 };
-    const onApprove = vi.fn<(approval: { fundingSource?: string }) => Promise<void>>(async () => {});
+    const onApprove = vi.fn<(approval: { fundingSource: string | undefined }) => Promise<void>>(async () => {});
     setup({ onApprove });
     fireEvent.click(await approveButton());
 

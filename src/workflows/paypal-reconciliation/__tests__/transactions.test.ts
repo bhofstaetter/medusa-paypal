@@ -21,6 +21,13 @@ const transactionOf = (code = 'T1300', status = 'S', overrides: Partial<Transact
 });
 const captureTransactionOf = (status = 'S', overrides: Partial<TransactionInfo> = {}) =>
   transactionOf('T0006', status, overrides);
+const withoutField = (
+  transaction: TransactionInfo,
+  field: Exclude<keyof TransactionInfo, 'transaction_id'>,
+): TransactionInfo => {
+  const { [field]: _absent, ...rest } = transaction;
+  return rest;
+};
 const NONE = new Set<string>();
 const KNOWN = new Set([SESSION]);
 
@@ -29,12 +36,13 @@ describe('sessionIdOf', () => {
     expect(sessionIdOf(transactionOf('T1300', 'S', { custom_field: customField }))).toBe(customField);
   });
 
-  it.each([undefined, '', 'payses_', 'xpayses_1', 'payses_1-x', 'payses_1 ', 'ORDER-7'])(
-    'rejects %s',
-    (customField) => {
-      expect(sessionIdOf(transactionOf('T1300', 'S', { custom_field: customField }))).toBeUndefined();
-    },
-  );
+  it('rejects a row without custom field', () => {
+    expect(sessionIdOf(withoutField(transactionOf(), 'custom_field'))).toBeUndefined();
+  });
+
+  it.each(['', 'payses_', 'xpayses_1', 'payses_1-x', 'payses_1 ', 'ORDER-7'])('rejects %s', (customField) => {
+    expect(sessionIdOf(transactionOf('T1300', 'S', { custom_field: customField }))).toBeUndefined();
+  });
 });
 
 describe('classifyTransactions authorizations', () => {
@@ -59,7 +67,7 @@ describe('classifyTransactions authorizations', () => {
 
   it('ignores an authorization without initiation date', () => {
     expect(
-      classifyTransactions([transactionOf('T1300', 'S', { transaction_initiation_date: undefined })], NONE, NOW),
+      classifyTransactions([withoutField(transactionOf('T1300', 'S'), 'transaction_initiation_date')], NONE, NOW),
     ).toEqual([]);
   });
 
@@ -69,7 +77,7 @@ describe('classifyTransactions authorizations', () => {
 
   it('ignores a transaction without event code', () => {
     expect(
-      classifyTransactions([transactionOf('T1300', 'S', { transaction_event_code: undefined })], NONE, NOW),
+      classifyTransactions([withoutField(transactionOf('T1300', 'S'), 'transaction_event_code')], NONE, NOW),
     ).toEqual([]);
   });
 });
@@ -89,7 +97,9 @@ describe('classifyTransactions captures', () => {
 
   it('ignores a capture without status', () => {
     // PayPal always sends a status; the plugin must still not name such a row
-    expect(classifyTransactions([captureTransactionOf('S', { transaction_status: undefined })], NONE, NOW)).toEqual([]);
+    expect(classifyTransactions([withoutField(captureTransactionOf('S'), 'transaction_status')], NONE, NOW)).toEqual(
+      [],
+    );
   });
 
   it('leaves a capture of a known session to the check of its PayPal order', () => {
@@ -98,7 +108,7 @@ describe('classifyTransactions captures', () => {
 
   it('names a capture of an unknown session regardless of its age', () => {
     expect(
-      classifyTransactions([captureTransactionOf('S', { transaction_initiation_date: undefined })], NONE, NOW),
+      classifyTransactions([withoutField(captureTransactionOf('S'), 'transaction_initiation_date')], NONE, NOW),
     ).toHaveLength(1);
   });
 });
@@ -192,6 +202,6 @@ describe('isExplainedBy', () => {
     ['a transaction without event code', 'T1300', captured],
     ['a transaction without event code booked like a refund', 'T1107', recorded],
   ])('does not explain %s', (_name, code, session) => {
-    expect(isExplainedBy(transactionOf(code, 'S', { transaction_event_code: undefined }), session)).toBe(false);
+    expect(isExplainedBy(withoutField(transactionOf(code, 'S'), 'transaction_event_code'), session)).toBe(false);
   });
 });

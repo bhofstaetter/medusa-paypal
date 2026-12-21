@@ -96,7 +96,7 @@ function addressOf(address: Record<string, unknown>) {
     : null;
 }
 
-export function shippingAddressOf(cart: { shipping_address?: Record<string, unknown> | null }) {
+export function shippingAddressOf(cart: { shipping_address?: Record<string, unknown> | null | undefined }) {
   return cart.shipping_address ? addressOf(cart.shipping_address) : null;
 }
 

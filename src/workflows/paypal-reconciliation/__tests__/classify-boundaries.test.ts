@@ -9,7 +9,7 @@ const agoMs = (ms: number) => new Date(NOW.getTime() - ms);
 const HOUR = 60 * 60 * 1000;
 
 const money = (value: string) => ({ currency_code: 'EUR', value });
-const orderOf = (payments?: object, purchaseUnits?: PayPalOrderState['purchase_units']): PayPalOrderState => ({
+const orderOf = (payments: object = {}, purchaseUnits?: PayPalOrderState['purchase_units']): PayPalOrderState => ({
   ...recordedOrderOf('COMPLETED'),
   purchase_units: purchaseUnits ?? [{ payments }],
 });

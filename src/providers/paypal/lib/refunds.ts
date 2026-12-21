@@ -83,7 +83,7 @@ export function assertRecordable(
     value: string;
     currencyCode: string;
     knownIds: string[];
-    replacement?: { failedIds: string; bookableValue: string };
+    replacement?: { failedIds: string; bookableValue: string } | undefined;
   },
 ): void {
   const capturePath = `/v2/payments/captures/${expected.captureId}`;

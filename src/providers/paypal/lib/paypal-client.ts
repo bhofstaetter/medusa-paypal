@@ -13,7 +13,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 // OAuth errors (token endpoint) name themselves in error, REST errors in name and details
 type ErrorBody = { name?: string; error?: string; debug_id?: string; details?: { issue?: string }[] };
 
-type ErrorDetails = { debugId?: string; retryAfterMs?: number };
+type ErrorDetails = { debugId?: string | undefined; retryAfterMs?: number | undefined };
 
 const MAX_RETRIES = 2;
 const DEFAULT_LIMITS = { timeoutMs: REQUEST_TIMEOUT_MS, retries: MAX_RETRIES };

@@ -51,7 +51,7 @@ function stubPayPal(options: { token?: () => Response; api?: ApiReply[] } = {}) 
   };
 }
 
-const priceChange = { data: sessionData(), amount: 20, currency_code: 'eur', context: undefined };
+const priceChange = { data: sessionData(), amount: 20, currency_code: 'eur' };
 const retrieve = () => createService().service.retrievePayment({ data: sessionData() });
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });

@@ -26,7 +26,7 @@ const authorized = sessionData({ authorization_id: 'AUTH1', status: 'COMPLETED' 
 const refundInput = (key?: string) => ({
   amount: 5,
   data: sessionData({ capture_id: 'CAP1' }),
-  context: key === undefined ? undefined : { idempotency_key: key },
+  ...(key === undefined ? {} : { context: { idempotency_key: key } }),
 });
 
 describe('request headers', () => {
@@ -115,9 +115,9 @@ describe('PayPal errors name the failed operation', () => {
     mockPayPal({ ...getOrder(recordedOrder('PAYER_ACTION_REQUIRED')), 'PATCH /v2/checkout/orders/ORDER1': notFound });
     const { service } = createService();
 
-    await expect(
-      service.updatePayment({ data: sessionData(), amount: 20, currency_code: 'eur', context: undefined }),
-    ).rejects.toThrow(`PayPal update order failed: ${NOT_FOUND}`);
+    await expect(service.updatePayment({ data: sessionData(), amount: 20, currency_code: 'eur' })).rejects.toThrow(
+      `PayPal update order failed: ${NOT_FOUND}`,
+    );
   });
 });
 

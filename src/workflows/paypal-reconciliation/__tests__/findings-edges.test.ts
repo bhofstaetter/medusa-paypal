@@ -27,8 +27,9 @@ const old = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: HOURS_AGO(60).toISOString(), ...overrides });
 // Deliberately partial: an authorization PayPal sent without its times
 const undated = (status: string) => {
-  const { create_time: _created, ...rest } = authorization(status);
-  return { ...rest, expiration_time: undefined };
+  const recorded: ReturnType<typeof authorization> & { expiration_time?: string } = authorization(status);
+  const { create_time: _created, expiration_time: _expires, ...rest } = recorded;
+  return rest;
 };
 // Deliberately partial: a purchase unit holding only these keys
 const order = (unit: object, status = 'COMPLETED') => ({ ...orderOf(status), id: 'ORDER1', purchase_units: [unit] });

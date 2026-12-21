@@ -24,7 +24,12 @@ const refundOf = (status: string, customId: string, eventType = 'PAYMENT.CAPTURE
 };
 
 const alertFor = (resource: WebhookEvent['resource']) =>
-  deletedSessionAlertOf({ ...capture(), id: 'WH1', resource }, 'payses_1', 'ORDER1', true);
+  deletedSessionAlertOf(
+    { ...withoutResource(capture()), id: 'WH1', ...(resource === undefined ? {} : { resource }) },
+    'payses_1',
+    'ORDER1',
+    true,
+  );
 const { resource: order } = recordedBody<{
   resource: Record<string, unknown> & { purchase_units: Record<string, unknown>[] };
 }>('authorize-capture-refund', 'event CHECKOUT.ORDER.APPROVED');

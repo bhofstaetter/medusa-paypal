@@ -20,6 +20,10 @@ import { reconcilePayPalPayments } from '../index';
 
 const captured = paymentRow({ captured_at: HOURS_AGO(4).toISOString() });
 const linkMetadata = { payment_link_token: 'token' };
+const undatedCapture = (status: string) => {
+  const { create_time: _created, ...rest } = capture(status);
+  return rest;
+};
 
 const CASES: [name: string, row: Record<string, unknown>, order: object, outcomes: string[]][] = [
   [
@@ -75,7 +79,7 @@ const CASES: [name: string, row: Record<string, unknown>, order: object, outcome
     'b: waits one hour after the session before alerting a capture without an order',
     sessionRow({ created_at: HOURS_AGO(0.5).toISOString() }),
     // PayPal sends create_time on captures; this is the fallback for a capture without it
-    paypalOrder({ captures: [{ ...capture('PENDING'), create_time: undefined }] }),
+    paypalOrder({ captures: [undatedCapture('PENDING')] }),
     [],
   ],
   [

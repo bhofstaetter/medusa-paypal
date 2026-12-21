@@ -337,7 +337,7 @@ describe('missing session data', () => {
   it('names the missing field when the data is absent', async () => {
     const { service } = createService();
 
-    await expect(service.retrievePayment({ data: undefined })).rejects.toMatchObject({
+    await expect(service.retrievePayment({})).rejects.toMatchObject({
       type: MedusaError.Types.INVALID_DATA,
       message: 'PayPal payment data is missing "paypal_order_id"',
     });

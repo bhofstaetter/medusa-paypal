@@ -4,5 +4,5 @@ export type PayPalAlert = {
   kind: string;
   reference: string;
   ids: Record<string, string | null | undefined>;
-  amount?: { currency_code?: string; value?: string } | null;
+  amount?: { currency_code?: string | undefined; value?: string | undefined } | null | undefined;
 };

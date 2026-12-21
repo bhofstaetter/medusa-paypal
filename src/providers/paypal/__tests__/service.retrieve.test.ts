@@ -25,7 +25,7 @@ const buyerOrder = {
 
 const retrieve = async (retrieve_fields?: string[]) => {
   mockPayPal({ 'GET /v2/checkout/orders/ORDER1': { body: buyerOrder } });
-  const { service } = createService({ retrieve_fields });
+  const { service } = createService(retrieve_fields === undefined ? {} : { retrieve_fields });
   return (await service.retrievePayment({ data: sessionData() })).data;
 };
 

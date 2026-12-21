@@ -494,7 +494,7 @@ describe('cancelPayment', () => {
       const calls = mockPayPal({ ...getOrder(order('COMPLETED', payments)), ...voidRoute({ status: 204 }) });
       const { service, logged } = createService();
 
-      const result = await service.cancelPayment({ data: sessionData(), context: { idempotency_key: undefined } });
+      const result = await service.cancelPayment({ data: sessionData(), context: {} });
 
       expect(result).toEqual({ data: sessionData() });
       expect(logged).toEqual([]);

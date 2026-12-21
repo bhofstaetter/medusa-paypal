@@ -66,7 +66,7 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
     violations.push(...specViolations({ ...call, status: reply.status ?? 200, reply: reply.body }));
     return new Response(reply.body === undefined ? undefined : JSON.stringify(reply.body), {
       status: reply.status ?? 200,
-      headers: reply.headers,
+      ...(reply.headers === undefined ? {} : { headers: reply.headers }),
     });
   });
   return calls;
@@ -74,7 +74,7 @@ export function mockPayPal(routes: Record<string, Route>): Call[] {
 
 type ServiceOptions = {
   auto_capture?: boolean;
-  retrieve_fields?: string[] | undefined;
+  retrieve_fields?: string[];
   brand_name?: string;
   soft_descriptor?: string;
   disable_funding?: string[];
@@ -156,8 +156,13 @@ export { errorBody } from './__tests__/unrecordable';
 export function order(status: string, payments?: object) {
   const recorded = orderOf(status);
   const [unit] = recorded.purchase_units;
+  const { payments: _recordedPayments, ...unitWithoutPayments } = unit ?? {};
   // The tests' sessions point at ORDER1; the CREATED state was recorded on the scenario's second order
-  return { ...recorded, id: 'ORDER1', purchase_units: [{ ...unit, payments }] };
+  return {
+    ...recorded,
+    id: 'ORDER1',
+    purchase_units: [{ ...unitWithoutPayments, ...(payments === undefined ? {} : { payments }) }],
+  };
 }
 
 export const capturedPayments = { captures: [captureOf('COMPLETED')] };

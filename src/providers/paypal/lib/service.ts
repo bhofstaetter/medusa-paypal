@@ -334,7 +334,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     if (sessionId) {
       this.deletedSessions.remember(sessionId, orderId, optionalString(input.data, 'status') === 'DECLINED');
     }
-    return { data: input.data };
+    return input.data === undefined ? {} : { data: input.data };
   }
 
   async retrievePayment(input: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
