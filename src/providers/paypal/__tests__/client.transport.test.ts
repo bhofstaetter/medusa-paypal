@@ -21,6 +21,7 @@ type ApiReply = Response | (() => Promise<Response>) | 'network-error';
 const recordedToken = recordedBody<{ expires_in: number }>('order-created', 'token');
 const TOKEN_LIFETIME_S = recordedToken.expires_in;
 const EXPIRY_MARGIN_MS = 60_000;
+const MEDUSA_STEPS_MS = 2500;
 
 function stubPayPal(options: { token?: () => Response; api?: ApiReply[] } = {}) {
   const seen: Seen[] = [];
@@ -586,16 +587,14 @@ describe('call limits of the provider clients', () => {
     expect(apiRequests()).toHaveLength(requests);
   });
 
-  // Medusa deletes old sessions under a cart lock that expires after 10 s (create-payment-sessions and the cart
-  // workflows, core-flows 2.24.1); past it a completion could charge the session deletePayment found unpaid
+  // Past Medusa's 10 s cart lock (create-payment-sessions, core-flows 2.24.1) a completion may charge a voided session
   it.each([
     ['', 0],
     [', after a token that took its whole timeout', 1],
   ])(
     'the client of deletePayment reads the order, voids and checks the void within 10 s%s',
     async (_name, slowToken) => {
-      // the rest of the 10 s is left for Medusa's own steps under the same lock
-      expect(3 * DELETE_LIMITS.budgetMs + 2500).toBeLessThanOrEqual(10_000);
+      expect(3 * DELETE_LIMITS.budgetMs + MEDUSA_STEPS_MS).toBeLessThanOrEqual(10_000);
       let timeoutMs = 0;
       // oxlint-disable-next-line vitest/no-restricted-vi-methods -- Uhr: Zeitlimit des ausgehenden PayPal-Requests (AbortSignal.timeout)
       vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
@@ -607,7 +606,6 @@ describe('call limits of the provider clients', () => {
       onTestFinished(() => {
         vi.restoreAllMocks();
       });
-      // PayPal answers the order read just before its timeout, and then neither the void nor the check after it
       const requested: string[] = [];
       vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
         requested.push(url);

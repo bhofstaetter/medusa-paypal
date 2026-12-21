@@ -54,6 +54,8 @@ export const PAYPAL_PAYMENT_MESSAGES_DE: PayPalPaymentMessages = {
     'PayPal konnte nicht geladen werden. Bitte prüfe deine Verbindung, deaktiviere einen Werbeblocker und lade die Seite neu.',
 };
 
+const ignoreFailedReload = () => {};
+
 function PayPalScriptGuard({ children, message }: { children: ReactNode; message: string }) {
   const [{ isRejected }] = usePayPalScriptReducer();
   return isRejected ? <p role="alert">{message}</p> : children;
@@ -116,7 +118,7 @@ export function PayPalPayment({
       try {
         await onRestart?.();
       } catch {
-        // A failed reload of the storefront data must not prevent the restart of the PayPal session
+        ignoreFailedReload();
       }
       setAttempt((value) => value + 1);
     },

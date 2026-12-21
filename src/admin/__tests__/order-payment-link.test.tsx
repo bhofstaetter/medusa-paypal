@@ -267,19 +267,32 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     expect(await screen.findByText('PayPal hält die Autorisierung noch.')).toBeTruthy();
   });
 
-  // The order page reads keys ['orders'] does not prefix (the preview) and keys the dashboard does not export (payment
-  // collections), so the widget invalidates every query
+  // The order page also reads keys outside ['orders'], see docs/reference.md A1
   it('lädt nach dem Aufgeben alle Abfragen der Bestellseite neu', async () => {
     stubBackend([authorized], undefined, stuckPayment);
     const client = renderWidget();
+    client.setQueryData(['order_preview', 'order_1'], {});
     client.setQueryData(['payment_collections', 'paycol_1'], {});
+    const invalidated: string[] = [];
+    client.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'invalidate') {
+        invalidated.push(event.query.queryHash);
+      }
+    });
     fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
 
     fireEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Link-Zahlung aufgeben' }),
     );
 
-    await vi.waitFor(() => expect(client.getQueryState(['payment_collections', 'paycol_1'])?.isInvalidated).toBe(true));
+    const everyQuery = () =>
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.queryHash)
+        .toSorted();
+    await vi.waitFor(() => expect(invalidated.toSorted()).toEqual(everyQuery()));
+    expect(everyQuery()).toHaveLength(4);
     await vi.waitFor(() => expect(orderLoadsAfterAbandon()).toHaveLength(1));
   });
 });

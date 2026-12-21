@@ -36,7 +36,6 @@ export {
 
 const LIB_DIR = join(__dirname, 'lib');
 const EVENT_TYPE_LITERAL = /'([A-Z][A-Z_]*(?:\.[A-Z][A-Z_]*)+)'/g;
-const DISPUTE_EVENT_PREFIX = 'CUSTOMER.DISPUTE.';
 
 function isActedOnByName(eventType: string): boolean {
   const capture = recordedEvent('PAYMENT.CAPTURE.COMPLETED');
@@ -46,10 +45,9 @@ function isActedOnByName(eventType: string): boolean {
     resource: { ...capture.resource, purchase_units: [capture.resource] },
   };
   return (
-    !eventType.startsWith(DISPUTE_EVENT_PREFIX) &&
-    (requiresManualAction(event) ||
-      reconcileRequestOf(event) !== undefined ||
-      webhookActionResultOf(event).data !== undefined)
+    requiresManualAction(event) ||
+    reconcileRequestOf(event) !== undefined ||
+    webhookActionResultOf(event).data !== undefined
   );
 }
 
@@ -167,10 +165,12 @@ export function createService(options: ServiceOptions = {}) {
   return { service, logged, emitted, sessionLookups, sessionWrites };
 }
 
+const SESSION_ORDER_ID = 'ORDER1';
+
 export function sessionData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     session_id: 'payses_1',
-    paypal_order_id: 'ORDER1',
+    paypal_order_id: SESSION_ORDER_ID,
     intent: 'AUTHORIZE',
     currency_code: 'EUR',
     amount: '10.50',
@@ -188,17 +188,16 @@ export function order(status: string, payments?: object) {
   const recorded = orderOf(status);
   const [unit] = recorded.purchase_units;
   const { payments: _recordedPayments, ...unitWithoutPayments } = unit ?? {};
-  // The tests' sessions point at ORDER1; the CREATED state was recorded on the scenario's second order
   return {
     ...recorded,
-    id: 'ORDER1',
+    id: SESSION_ORDER_ID,
     purchase_units: [{ ...unitWithoutPayments, ...(payments === undefined ? {} : { payments }) }],
   };
 }
 
 export const capturedPayments = { captures: [captureOf('COMPLETED')] };
 export const capturedOrderRoute = (...refunds: object[]) => ({
-  'GET /v2/checkout/orders/ORDER1': { body: order('COMPLETED', { ...capturedPayments, refunds }) },
+  [`GET /v2/checkout/orders/${SESSION_ORDER_ID}`]: { body: order('COMPLETED', { ...capturedPayments, refunds }) },
 });
 
 export const receivableBreakdown = breakdownOf(recordedCapture('COMPLETED'));
