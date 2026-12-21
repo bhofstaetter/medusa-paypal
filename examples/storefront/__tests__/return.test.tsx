@@ -14,9 +14,9 @@ vi.mock('../PayPalCheckout', async (importActual) => ({
   ...(await importActual<typeof import('../PayPalCheckout')>()),
   completeWithOneRetry: vi.fn<(id: string, funding: string | undefined) => Promise<unknown>>(),
 }));
-vi.mock('@tanstack/react-router', () => ({
+vi.mock('@tanstack/react-router', async (importActual) => ({
   createFileRoute: (path: string) => (options: object) => ({ ...options, path, useLoaderData: () => loaderData.value }),
-  redirect: (options: object) => ({ redirected: options }),
+  redirect: (await importActual<typeof import('@tanstack/react-router')>()).redirect,
   Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
 }));
 
@@ -49,7 +49,11 @@ describe('paypal return loader', () => {
   });
 
   it('redirects to the checkout without a token and completes nothing', async () => {
-    await expect(loader({ deps: {} })).rejects.toEqual({ redirected: { to: '/checkout' } });
+    await expect(loader({ deps: {} })).rejects.toHaveProperty('options', {
+      to: '/checkout',
+      throw: true,
+      statusCode: 307,
+    });
 
     expect(completeMock).not.toHaveBeenCalled();
   });

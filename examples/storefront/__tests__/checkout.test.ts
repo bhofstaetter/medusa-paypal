@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
+import { isNotFound } from '@tanstack/react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { completePayPalCheckout, startPayPalPayment } from '../checkout';
+import { completePayPalCheckout, getPayPalCheckout, startPayPalPayment } from '../checkout';
 
 const NOT_ENOUGH_STOCK_TEXT = 'Not enough stock available';
 
@@ -32,7 +33,6 @@ vi.mock('@tanstack/react-start', () => ({
   }),
 }));
 vi.mock('@tanstack/react-start/server', () => ({ getCookie: () => 'cart_1' }));
-vi.mock('@tanstack/react-router', () => ({ notFound: () => ({ notFound: true }) }));
 vi.mock('../medusa', () => ({ medusa: () => medusaFake }));
 
 const sessionData = { paypal_order_id: 'PP-1', intent: 'CAPTURE' as const };
@@ -42,6 +42,23 @@ function sessionWith(data: unknown) {
     payment_collection: { payment_sessions: [{ provider_id: 'pp_paypal_paypal', data }] },
   });
 }
+
+describe('getPayPalCheckout', () => {
+  it('answers not found without a cart', async () => {
+    medusaFake.store.cart.retrieve.mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }));
+
+    await expect(getPayPalCheckout()).rejects.toSatisfy(isNotFound);
+  });
+
+  it('answers not found for a completed cart that has no order', async () => {
+    medusaFake.store.cart.retrieve.mockResolvedValueOnce({
+      cart: { id: 'cart_1', completed_at: '2026-12-19T10:00:00Z' },
+    });
+    medusaFake.store.cart.complete.mockRejectedValueOnce(Object.assign(new Error('expired'), { status: 400 }));
+
+    await expect(getPayPalCheckout()).rejects.toSatisfy(isNotFound);
+  });
+});
 
 describe('startPayPalPayment', () => {
   beforeEach(() => {

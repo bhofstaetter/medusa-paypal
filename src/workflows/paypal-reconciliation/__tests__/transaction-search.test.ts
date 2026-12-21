@@ -1,6 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   recordedReply,
@@ -86,6 +86,7 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
     logs.push(`${level} ${message}`);
   };
   const graph = graphOf(sessions);
+  const failedLookup = vi.fn<() => Promise<never>>().mockRejectedValue(lookupError);
   const registrations: Record<string, unknown> = {
     ...configRegistrationOf(providerEntryOf()),
     [ContainerRegistrationKeys.QUERY]: {
@@ -93,7 +94,7 @@ async function run(sessions: SessionRow[], env: Record<string, string> = ENV, lo
         if (query.filters.id) {
           sessionQueries.push(query.filters);
           if (lookupError !== undefined) {
-            throw lookupError;
+            return failedLookup();
           }
         }
         return graph(query);

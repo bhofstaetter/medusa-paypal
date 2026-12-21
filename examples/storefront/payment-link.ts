@@ -46,7 +46,7 @@ export const getPaymentLink = createServerFn({ method: 'POST' })
       });
       return { ...payment_link, paypalClientId: process.env.PAYPAL_CLIENT_ID ?? '' };
     } catch (error) {
-      if (errorStatusOf(error) === 404) throw notFound();
+      if (errorStatusOf(error) === 404) notFound({ throw: true });
       throw error;
     }
   });
@@ -67,7 +67,7 @@ export const startPaymentLinkPayPal = createServerFn({ method: 'POST' })
       };
     } catch (error) {
       const status = errorStatusOf(error);
-      if (status === 404) throw notFound();
+      if (status === 404) notFound({ throw: true });
       if (status === 409) return conflictOf(error);
       throw error;
     }
@@ -84,7 +84,7 @@ export const completePaymentLink = createServerFn({ method: 'POST' })
       return 'paid';
     } catch (error) {
       const status = errorStatusOf(error);
-      if (status === 404) throw notFound();
+      if (status === 404) notFound({ throw: true });
       if (status === 409) return conflictOf(error);
       if (status === 422) return 'restart';
       if (status === 400) return 'unconfirmed';

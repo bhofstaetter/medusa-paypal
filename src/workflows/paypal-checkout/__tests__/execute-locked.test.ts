@@ -18,7 +18,7 @@ afterEach(() => vi.useRealTimers());
 type Call = { keys: string | string[]; ownerId: string | undefined };
 const OUTAGE = new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'connect ECONNREFUSED 127.0.0.1:6379');
 
-function lockingOf(refusals: unknown[] = []) {
+function lockingOf(refusals: Error[] = []) {
   const acquired: Call[] = [];
   const released: Call[] = [];
   return {

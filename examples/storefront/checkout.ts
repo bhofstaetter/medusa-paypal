@@ -53,11 +53,15 @@ async function orderOfCompletedCart(cartId: string) {
   return completed?.type === 'order' ? { orderId: completed.order.id } : 'cartExpired';
 }
 
+function assertFound(condition: unknown): asserts condition {
+  if (!condition) notFound({ throw: true });
+}
+
 export const getPayPalCheckout = createServerFn({ method: 'GET' }).handler(async () => {
   const cart = await retrieveCart();
-  if (!cart) throw notFound();
+  assertFound(cart);
   const placed = cart.completed_at ? await orderOfCompletedCart(cart.id) : null;
-  if (placed === 'cartExpired') throw notFound();
+  assertFound(placed !== 'cartExpired');
   return {
     currencyCode: cart.currency_code,
     paypalClientId: process.env.PAYPAL_CLIENT_ID ?? '',

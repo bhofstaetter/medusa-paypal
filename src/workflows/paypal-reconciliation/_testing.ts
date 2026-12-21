@@ -1,5 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { vi } from 'vitest';
 
 import {
   recordedBody,
@@ -277,12 +278,12 @@ export function setup(
     [ContainerRegistrationKeys.QUERY]: { graph: graphOf(rows, queries) },
     [ContainerRegistrationKeys.LOGGER]: { info: log('info'), warn: log('warn'), error: log('error') },
     [Modules.EVENT_BUS]: {
-      emit: async (event: { name: string; data: unknown }) => {
-        if (emitFailure !== undefined) {
-          throw emitFailure;
-        }
-        events.push(event);
-      },
+      emit:
+        emitFailure === undefined
+          ? async (event: { name: string; data: unknown }) => {
+              events.push(event);
+            }
+          : vi.fn<(event: { name: string; data: unknown }) => Promise<void>>().mockRejectedValue(emitFailure),
     },
     [Modules.PAYMENT]: {
       cancelPayment: async (id: string) => {

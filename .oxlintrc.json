@@ -444,7 +444,7 @@
         "typescript/no-unsafe-argument": "off"
       }
     },
-    // geparkt (42): vitest/no-restricted-vi-methods
+    // geparkt (41): vitest/no-restricted-vi-methods
     {
       "files": [
         "examples/storefront/__tests__/*.test.{ts,tsx}",
@@ -480,21 +480,6 @@
       ],
       "rules": {
         "eslint/complexity": "off"
-      }
-    },
-    // geparkt (13): typescript/only-throw-error
-    {
-      "files": [
-        "examples/storefront/*",
-        "examples/storefront/routes/pay/*",
-        "examples/storefront/routes/paypal/*",
-        "src/api/__tests__/*",
-        "src/workflows/paypal-checkout/__tests__/*",
-        "src/workflows/paypal-reconciliation/*",
-        "src/workflows/paypal-reconciliation/__tests__/*"
-      ],
-      "rules": {
-        "typescript/only-throw-error": "off"
       }
     },
     // geparkt (11): eslint/max-lines-per-function

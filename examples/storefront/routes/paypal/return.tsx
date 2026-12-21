@@ -13,11 +13,15 @@ const PAYMENT_OF_OTHER_CART =
   'Diese PayPal-Zahlung gehört nicht zum Warenkorb in diesem Browser. Hast du den Kauf in einem anderen Browser begonnen, legen wir die Bestellung dort in wenigen Sekunden selbst an; bitte bezahle nicht erneut. Sonst wurde nichts abgebucht, und du kannst an der Kasse neu bezahlen.';
 const RETURN_MESSAGES = { ...MESSAGES, cartExpired: CART_NOT_IN_BROWSER, sessionReplaced: PAYMENT_OF_OTHER_CART };
 
+function assertToken(token: string | undefined): asserts token {
+  if (!token) redirect({ to: '/checkout', throw: true });
+}
+
 export const Route = createFileRoute('/paypal/return')({
   validateSearch: z.object({ token: z.string().optional() }),
   loaderDeps: ({ search }) => ({ token: search.token }),
   loader: async ({ deps }) => {
-    if (!deps.token) throw redirect({ to: '/checkout' });
+    assertToken(deps.token);
     // The token only feeds the comparison with the session; the backend completes the PayPal order stored there
     // PayPal may hold the money already: after a failed retry, tell the buyer not to pay again
     return completeWithOneRetry(deps.token, undefined).catch(() => 'paymentPending' as const);

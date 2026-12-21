@@ -9,7 +9,7 @@ export const Route = createFileRoute('/pay/$id')({
   shouldReload: true,
   loader: ({ params, location }) => {
     const token = paymentLinkTokenOf(location.hash);
-    if (!token) throw notFound();
+    if (!token) notFound({ throw: true });
     return getPaymentLink({ data: { id: params.id, token } });
   },
   head: () => ({
