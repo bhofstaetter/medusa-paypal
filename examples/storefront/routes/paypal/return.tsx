@@ -1,7 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { z } from 'zod';
 
-import type { completePayPalCheckout } from '../../checkout';
 import { completeWithOneRetry, MESSAGES } from '../../PayPalCheckout';
 
 // Another browser or a lost cookie: PayPal's approval webhook still places the order (sandbox: 10-12 s)
@@ -30,7 +29,7 @@ export const Route = createFileRoute('/paypal/return')({
 });
 
 function ReturnPage() {
-  const result: Awaited<ReturnType<typeof completePayPalCheckout>> = Route.useLoaderData();
+  const result = Route.useLoaderData();
   if (typeof result === 'object') return <p>Danke für deine Bestellung {result.orderId}.</p>;
   return (
     <>

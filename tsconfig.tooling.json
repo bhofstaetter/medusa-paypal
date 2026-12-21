@@ -8,5 +8,15 @@
     "outDir": "node_modules/.cache/tsconfig.tooling",
     "types": ["node"]
   },
-  "include": ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", ".dependency-cruiser.cjs", ".guardrails/*"]
+  "include": [
+    "*.ts",
+    "*.mts",
+    "*.cts",
+    "*.js",
+    "*.mjs",
+    "*.cjs",
+    ".dependency-cruiser.cjs",
+    ".guardrails/*",
+    ".github/*.mjs"
+  ]
 }

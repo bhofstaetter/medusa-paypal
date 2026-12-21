@@ -1,7 +1,17 @@
 import type { SubscriberArgs, SubscriberConfig } from '@medusajs/framework';
 import { ContainerRegistrationKeys, PaymentEvents } from '@medusajs/framework/utils';
+import { z } from '@medusajs/framework/zod';
 
 import { sendOrderConfirmation } from '../lib/order-confirmation';
+
+const Payment = z.object({
+  payment_collection: z
+    .object({
+      cart: z.object({ id: z.string() }).nullish(),
+      order: z.object({ id: z.string(), status: z.string().nullish() }).nullish(),
+    })
+    .nullish(),
+});
 
 export default async function paymentCapturedSubscriber({ event, container }: SubscriberArgs<{ id: string }>) {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -9,7 +19,7 @@ export default async function paymentCapturedSubscriber({ event, container }: Su
     fields: ['payment_collection.cart.id', 'payment_collection.order.id', 'payment_collection.order.status'],
     filters: { id: event.data.id },
   });
-  const collection = data[0]?.payment_collection;
+  const collection = z.array(Payment).parse(data)[0]?.payment_collection;
   const order = collection?.order;
   // Auffangnetz, falls order.placed nie kam: docs/setup.md#order-confirmation
   if (!order || !collection.cart || order.status === 'canceled') return;

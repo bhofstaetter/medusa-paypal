@@ -4,6 +4,15 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 
 import semanticRelease from 'semantic-release';
 
+/**
+ * @param {string} name
+ * @param {string | undefined} value
+ */
+function required(name, value) {
+  if (value === undefined) throw new Error(`${name} is not set`);
+  return value;
+}
+
 const preset = 'conventionalcommits';
 const result = await semanticRelease({
   dryRun: true,
@@ -15,5 +24,9 @@ const result = await semanticRelease({
   ],
 });
 const version = result ? result.nextRelease.version : '';
-if (version) writeFileSync(`${process.env.RUNNER_TEMP}/release-notes.md`, result.nextRelease.notes);
-appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+if (result && version)
+  writeFileSync(
+    `${required('RUNNER_TEMP', process.env['RUNNER_TEMP'])}/release-notes.md`,
+    required('release notes', result.nextRelease.notes),
+  );
+appendFileSync(required('GITHUB_OUTPUT', process.env['GITHUB_OUTPUT']), `version=${version}\n`);
