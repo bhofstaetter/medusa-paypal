@@ -52,7 +52,12 @@ async function approvalIsDone(page: Page, clicked: boolean, isApproved?: () => P
   );
 }
 
-async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise<boolean>, choose?: string) {
+async function nextStep(
+  page: Page,
+  clicked: boolean,
+  isApproved?: () => Promise<boolean>,
+  fundingSourceSelector?: string,
+) {
   if (await approvalIsDone(page, clicked, isApproved)) {
     return { clicked, done: true };
   }
@@ -72,7 +77,7 @@ async function nextStep(page: Page, clicked: boolean, isApproved?: () => Promise
   const button = page.locator(APPROVE_BUTTONS).first();
   const visible = await button.isVisible();
   if (visible) {
-    await clickApprove(page, button, clicked, choose);
+    await clickApprove(page, button, clicked, fundingSourceSelector);
   }
   await page.waitForTimeout(2000);
   return { clicked: clicked || visible, done: false };
@@ -89,7 +94,7 @@ async function clickApprove(page: Page, button: Locator, clicked: boolean, fundi
 export async function approveAsBuyer(
   orderId: string,
   isApproved?: () => Promise<boolean>,
-  choose?: string,
+  fundingSourceSelector?: string,
 ): Promise<boolean> {
   const browser = await chromium.launch({ channel: 'chromium' });
   try {
@@ -104,7 +109,7 @@ export async function approveAsBuyer(
     let done = false;
     while (!done && Date.now() < deadline) {
       // oxlint-disable-next-line no-await-in-loop -- one browser page, steps in order
-      ({ clicked, done } = await nextStep(page, clicked, isApproved, choose));
+      ({ clicked, done } = await nextStep(page, clicked, isApproved, fundingSourceSelector));
     }
     await context.storageState({ path: STATE_FILE }).catch(() => {});
     // Login cookies of the sandbox buyer: readable by this user only

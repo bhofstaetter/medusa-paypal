@@ -6,8 +6,8 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { PayPalClient } from '../../lib/paypal-client';
-import { OrderStatus } from '../../lib/response-schemas';
 import { PayPalProviderService } from '../../lib/service';
+import { PayPalOrder } from '../../lib/types';
 import { approveAsBuyer } from './approve';
 import { requiredEnv } from './required-env';
 import { Sanitizer } from './sanitize';
@@ -18,7 +18,7 @@ const SANDBOX = 'https://api-m.sandbox.paypal.com';
 const KEPT_REQUEST_HEADERS = ['content-type', 'paypal-request-id', 'prefer', 'paypal-mock-response'];
 const KEPT_RESPONSE_HEADERS = ['paypal-debug-id', 'retry-after'];
 
-const ApprovalStatus = OrderStatus.partial();
+const ApprovalStatus = PayPalOrder.pick({ status: true }).partial();
 const RecordedEvent = z.looseObject({
   id: z.string(),
   event_type: z.string(),
@@ -64,8 +64,7 @@ export type Scenario = {
   step: <T>(name: string, fn: () => Promise<T>, options?: StepOptions) => Promise<T>;
   // Requests that do not belong into the recording, e.g. searching the webhook event list
   quietly: <T>(fn: () => Promise<T>) => Promise<T>;
-  // choose: CSS selector of the funding source radio on PayPal's page
-  approve: (orderId: string, choose?: string) => Promise<void>;
+  approve: (orderId: string, fundingSourceSelector?: string) => Promise<void>;
   alias: (real: string, placeholder: string) => void;
 };
 
@@ -161,9 +160,9 @@ function scenarioOf(
         state.current = outer;
       }
     },
-    approve: async (orderId, choose) => {
+    approve: async (orderId, fundingSourceSelector) => {
       const isApproved = approvedOrderCheck(scenario, orderId);
-      await approveAsBuyer(orderId, isApproved, choose);
+      await approveAsBuyer(orderId, isApproved, fundingSourceSelector);
       await poll(async () => ((await isApproved()) ? true : undefined), 30_000);
     },
     alias: (real, placeholder) => {
@@ -176,7 +175,6 @@ function scenarioOf(
 export async function recordScenario(
   name: string,
   run: (scenario: Scenario) => Promise<void>,
-  // PayPal's static samples keep their times, they do not change between recordings
   { keepTimes = false } = {},
 ): Promise<Exchange[]> {
   // No retries: a recorded error answer is one exchange

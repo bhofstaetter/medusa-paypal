@@ -1,47 +1,59 @@
-import type { IBigNumber, WebhookActionResult } from '@medusajs/framework/types';
-import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
+import type { BigNumberRawValue, IBigNumber, WebhookActionResult } from '@medusajs/framework/types';
+import { BigNumber, MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-import type { PayPalAlert } from './alerts';
+import type { WebhookAlert } from './alerts';
 import { isMedusaRefund } from './refunds';
-import { PayPalAmount, PayPalLinks } from './types';
 
-const text = z.string().optional();
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const Resource = z.looseObject({
-  id: text,
-  dispute_id: text,
-  custom_id: text,
-  amount: PayPalAmount.partial().optional(),
-  // Legacy dispute events (RISK.DISPUTE.CREATED) write currency instead of currency_code
-  dispute_amount: PayPalAmount.partial().extend({ currency: text }).optional(),
-  // a dispute names the session only in custom of its disputed transaction
-  disputed_transactions: z.array(z.looseObject({ seller_transaction_id: text, custom: text })).optional(),
-  status: text,
-  links: z.array(PayPalLinks.element.partial()).optional(),
-  // Legacy (v1) refund events name the refunded capture as sale_id instead of a link up
-  sale_id: text,
-});
-type Resource = z.output<typeof Resource>;
-
-export const WebhookEvent = z.looseObject({
-  id: text,
-  event_type: text,
-  resource: Resource.extend({
-    purchase_units: z.array(Resource).optional(),
-    supplementary_data: z.looseObject({ related_ids: z.looseObject({ order_id: text }).optional() }).optional(),
-  }).optional(),
-});
+export const WebhookEvent = z.preprocess(
+  (value) => (isRecord(value) || value === null || value === undefined ? value : {}),
+  z.looseObject({ event_type: z.string().nullish() }),
+);
 export type WebhookEvent = z.output<typeof WebhookEvent>;
 
-// Medusa's BigNumber declares raw as a getter, which exactOptionalPropertyTypes does not accept as IBigNumber's raw
-const MedusaAmount = z.custom<IBigNumber>((amount) => amount instanceof BigNumber);
+function optionalChainOf(value: unknown, ...path: (string | number)[]): unknown {
+  let current = value;
+  for (const key of path) {
+    current = current === null || current === undefined ? undefined : Reflect.get(new Object(current), key);
+  }
+  return current;
+}
 
-export function orderIdOfEvent(event: WebhookEvent): string | undefined {
-  const { resource } = event;
+const field = (event: WebhookEvent, ...path: (string | number)[]) => optionalChainOf(event['resource'], ...path);
+
+const isRawAmount = (value: unknown): value is BigNumberRawValue =>
+  isRecord(value) && (typeof value['value'] === 'string' || typeof value['value'] === 'number');
+
+function bigNumberInputOf(value: unknown): string | number | BigNumberRawValue {
+  if (typeof value === 'string' || typeof value === 'number' || isRawAmount(value)) {
+    return value;
+  }
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid BigNumber value: ${JSON.stringify(value)}`);
+}
+
+function textOrNoneOf(name: string, value: unknown): string | undefined {
+  if (typeof value === 'string' || value === null || value === undefined) {
+    return value ?? undefined;
+  }
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, `${name} is no text`);
+}
+
+export function idTextOf(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : JSON.stringify(value);
+}
+
+const BigNumberAsIBigNumber = z.custom<IBigNumber>((amount) => amount instanceof BigNumber);
+
+export function orderIdOfEvent(event: WebhookEvent): unknown {
   return event.event_type === 'CHECKOUT.ORDER.APPROVED'
-    ? resource?.id
-    : resource?.supplementary_data?.related_ids?.order_id;
+    ? field(event, 'id')
+    : field(event, 'supplementary_data', 'related_ids', 'order_id');
 }
 
 const ACTIONS = new Map<string, PaymentActions>([
@@ -77,28 +89,59 @@ const RECONCILED_EVENTS = new Set([
 ]);
 
 export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | undefined {
-  const { resource } = event;
+  const resource = event['resource'];
   if (!RECONCILED_EVENTS.has(event.event_type ?? '') || !resource) {
     return undefined;
   }
+  const customId = field(event, 'custom_id');
   // Medusa books its own completed refunds; reading the order then would race that booking
-  if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED' && resource.status === 'COMPLETED' && isMedusaRefund(resource)) {
+  if (
+    event.event_type === 'PAYMENT.CAPTURE.REFUNDED' &&
+    field(event, 'status') === 'COMPLETED' &&
+    isMedusaRefund({ custom_id: textOrNoneOf('custom_id', customId) })
+  ) {
     return undefined;
   }
-  const paypalIds = paypalIdsOf(resource);
+  const paypalIds = paypalIdsOf(event);
+  const sessionId = customId ? textOrNoneOf('custom_id', customId) : undefined;
   return {
-    session_ids: resource.custom_id && !isMedusaRefund(resource) ? [resource.custom_id] : [],
+    session_ids: sessionId && !isMedusaRefund({ custom_id: sessionId }) ? [sessionId] : [],
     paypal_ids: paypalIds,
   };
 }
 
-function paypalIdsOf(resource: NonNullable<WebhookEvent['resource']>): string[] {
-  // A refund names its capture only by the link up
-  const upId = resource.links
-    ?.find(({ rel }) => rel === 'up')
-    ?.href?.split('/')
-    .pop();
-  const ids = [resource.id, upId ?? resource.sale_id, resource.supplementary_data?.related_ids?.order_id];
+// A refund names its capture only by the link up
+function upIdOf(event: WebhookEvent): string | undefined {
+  const links = field(event, 'links');
+  if (links === null || links === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(links)) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'links is no list');
+  }
+  const list: unknown[] = links;
+  const up = list.find((link) => {
+    if (link === null || link === undefined) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, 'link is no object');
+    }
+    return optionalChainOf(link, 'rel') === 'up';
+  });
+  if (up === undefined) {
+    return undefined;
+  }
+  const href = optionalChainOf(up, 'href');
+  if (typeof href !== 'string') {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'href is no text');
+  }
+  return href.split('/').pop();
+}
+
+function paypalIdsOf(event: WebhookEvent): string[] {
+  const ids = [
+    field(event, 'id'),
+    upIdOf(event) ?? field(event, 'sale_id'),
+    field(event, 'supplementary_data', 'related_ids', 'order_id'),
+  ];
   return ids.filter((id): id is string => typeof id === 'string' && id !== '');
 }
 
@@ -110,10 +153,9 @@ export function requiresManualAction(event: WebhookEvent): boolean {
 export function deletedSessionAlertOf(
   event: WebhookEvent,
   sessionId: string,
-  orderId: string | undefined,
+  orderId: unknown,
   holdsMoney: boolean,
-): PayPalAlert | undefined {
-  const { resource } = event;
+): WebhookAlert | undefined {
   const reference = holdsMoney ? orderId : approvedOrderIdOf(event, orderId);
   if (!reference) {
     return undefined;
@@ -121,26 +163,21 @@ export function deletedSessionAlertOf(
   return {
     kind: holdsMoney ? 'money-for-deleted-session' : 'approval-for-deleted-session',
     reference,
-    ids: { session_id: sessionId, resource_id: resource?.id ?? event.id },
-    amount: orderAmountOf(resource),
+    ids: { session_id: sessionId, resource_id: field(event, 'id') ?? event['id'] },
+    amount: field(event, 'amount') ?? field(event, 'purchase_units', 0, 'amount'),
   };
 }
 
-function orderAmountOf(resource: WebhookEvent['resource']): Resource['amount'] {
-  return resource?.amount ?? resource?.purchase_units?.[0]?.amount;
-}
-
-function approvedOrderIdOf(event: WebhookEvent, orderId: string | undefined): string | undefined {
-  return event.event_type === 'CHECKOUT.ORDER.APPROVED' ? (orderId ?? event.resource?.id) : undefined;
+function approvedOrderIdOf(event: WebhookEvent, orderId: unknown): unknown {
+  return event.event_type === 'CHECKOUT.ORDER.APPROVED' ? (orderId ?? field(event, 'id')) : undefined;
 }
 
 export function webhookAlertLogOf(event: WebhookEvent): string {
-  const { resource } = event;
   return `[paypal] ALERT webhook ${JSON.stringify({
     event_type: event.event_type,
-    resource_id: resource?.id ?? resource?.dispute_id,
-    custom_id: resource?.custom_id ?? resource?.disputed_transactions?.[0]?.custom,
-    amount: resource?.amount,
+    resource_id: field(event, 'id') ?? field(event, 'dispute_id'),
+    custom_id: field(event, 'custom_id') ?? field(event, 'disputed_transactions', 0, 'custom'),
+    amount: field(event, 'amount'),
   })}`;
 }
 
@@ -168,44 +205,42 @@ export function unsignedWebhookLogOf(event: WebhookEvent): string {
   return `[paypal] Webhook dropped: no PayPal signature headers; if PayPal sent it, check that the reverse proxy forwards the paypal-* headers ${loggedEventOf(event)}`;
 }
 
-export function webhookAlertOf(event: WebhookEvent): PayPalAlert {
-  const { resource } = event;
+export function webhookAlertOf(event: WebhookEvent): WebhookAlert {
   return {
     kind: event.event_type ?? '',
-    reference: resource?.id ?? event.id ?? '',
-    ids: alertIdsOf(resource),
-    amount: resource?.amount ?? disputeAmountOf(resource?.dispute_amount),
+    reference: field(event, 'id') ?? event['id'] ?? '',
+    ids: {
+      resource_id: field(event, 'id') ?? field(event, 'dispute_id'),
+      custom_id: field(event, 'custom_id') ?? field(event, 'disputed_transactions', 0, 'custom'),
+      capture_id: field(event, 'disputed_transactions', 0, 'seller_transaction_id'),
+    },
+    amount: field(event, 'amount') ?? disputeAmountOf(field(event, 'dispute_amount')),
   };
 }
 
-function alertIdsOf(resource: WebhookEvent['resource']): PayPalAlert['ids'] {
-  const transaction = resource?.disputed_transactions?.[0];
-  return {
-    resource_id: resource?.id ?? resource?.dispute_id,
-    custom_id: resource?.custom_id ?? transaction?.custom,
-    capture_id: transaction?.seller_transaction_id,
-  };
-}
-
-function disputeAmountOf(amount: Resource['dispute_amount']): Resource['amount'] {
+function disputeAmountOf(amount: unknown): Record<string, unknown> | undefined {
   if (!amount) {
     return undefined;
   }
-  const { currency, ...rest } = amount;
+  const entries: [string, unknown][] = Object.entries(new Object(amount));
+  const currency = entries.find(([key]) => key === 'currency')?.[1];
+  const rest = Object.fromEntries(entries.filter(([key]) => key !== 'currency'));
   return currency === undefined ? rest : { currency_code: currency, ...rest };
 }
 
 export function webhookActionResultOf(event: WebhookEvent): WebhookActionResult {
   const action = ACTIONS.get(event.event_type ?? '');
-  const source = sessionResourceOf(event);
-  const sessionId = source?.custom_id;
-  const value = source?.amount?.value;
+  const unit = event.event_type === 'CHECKOUT.ORDER.APPROVED' ? ['purchase_units', 0] : [];
+  const sessionId = field(event, ...unit, 'custom_id');
+  const value = field(event, ...unit, 'amount', 'value');
   if (!action || !sessionId || !value) {
     return { action: PaymentActions.NOT_SUPPORTED };
   }
-  return { action, data: { session_id: sessionId, amount: MedusaAmount.parse(new BigNumber(value)) } };
-}
-
-function sessionResourceOf(event: WebhookEvent): Resource | undefined {
-  return event.event_type === 'CHECKOUT.ORDER.APPROVED' ? event.resource?.purchase_units?.[0] : event.resource;
+  return {
+    action,
+    data: {
+      session_id: idTextOf(sessionId),
+      amount: BigNumberAsIBigNumber.parse(new BigNumber(bigNumberInputOf(value))),
+    },
+  };
 }

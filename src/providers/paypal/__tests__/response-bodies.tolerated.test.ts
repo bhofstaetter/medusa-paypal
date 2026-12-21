@@ -1,19 +1,17 @@
-import { PaymentActions } from '@medusajs/framework/utils';
+import { BigNumber, PaymentActions } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { authorizedPayments, capturedPayments, createService, order, sessionData, stringMatching } from '../_testing';
 import { PayPalClient, isUnknownToPayPal } from '../lib/paypal-client';
 import { recordedBody, recordedEvent, recordedReply } from './recorded';
+import { SIGNED_HEADERS, capturedData, orderWithRefund, paths } from './response-body-cases';
 import { json, stubPayPal } from './transport-stub';
 import { VERIFIED, brokenAt } from './unrecordable';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const REFUND_0 = ['purchase_units', 0, 'payments', 'refunds', 0];
-const capturedData = sessionData({ capture_id: 'CAP1', authorization_id: 'AUTH1', status: 'COMPLETED' });
-const paths = (stub: ReturnType<typeof stubPayPal>) =>
-  stub.apiRequests().map(({ method, url }) => `${method} ${new URL(url).pathname}`);
 const refundOf = (data: Record<string, unknown>) =>
   createService().service.refundPayment({ amount: 3, data, context: { idempotency_key: 'refund_1' } });
 
@@ -22,13 +20,6 @@ const read = () =>
     schema: z.unknown(),
   });
 const withoutStatus = (body: object) => brokenAt(body, ['status']);
-
-function orderWithRefund() {
-  return brokenAt(order('COMPLETED', capturedPayments), ['purchase_units', 0, 'payments'], {
-    ...capturedPayments,
-    refunds: [recordedBody('authorize-capture-refund', 'get refund')],
-  });
-}
 
 describe('a listed refund that lacks fields the refund lock does not need', () => {
   it('leaves a dispute hold without id out of the refunded amount', async () => {
@@ -76,6 +67,12 @@ describe('an error answer with details the client does not read', () => {
     stubPayPal({ api: [json(brokenAt(unknown.body, ['debug_id'], 15), 404)] });
 
     await expect(read()).rejects.toMatchObject({ message: stringMatching(/\(debug id 15\)$/) });
+  });
+
+  it.each(['', null])('keeps the debug id %j of the answer', async (debugId) => {
+    stubPayPal({ api: [json(brokenAt(unknown.body, ['debug_id'], debugId), 404)] });
+
+    await expect(read()).rejects.toMatchObject({ debugId });
   });
 });
 
@@ -134,24 +131,146 @@ describe('a signed webhook event whose fields have another type than PayPal send
   it('fails the event before it reconciles anything', async () => {
     stubPayPal({ api: [json(VERIFIED)] });
     const { service, emitted, logged } = createService();
-    const event = brokenAt(recordedEvent('PAYMENT.CAPTURE.REFUNDED'), ['resource', 'links'], 'up');
+    const pending = brokenAt(recordedEvent('PAYMENT.CAPTURE.REFUNDED'), ['resource', 'status'], 'PENDING');
+    const event = brokenAt(pending, ['resource', 'links'], 'up');
 
     const result = await service.getWebhookActionAndData({
       data: event,
       rawData: JSON.stringify(event),
-      headers: {
-        'paypal-auth-algo': 'SHA256withRSA',
-        'paypal-cert-url': 'https://api.paypal.com/cert.pem',
-        'paypal-transmission-id': 'tx-1',
-        'paypal-transmission-sig': 'sig',
-        'paypal-transmission-time': '2026-01-01T00:00:00Z',
-      },
+      headers: SIGNED_HEADERS,
     });
 
     expect({ result, emitted, logged }).toEqual({
       result: { action: PaymentActions.FAILED },
       emitted: [],
       logged: [stringMatching(/^\[paypal\] Webhook processing failed: /)],
+    });
+  });
+});
+
+const handleSigned = async (event: Record<string, unknown>, options: Parameters<typeof createService>[0] = {}) => {
+  stubPayPal({ api: [json(VERIFIED)] });
+  const { service, emitted, logged } = createService(options);
+  const result = await service.getWebhookActionAndData({
+    data: event,
+    rawData: JSON.stringify(event),
+    headers: SIGNED_HEADERS,
+  });
+  return { result, emitted, logged };
+};
+const capturedEvent = () => recordedEvent('PAYMENT.CAPTURE.COMPLETED');
+
+describe('a signed webhook event whose fields have a JSON type the event handling does not depend on', () => {
+  it('books a capture whose amount is a number', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['resource', 'amount', 'value'], 10.5));
+
+    expect(outcome).toEqual({
+      result: { action: PaymentActions.SUCCESSFUL, data: { session_id: 'payses_1', amount: new BigNumber(10.5) } },
+      emitted: [],
+      logged: [],
+    });
+  });
+
+  it('books a capture whose status is no text', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['resource', 'status'], 1));
+
+    expect(outcome.result).toEqual({
+      action: PaymentActions.SUCCESSFUL,
+      data: { session_id: 'payses_1', amount: new BigNumber('10.50') },
+    });
+  });
+
+  it('names the session of a capture whose session id is a number', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['resource', 'custom_id'], 7));
+
+    expect(outcome.result).toEqual({
+      action: PaymentActions.SUCCESSFUL,
+      data: { session_id: '7', amount: new BigNumber('10.50') },
+    });
+  });
+
+  it('ignores an event whose type is null', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['event_type'], null));
+
+    expect(outcome).toEqual({ result: { action: PaymentActions.NOT_SUPPORTED }, emitted: [], logged: [] });
+  });
+
+  it('reconciles a refund event whose resource is no object by no id', async () => {
+    const outcome = await handleSigned(brokenAt(recordedEvent('PAYMENT.CAPTURE.REFUNDED'), ['resource'], 'refund'));
+
+    expect(outcome).toEqual({
+      result: { action: PaymentActions.NOT_SUPPORTED },
+      emitted: [{ name: 'paypal.reconcile-session', data: { session_ids: [], paypal_ids: [] } }],
+      logged: [],
+    });
+  });
+
+  it('leaves out of the reconcile request a PayPal id that is a number', async () => {
+    const pending = brokenAt(recordedEvent('PAYMENT.CAPTURE.REFUNDED'), ['resource', 'status'], 'PENDING');
+    const refunded = brokenAt(brokenAt(pending, ['resource', 'id'], 5), ['resource', 'links'], []);
+
+    const outcome = await handleSigned(refunded);
+
+    expect(outcome.emitted).toEqual([{ name: 'paypal.reconcile-session', data: { session_ids: [], paypal_ids: [] } }]);
+  });
+
+  it('alerts with the raw values of a denied capture whose id is no text and whose amount is no object', async () => {
+    const denied = brokenAt(recordedEvent('PAYMENT.CAPTURE.DENIED'), ['resource', 'id'], true);
+
+    const outcome = await handleSigned(brokenAt(denied, ['resource', 'amount'], 'x'));
+
+    expect(outcome.emitted.find(({ name }) => name === 'paypal.alert')?.data).toMatchObject({
+      reference: true,
+      ids: { resource_id: true },
+      amount: 'x',
+    });
+  });
+
+  it('books a capture whose amount value is a Medusa raw amount', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['resource', 'amount', 'value'], { value: '10.50' }));
+
+    expect(outcome.result).toEqual({
+      action: PaymentActions.SUCCESSFUL,
+      data: { session_id: 'payses_1', amount: new BigNumber({ value: '10.50' }) },
+    });
+  });
+
+  it('reads the order of an approval without order id for a deleted session as holding money', async () => {
+    const approved = brokenAt(recordedEvent('CHECKOUT.ORDER.APPROVED'), ['resource', 'id'], null);
+
+    const outcome = await handleSigned(approved, { missingSessions: ['payses_1'] });
+
+    expect(outcome).toEqual({
+      result: { action: PaymentActions.NOT_SUPPORTED },
+      emitted: [],
+      logged: ['[paypal] ALERT deleted-session undefined'],
+    });
+  });
+
+  it('books a capture whose links are no list', async () => {
+    const outcome = await handleSigned(brokenAt(capturedEvent(), ['resource', 'links'], 'up'));
+
+    expect(outcome.result).toEqual({
+      action: PaymentActions.SUCCESSFUL,
+      data: { session_id: 'payses_1', amount: new BigNumber('10.50') },
+    });
+  });
+
+  it('reads the first purchase unit of an approval whose units are keyed by index', async () => {
+    const approved = recordedEvent('CHECKOUT.ORDER.APPROVED');
+    const units = recordedEvent('CHECKOUT.ORDER.APPROVED').resource['purchase_units'];
+
+    const outcome = await handleSigned(
+      brokenAt(
+        approved,
+        ['resource', 'purchase_units'],
+        Object.fromEntries((Array.isArray(units) ? units : []).map((unit, index) => [index, unit])),
+      ),
+    );
+
+    expect(outcome.result).toEqual({
+      action: PaymentActions.AUTHORIZED,
+      data: { session_id: 'payses_1', amount: new BigNumber('10.50') },
     });
   });
 });

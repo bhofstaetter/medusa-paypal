@@ -32,7 +32,6 @@ export const MoneyHoldingOrder = orderSchemaOf(
   {},
 );
 export const UpdatableOrder = z.looseObject({ purchase_units: z.array(z.looseObject({ items })).optional() });
-export const OrderStatus = PayPalOrder.pick({ status: true });
 export const HeldPaymentOrder = orderSchemaOf(PaymentStatus, PaymentStatus, {});
 export const AbandonableOrder = orderSchemaOf(
   PayPalOrderPayment.pick({ status: true, expiration_time: true }).partial({ status: true }),

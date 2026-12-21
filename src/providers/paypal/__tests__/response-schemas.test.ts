@@ -14,7 +14,6 @@ const ORDER_READS: z.ZodType[] = [
   schemas.StatusOrder,
   schemas.MoneyHoldingOrder,
   schemas.UpdatableOrder,
-  schemas.OrderStatus,
   schemas.HeldPaymentOrder,
   schemas.AbandonableOrder,
   schemas.OrderRefunds,

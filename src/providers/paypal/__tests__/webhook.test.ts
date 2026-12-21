@@ -15,7 +15,8 @@ const capture = (): WebhookEvent => recordedEvent('PAYMENT.CAPTURE.COMPLETED');
 // Deliberately malformed: the event without its resource
 const withoutResource = ({ resource: _resource, ...event }: WebhookEvent): WebhookEvent => event;
 const captureWith = (resource: Record<string, unknown>): WebhookEvent => ({ ...capture(), resource });
-const { supplementary_data: _supplementary, ...captureWithoutSupplementary } = capture().resource ?? {};
+const { supplementary_data: _supplementary, ...captureWithoutSupplementary } =
+  recordedEvent('PAYMENT.CAPTURE.COMPLETED').resource;
 
 // A refund event as recorded (REF2 of capture CAP1), with the status and custom_id the case needs
 const refundOf = (status: string, customId: string, eventType = 'PAYMENT.CAPTURE.REFUNDED'): WebhookEvent => {

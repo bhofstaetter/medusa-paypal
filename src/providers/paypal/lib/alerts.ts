@@ -6,3 +6,9 @@ export type PayPalAlert = {
   ids: Record<string, string | null | undefined>;
   amount?: { currency_code?: string | undefined; value?: string | undefined } | null | undefined;
 };
+
+export type WebhookAlert = Pick<PayPalAlert, 'kind'> & {
+  reference: unknown;
+  ids: Record<string, unknown>;
+  amount?: unknown;
+};

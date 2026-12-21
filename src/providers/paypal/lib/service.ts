@@ -27,7 +27,7 @@ import type { z } from '@medusajs/framework/zod';
 
 import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../call-budgets';
 import { PAYPAL_ALERT_EVENT } from './alerts';
-import type { PayPalAlert } from './alerts';
+import type { PayPalAlert, WebhookAlert } from './alerts';
 import { formatAmount } from './amount';
 import { createOrder } from './create-order';
 import { DeletedSessions } from './deleted-sessions';
@@ -83,6 +83,7 @@ import {
   unsignedWebhookLogOf,
   webhookActionResultOf,
   webhookAlertLogOf,
+  idTextOf,
   webhookAlertOf,
   WebhookEvent,
 } from './webhook';
@@ -437,7 +438,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
       orderId: orderIdOfEvent(event),
       declined: false,
     };
-    const paypalHoldsMoney = orderId !== undefined && (await this.holdsMoneyAt(orderId));
+    const paypalHoldsMoney = orderId !== undefined && (await this.holdsMoneyAt(idTextOf(orderId)));
     if (declined && !paypalHoldsMoney) {
       this.logger.info(
         `[paypal] Webhook ${event.event_type} ignored: payment session ${sessionId} was declined and deleted`,
@@ -456,7 +457,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
     return { action: PaymentActions.NOT_SUPPORTED };
   }
 
-  private async emitAlert(alert: PayPalAlert): Promise<void> {
+  private async emitAlert(alert: WebhookAlert): Promise<void> {
     try {
       await this.eventBus.emit({ name: PAYPAL_ALERT_EVENT, data: alert });
     } catch (error) {

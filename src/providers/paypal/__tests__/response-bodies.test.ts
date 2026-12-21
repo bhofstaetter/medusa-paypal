@@ -14,6 +14,7 @@ import {
 import { PayPalClient } from '../lib/paypal-client';
 import { checkWebhookSignature } from '../lib/webhook-signature';
 import { recordedBody, recordedEvent, recordedReply } from './recorded';
+import { SIGNED_HEADERS, capturedData, orderWithRefund, paths } from './response-body-cases';
 import { json, recordedToken, stubPayPal } from './transport-stub';
 import { VERIFIED, brokenAt } from './unrecordable';
 
@@ -28,8 +29,6 @@ const authorized = () => order('APPROVED', authorizedPayments);
 const withoutCaptureId = () => brokenAt(captured(), [...CAPTURE_0, 'id']);
 const withoutAuthorizationId = () => brokenAt(authorized(), [...AUTHORIZATION_0, 'id']);
 const client = () => new PayPalClient('id', 'secret', 'sandbox');
-const paths = (stub: ReturnType<typeof stubPayPal>) =>
-  stub.apiRequests().map(({ method, url }) => `${method} ${new URL(url).pathname}`);
 
 describe('a PayPal answer that does not have the shape the caller reads', () => {
   it('fails the creation of an order without id instead of storing a session without PayPal order', async () => {
@@ -155,13 +154,7 @@ describe('a PayPal answer that does not have the shape the caller reads', () => 
     const result = await service.getWebhookActionAndData({
       data: event,
       rawData: JSON.stringify(event),
-      headers: {
-        'paypal-auth-algo': 'SHA256withRSA',
-        'paypal-cert-url': 'https://api.paypal.com/cert.pem',
-        'paypal-transmission-id': 'tx-1',
-        'paypal-transmission-sig': 'sig',
-        'paypal-transmission-time': '2026-01-01T00:00:00Z',
-      },
+      headers: SIGNED_HEADERS,
     });
 
     expect(result).toEqual({ action: PaymentActions.NOT_SUPPORTED });
@@ -170,15 +163,9 @@ describe('a PayPal answer that does not have the shape the caller reads', () => 
 });
 
 describe('a refund answer that does not have the shape the caller reads', () => {
-  const capturedData = sessionData({ capture_id: 'CAP1', authorization_id: 'AUTH1', status: 'COMPLETED' });
-
   it('refunds nothing when the order lists a refund without id', async () => {
-    const withRefund = brokenAt(captured(), ['purchase_units', 0, 'payments'], {
-      ...capturedPayments,
-      refunds: [recordedBody('authorize-capture-refund', 'get refund')],
-    });
     const stub = stubPayPal({
-      api: [json(brokenAt(withRefund, ['purchase_units', 0, 'payments', 'refunds', 0, 'id']))],
+      api: [json(brokenAt(orderWithRefund(), ['purchase_units', 0, 'payments', 'refunds', 0, 'id']))],
     });
 
     const refunded = createService().service.refundPayment({
@@ -224,15 +211,7 @@ describe('a refund answer that does not have the shape the caller reads', () => 
 describe('a webhook signature answer with a status that is no text', () => {
   it('rejects a verification status that is not text', async () => {
     stubPayPal({ api: [json(brokenAt(VERIFIED, ['verification_status'], 1))] });
-    const headers = {
-      'paypal-auth-algo': 'SHA256withRSA',
-      'paypal-cert-url': 'https://api.paypal.com/cert.pem',
-      'paypal-transmission-id': 'tx-1',
-      'paypal-transmission-sig': 'sig',
-      'paypal-transmission-time': '2026-01-01T00:00:00Z',
-    };
-
-    const checked = checkWebhookSignature(client(), 'WH1', '{}', headers);
+    const checked = checkWebhookSignature(client(), 'WH1', '{}', SIGNED_HEADERS);
 
     await expect(checked).resolves.toBe('rejected');
   });

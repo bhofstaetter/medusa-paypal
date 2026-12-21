@@ -12,6 +12,8 @@ const BASE_URLS: Record<PayPalEnvironment, string> = {
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+const AsString = z.coerce.string();
+
 const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
 // OAuth errors (token endpoint) name themselves in error, REST errors in name and details
@@ -19,14 +21,12 @@ const ErrorBody = z
   .looseObject({
     name: z.unknown().optional(),
     error: z.unknown().optional(),
-    debug_id: z.unknown().optional(),
+    debug_id: z.union([z.string().nullish(), AsString]),
     details: lenient(z.array(z.looseObject({ issue: z.unknown().optional() }).catch({}))),
   })
   .catch({});
 
-const Text = z.coerce.string();
-
-type ErrorDetails = { debugId?: string | undefined; retryAfterMs?: number | undefined };
+type ErrorDetails = { debugId?: string | null | undefined; retryAfterMs?: number | undefined };
 
 const MAX_RETRIES = 2;
 const DEFAULT_LIMITS = { timeoutMs: REQUEST_TIMEOUT_MS, retries: MAX_RETRIES };
@@ -48,7 +48,7 @@ export function pathId(kind: keyof typeof ID_PATTERNS, id: string): string {
 }
 
 export class PayPalApiError extends MedusaError {
-  readonly debugId: string | undefined;
+  readonly debugId: string | null | undefined;
   readonly retryAfterMs: number | undefined;
 
   constructor(
@@ -195,13 +195,13 @@ export class PayPalClient {
     });
     if (!response.ok) {
       const error = ErrorBody.parse(await parseBody(operation, response));
-      const issues = error.details?.flatMap((detail) => (detail.issue ? [Text.parse(detail.issue)] : [])) ?? [];
+      const issues = error.details?.flatMap((detail) => (detail.issue ? [AsString.parse(detail.issue)] : [])) ?? [];
       throw new PayPalApiError(
         operation,
         response.status,
-        issues.length > 0 ? issues : [Text.parse(error.name ?? error.error ?? 'UNKNOWN')],
+        issues.length > 0 ? issues : [AsString.parse(error.name ?? error.error ?? 'UNKNOWN')],
         {
-          debugId: response.headers.get('PayPal-Debug-Id') ?? (error.debug_id ? Text.parse(error.debug_id) : undefined),
+          debugId: response.headers.get('PayPal-Debug-Id') ?? error.debug_id,
           retryAfterMs: retryAfterMsOf(response),
         },
       );

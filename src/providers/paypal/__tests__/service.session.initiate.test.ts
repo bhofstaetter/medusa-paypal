@@ -118,7 +118,6 @@ describe('initiatePayment', () => {
     expect(result.data).not.toHaveProperty('approve_url');
   });
 
-  // The browser goes to whatever the link says, and PayPal's examples only show https://www.(sandbox.)paypal.com/checkoutnow
   it.each([
     'http://www.sandbox.paypal.com/checkoutnow?token=ORDER1',
     'javascript:alert(1)',
