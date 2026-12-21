@@ -12,7 +12,7 @@ import { afterEach, expect, vi } from 'vitest';
 
 import { specViolations } from './__tests__/paypal-spec';
 import { breakdownOf, recordedBody, recordedCapture, recordedEvent } from './__tests__/recorded';
-import { authorizationOf, captureOf, errorBody, orderOf } from './__tests__/unrecordable';
+import { authorizationOf, captureOf, errorBody, orderOf, transactionOf } from './__tests__/unrecordable';
 import { PayPalProviderService } from './lib/service';
 import type { PayPalEnvironment } from './lib/types';
 import { reconcileRequestOf, requiresManualAction, webhookActionResultOf } from './lib/webhook';
@@ -288,3 +288,20 @@ export function payPalRefund(overrides: Record<string, unknown> = {}) {
   );
   return { ...refund, ...overrides };
 }
+
+export const searchRouteOf = (start: string, end: string, page = 1) =>
+  `GET /v1/reporting/transactions?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
+
+export const transactionRowAt = (time: Date, code: string, status: string, info: Record<string, unknown> = {}) => ({
+  transaction_info: {
+    ...transactionOf(code, status),
+    transaction_id: 'TX1',
+    transaction_initiation_date: time.toISOString(),
+    transaction_updated_date: time.toISOString(),
+    transaction_amount: { currency_code: 'EUR', value: '10.00' },
+    ...info,
+  },
+});
+
+export const outcomesOf = (logs: string[]) =>
+  logs.map((entry) => entry.match(/ALERT reconciliation (\S+)/)?.[1] ?? entry.split(' ')[0]);

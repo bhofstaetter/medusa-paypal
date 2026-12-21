@@ -1,7 +1,7 @@
-import type { MedusaContainer } from '@medusajs/framework/types';
+import type { CreateRefundDTO, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 
-import { mockPayPal, recordedBody, recordedReply } from '../src/providers/paypal/_testing';
+import { mockPayPal, recordedBody, recordedReply, searchRouteOf } from '../src/providers/paypal/_testing';
 import { PAYPAL_ORDER_ID, PAYPAL_PROVIDER_ID, eventually, fakePayPal, first, loggedFromNow } from './helpers';
 import { idOnly } from './http';
 
@@ -13,8 +13,6 @@ export const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 *
 export const daysAgo = (days: number) => hoursAgo(days * 24);
 
 export const ORDER_PATH = `GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`;
-const searchRouteOf = (start: string, end: string) =>
-  `GET /v1/reporting/transactions?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=1`;
 export const LAST_7_DAYS_ROUTE = searchRouteOf('2026-01-03T12:00:00Z', '2026-01-10T12:00:00Z');
 export const HISTORY_SLICE_OF_HOUR_12_ROUTE = searchRouteOf('2025-09-28T00:00:00Z', '2025-10-05T12:00:00Z');
 
@@ -23,7 +21,7 @@ export type StoredSession = {
   payment?: {
     capturedAt?: Date;
     canceledAt?: Date;
-    refund?: { amount: number; idempotency_key: string; createdAt: Date };
+    refund?: Required<Pick<CreateRefundDTO, 'amount' | 'idempotency_key'>> & { createdAt: Date };
   };
   order?: { canceledAt?: Date };
 };
@@ -44,11 +42,7 @@ async function storeOrder(container: MedusaContainer, collectionId: string) {
 
 async function authorize(container: MedusaContainer, paypal: PayPal, sessionId: string) {
   paypal.state.status = 'APPROVED';
-  paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
-    paypal.state.status = 'COMPLETED';
-    paypal.state.payments = { authorizations: [paypal.authorization()] };
-    return { status: 201, body: paypal.orderBody() };
-  };
+  paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = paypal.authorizeAnswer;
   return idOnly.parse(await container.resolve(Modules.PAYMENT).authorizePaymentSession(sessionId, {})).id;
 }
 
@@ -95,8 +89,7 @@ async function storePayment(
     .update({ created_at: createdAt, captured_at: capturedAt ?? null, canceled_at: canceledAt ?? null });
 }
 
-// Needs PAYPAL_AUTO_CAPTURE=false: only then does the provider leave a payment authorized
-export async function storeSession(container: MedusaContainer, stored: StoredSession) {
+export async function storeSessionWithManualCapture(container: MedusaContainer, stored: StoredSession) {
   const paypal = fakePayPal();
   const payments = container.resolve(Modules.PAYMENT);
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
@@ -131,9 +124,6 @@ export async function payPalLogsOf(container: MedusaContainer, run: () => Promis
       .map((message) => `${level} ${message}`),
   );
 }
-
-export const outcomesOf = (logs: string[]) =>
-  logs.map((entry) => entry.match(/ALERT reconciliation (\S+)/)?.[1] ?? entry.split(' ')[0]);
 
 export function payPalDuringRun(paypal: Pick<PayPal, 'routes'>, routes: PayPal['routes'] = {}) {
   const searchEmpty = { body: recordedBody('transaction-search', 'search empty') };

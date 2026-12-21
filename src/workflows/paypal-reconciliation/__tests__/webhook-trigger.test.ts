@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedReply, mockPayPal } from '../../../providers/paypal/_testing';
+import { recordedReply, mockPayPal, searchRouteOf } from '../../../providers/paypal/_testing';
 import {
   ENV,
   ORDER_PATH,
@@ -75,15 +75,12 @@ describe('reconciliation on a webhook Medusa does not book', () => {
   });
 });
 
-const searchAt = (start: string, end: string) =>
-  `GET /v1/reporting/transactions?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=1`;
-
 describe('check of the webhook subscription', () => {
   const MIDNIGHT = new Date('2026-01-10T00:00:00Z');
   const WEBHOOK = 'GET /v1/notifications/webhooks/wh';
   const searches = {
-    [searchAt('2026-01-03T00:00:00Z', '2026-01-10T00:00:00Z')]: EMPTY_SEARCH,
-    [searchAt('2025-12-26T12:00:00Z', '2026-01-03T00:00:00Z')]: EMPTY_SEARCH,
+    [searchRouteOf('2026-01-03T00:00:00Z', '2026-01-10T00:00:00Z')]: EMPTY_SEARCH,
+    [searchRouteOf('2025-12-26T12:00:00Z', '2026-01-03T00:00:00Z')]: EMPTY_SEARCH,
   };
   const webhookWith = (names: string[]) => ({
     [WEBHOOK]: { body: { id: 'wh', url: 'https://shop.example/hooks', event_types: names.map((name) => ({ name })) } },

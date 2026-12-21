@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mockPayPal, recordedBody, recordedSearchPage, transactionOf } from '../../../providers/paypal/_testing';
+import { mockPayPal, recordedBody, recordedSearchPage, transactionRowAt } from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -24,17 +24,8 @@ const SESSION = 'payses_1';
 const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
 const OUTSIDE_HOURLY_WINDOWS = HOURS_AGO(OUTSIDE_HOURLY_WINDOWS_HOURS).toISOString();
 
-const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown> = {}) => ({
-  transaction_info: {
-    ...transactionOf(code, status),
-    transaction_id: 'TX1',
-    transaction_initiation_date: HOURS_AGO(3).toISOString(),
-    transaction_updated_date: HOURS_AGO(3).toISOString(),
-    transaction_amount: { currency_code: 'EUR', value: '10.00' },
-    custom_field: SESSION,
-    ...info,
-  },
-});
+const transaction = (code = 'T0006', status = 'S', info: Record<string, unknown> = {}) =>
+  transactionRowAt(HOURS_AGO(3), code, status, { custom_field: SESSION, ...info });
 const paypalOrder = (payments: Parameters<typeof paypalOrderOf>[0]) => ({ body: paypalOrderOf(payments) });
 const captureOf = (status: string) => capture(status, undefined, 3);
 const capturedPayment = (overrides: Record<string, unknown> = {}) =>

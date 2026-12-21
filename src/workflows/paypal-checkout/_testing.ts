@@ -1,3 +1,4 @@
+import type { ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 
 const PAYPAL_PROVIDER_RESOLVE = '@bhofstaetter/medusa-paypal/providers/paypal';
@@ -15,3 +16,18 @@ export const configModuleOf = (...providers: unknown[]) => ({ modules: { payment
 export const configRegistrationOf = (...providers: unknown[]) => ({
   [ContainerRegistrationKeys.CONFIG_MODULE]: configModuleOf(...providers),
 });
+
+export function countingLocking(locking: Pick<ILockingModule, 'execute'>) {
+  const count = { running: 0, most: 0 };
+  const uncounted = locking.execute.bind(locking);
+  const execute: ILockingModule['execute'] = async (keys, job, args) => {
+    count.running++;
+    count.most = Math.max(count.most, count.running);
+    try {
+      return await uncounted(keys, job, args);
+    } finally {
+      count.running--;
+    }
+  };
+  return { count, execute };
+}

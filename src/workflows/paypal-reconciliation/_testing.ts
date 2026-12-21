@@ -7,6 +7,7 @@ import {
   captureOf,
   orderOf,
   refundOf,
+  searchRouteOf,
 } from '../../providers/paypal/_testing';
 import { isRecord } from '../../shared/record';
 import { containerOf } from '../payment-links/_testing';
@@ -14,6 +15,7 @@ import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testi
 import { eventBusOf, inMemoryLocking, rowAt, type Event, type Row } from './__tests__/medusa-modules';
 import type { PayPalOrderState, SessionState } from './lib/types';
 
+export { outcomesOf } from '../../providers/paypal/_testing';
 export { eventBusOf, inMemoryCaching, inMemoryLocking, isLockHeld } from './__tests__/medusa-modules';
 export type { Event } from './__tests__/medusa-modules';
 
@@ -51,11 +53,10 @@ export const sessionStateOf = (overrides: Partial<SessionState> = {}): SessionSt
   ...overrides,
 });
 
-// Transaction Search windows of a run at NOW: the last 7 days, and the history slice of UTC hour 12
-export const searchRoute = (page = 1) =>
-  `GET /v1/reporting/transactions?start_date=2026-01-03T12%3A00%3A00Z&end_date=2026-01-10T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
-export const historyRoute = (page = 1) =>
-  `GET /v1/reporting/transactions?start_date=2025-09-28T00%3A00%3A00Z&end_date=2025-10-05T12%3A00%3A00Z&fields=transaction_info&balance_affecting_records_only=N&page_size=500&page=${page}`;
+const LAST_7_DAYS = ['2026-01-03T12:00:00Z', '2026-01-10T12:00:00Z'] as const;
+const HISTORY_SLICE_OF_HOUR_12 = ['2025-09-28T00:00:00Z', '2025-10-05T12:00:00Z'] as const;
+export const searchRoute = (page = 1) => searchRouteOf(...LAST_7_DAYS, page);
+export const historyRoute = (page = 1) => searchRouteOf(...HISTORY_SLICE_OF_HOUR_12, page);
 export const EMPTY_SEARCH = { body: recordedBody('transaction-search', 'search empty') };
 export const emptyHistory = { [historyRoute()]: EMPTY_SEARCH };
 
@@ -72,6 +73,7 @@ type PaymentFilter = {
 };
 type GraphFilters = {
   created_at?: Range;
+  status?: string;
   id?: string | string[];
   data?: JsonFilter;
   $or?: GraphFilters[];
@@ -123,6 +125,7 @@ function postgresFilterMatcherOf(filters: GraphFilters): (row: Row) => boolean {
     const payment = row.payment as Payment | undefined;
     return (
       (filters.created_at === undefined || inRange(row.created_at, filters.created_at)) &&
+      (filters.status === undefined || row.status === filters.status) &&
       (ids === undefined || ids.has(String(row.id))) &&
       matchesJson(row.data, filters.data) &&
       (alternatives === undefined || alternatives.some((matches) => matches(row))) &&
@@ -417,6 +420,3 @@ export function setup(
   const container = containerOf(registrations);
   return { container, registrations, locking, queries, logs, canceled, events, requests, fetchStub };
 }
-
-export const outcomesOf = (logs: string[]) =>
-  logs.map((entry) => entry.match(/ALERT reconciliation (\S+)/)?.[1] ?? entry.split(' ')[0]);

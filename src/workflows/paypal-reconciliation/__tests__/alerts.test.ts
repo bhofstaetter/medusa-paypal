@@ -279,14 +279,14 @@ describe('paypal.alert events of the reconciliation', () => {
 
   it('emits Transaction Search captures of unknown sessions by session id, as the reconciliation of a session names them, authorizations by transaction id', async () => {
     const { container, events, fetchStub } = setup([], {});
+    const pendingCaptureWithoutReference = transactionOf('T0006', 'P', {
+      transaction_id: 'TXP',
+      custom_field: 'payses_pending',
+      paypal_reference_id: undefined,
+    });
     const transactions = [
       transactionOf('T0006', 'S', { paypal_reference_id: 'ORDER9' }),
-      // A row without reference, as ids shows it
-      transactionOf('T0006', 'P', {
-        transaction_id: 'TXP',
-        custom_field: 'payses_pending',
-        paypal_reference_id: undefined,
-      }),
+      pendingCaptureWithoutReference,
       transactionOf('T1300', 'S', { transaction_id: 'TXAUTH', custom_field: 'payses_other' }),
     ];
     const stub: Fetch = async (url, init) =>

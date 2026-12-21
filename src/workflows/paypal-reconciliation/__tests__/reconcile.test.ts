@@ -1,7 +1,7 @@
 import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { configRegistrationOf } from '../../paypal-checkout/_testing';
+import { configRegistrationOf, countingLocking } from '../../paypal-checkout/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -174,18 +174,8 @@ describe('reconcilePayPalPayments', () => {
     const rows = ids.map((id) => sessionRow({ id }));
     const { container, locking, fetchStub } = setup(rows, { ORDER1: paypalOrder({}) });
     let mostHeld = 0;
-    let running = 0;
-    let mostRunning = 0;
-    const execute = locking.execute.bind(locking);
-    locking.execute = async (keys, job, args) => {
-      running++;
-      mostRunning = Math.max(mostRunning, running);
-      try {
-        return await execute(keys, job, args);
-      } finally {
-        running--;
-      }
-    };
+    const { count, execute } = countingLocking(locking);
+    locking.execute = execute;
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       await letOtherJobsStart();
       mostHeld = Math.max(mostHeld, (await heldLocksOf(locking, lockKeysOf(rows))).length);
@@ -196,7 +186,7 @@ describe('reconcilePayPalPayments', () => {
 
     await Promise.all([reconcilePayPalPayments(container, ENV), ...ids.map((id) => webhook(id))]);
 
-    expect({ mostHeld, mostRunning }).toEqual({ mostHeld: 3, mostRunning: 3 });
+    expect({ mostHeld, mostRunning: count.most }).toEqual({ mostHeld: 3, mostRunning: 3 });
   });
 
   it('says so when a lock of the run is lost or not released after the run', async () => {

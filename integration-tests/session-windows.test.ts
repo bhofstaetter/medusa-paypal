@@ -6,11 +6,12 @@ import { expect, it } from 'vitest';
 
 import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation/lib/reconcile';
 import {
+  outcomesOf,
   payPalRefund,
   payPalTime,
   recordedSearchPage,
   refundOf,
-  transactionOf,
+  transactionRowAt,
 } from '../src/providers/paypal/_testing';
 import { fakePayPal } from './helpers';
 import {
@@ -20,14 +21,12 @@ import {
   ORDER_PATH,
   daysAgo,
   hoursAgo,
-  outcomesOf,
   payPalDuringRun,
   payPalLogsOf,
-  storeSession,
+  storeSessionWithManualCapture,
 } from './stored-sessions';
 import type { StoredSession } from './stored-sessions';
 
-// Read by examples/backend/medusa-config.ts when the runner loads it: an authorized payment stays uncaptured
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
 const ANY_FIELDS: unknown = expect.any(Array);
@@ -44,17 +43,6 @@ const canceledAgo = (days: number, canceledDays: number): StoredSession => ({
 const orderCanceledSince = (hours: number) => ({ order: { canceledAt: hoursAgo(hours) } });
 const withOrder = { order: {} };
 const OUTSIDE_HOURLY_WINDOWS_DAYS = 100 + 5 / 24;
-
-const transactionRow = (code: string, status: string, info: Record<string, unknown>) => ({
-  transaction_info: {
-    ...transactionOf(code, status),
-    transaction_id: 'TX1',
-    transaction_initiation_date: hoursAgo(3).toISOString(),
-    transaction_updated_date: hoursAgo(3).toISOString(),
-    transaction_amount: money('10.00'),
-    ...info,
-  },
-});
 
 medusaIntegrationTestRunner({
   testSuite: ({ getContainer }) => {
@@ -123,7 +111,10 @@ medusaIntegrationTestRunner({
     });
 
     it('alerts a canceled order without refund whose session was paid 40 days ago', async () => {
-      const { paypal } = await storeSession(getContainer(), { ...captured(40), ...orderCanceledSince(2) });
+      const { paypal } = await storeSessionWithManualCapture(getContainer(), {
+        ...captured(40),
+        ...orderCanceledSince(2),
+      });
       paypal.state.payments = { captures: [{ ...paypal.capture(), create_time: payPalTime(daysAgo(40).getTime()) }] };
       payPalDuringRun(paypal);
 
@@ -131,7 +122,11 @@ medusaIntegrationTestRunner({
     });
 
     it('reads the PayPal order of a session both lookups find only once', async () => {
-      const { paypal } = await storeSession(getContainer(), { createdAt: hoursAgo(5), payment: {}, ...withOrder });
+      const { paypal } = await storeSessionWithManualCapture(getContainer(), {
+        createdAt: hoursAgo(5),
+        payment: {},
+        ...withOrder,
+      });
       paypal.state.payments = {};
       const calls = payPalDuringRun(paypal);
 
@@ -163,7 +158,7 @@ medusaIntegrationTestRunner({
       ['a payment of 5 weeks canceled exactly 30 days ago', canceledAgo(35, 30), true],
       ['a payment of 5 weeks canceled 31 days ago', canceledAgo(35, 31), false],
     ])('reads the PayPal order of a session with %s', async ([_name, stored, read]) => {
-      const { paypal } = await storeSession(getContainer(), stored);
+      const { paypal } = await storeSessionWithManualCapture(getContainer(), stored);
       paypal.state.status = 'COMPLETED';
       paypal.state.payments = {};
       const calls = payPalDuringRun(paypal);
@@ -175,11 +170,11 @@ medusaIntegrationTestRunner({
 
     async function reconcileListed(
       stored: Pick<StoredSession, 'payment'>,
-      rowOf: (sessionId: string) => ReturnType<typeof transactionRow>,
+      rowOf: (sessionId: string) => ReturnType<typeof transactionRowAt>,
       paymentsOf: (paypal: ReturnType<typeof fakePayPal>) => object,
       routes: Parameters<typeof payPalDuringRun>[1] = {},
     ) {
-      const { paypal, sessionId } = await storeSession(getContainer(), {
+      const { paypal, sessionId } = await storeSessionWithManualCapture(getContainer(), {
         createdAt: daysAgo(OUTSIDE_HOURLY_WINDOWS_DAYS),
         ...stored,
         ...withOrder,
@@ -204,7 +199,7 @@ medusaIntegrationTestRunner({
       const refund = payPalRefund({ id: 'REF1', amount: money('2.00') });
       const { logs, paths, refunds } = await reconcileListed(
         { payment: { capturedAt } },
-        (custom_field) => transactionRow('T1107', 'S', { transaction_id: 'REF1', custom_field }),
+        (custom_field) => transactionRowAt(hoursAgo(3), 'T1107', 'S', { transaction_id: 'REF1', custom_field }),
         (paypal) => ({
           captures: [{ ...paypal.capture('PARTIALLY_REFUNDED'), create_time: payPalTime(hoursAgo(3).getTime()) }],
           refunds: [refund],
@@ -224,7 +219,7 @@ medusaIntegrationTestRunner({
       const { logs, paths } = await reconcileListed(
         { payment: { capturedAt, refund } },
         () =>
-          transactionRow('T1107', 'D', {
+          transactionRowAt(hoursAgo(3), 'T1107', 'D', {
             transaction_id: 'REF1',
             custom_field: 'medusa-refund.ref_1',
             paypal_reference_id: 'CAP1',
@@ -244,7 +239,11 @@ medusaIntegrationTestRunner({
     it('leaves a row whose reference no session has to the other windows', async () => {
       const { logs, paths } = await reconcileListed(
         { payment: { capturedAt } },
-        () => transactionRow('T1107', 'D', { custom_field: 'medusa-refund.ref_1', paypal_reference_id: 'CAP9' }),
+        () =>
+          transactionRowAt(hoursAgo(3), 'T1107', 'D', {
+            custom_field: 'medusa-refund.ref_1',
+            paypal_reference_id: 'CAP9',
+          }),
         (paypal) => ({ captures: [paypal.capture()] }),
       );
 

@@ -66,7 +66,6 @@ export const rowAt = (row: Row | undefined, field: string) => {
 export const lockKeysOf = (rows: Row[]) => [
   ...new Set([
     'paypal-reconciliation',
-    'cart_1',
     ...rows.flatMap((row) => {
       const payment = rowAt(row, 'payment');
       return [

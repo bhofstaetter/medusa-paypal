@@ -354,6 +354,17 @@ function refundAnswer(call: Call) {
   };
 }
 
+function refundAnswerCountingIds() {
+  let refunds = 0;
+  return (call: Call) => {
+    const answer = refundAnswer(call);
+    refunds += 1;
+    return { ...answer, body: { ...answer.body, id: `REF${refunds}` } };
+  };
+}
+
+const stampedNow = () => ({ create_time: payPalTime(Date.now()), update_time: payPalTime(Date.now()) });
+
 // A recorded webhook event of this type carrying the resource as PayPal holds it for this checkout
 export function webhookEvent(id: string, eventType: string, resource: object) {
   return { ...recordedEvent(eventType), id, resource };
@@ -403,25 +414,25 @@ export function fakePayPal() {
   const routes = checkoutRoutes(state, orderBody);
   const calls = mockPayPalWithoutTransactions(routes);
   const amount = () => state.unit?.amount;
-  // Recorded times lie in the past; PayPal stamps a capture of this checkout now
   const capture = (status = 'COMPLETED') => ({
     ...captureOf(status),
     amount: amount(),
     custom_id: state.unit?.custom_id,
-    create_time: payPalTime(Date.now()),
-    update_time: payPalTime(Date.now()),
+    ...stampedNow(),
   });
   const authorization = () => ({
     ...authorizationAged('AUTH1', 0),
     amount: amount(),
     custom_id: state.unit?.custom_id,
   });
-  // PayPal moves the order to COMPLETED on capture, also when the capture itself stays PENDING
-  const captureWith = (captureStatus: string) => () => {
+  const orderCompletedWhateverStatusOf = (payments: object) => {
     state.status = 'COMPLETED';
-    state.payments = { captures: [capture(captureStatus)] };
+    state.payments = payments;
     return { status: 201, body: orderBody() };
   };
+  const captureWith = (captureStatus: string) => () =>
+    orderCompletedWhateverStatusOf({ captures: [capture(captureStatus)] });
+  const authorizeAnswer = () => orderCompletedWhateverStatusOf({ authorizations: [authorization()] });
   const captureAnswer = () => ({
     ...recordedReply('authorize-capture-refund', 'capture'),
     body: { ...recordedBody<object>('authorize-capture-refund', 'capture'), amount: amount() },
@@ -434,11 +445,13 @@ export function fakePayPal() {
     calls,
     orderBody,
     captureWith,
+    authorizeAnswer,
     amount,
     capture,
     authorization,
     captureAnswer,
     refundAnswer,
+    refundAnswerWithOwnId: refundAnswerCountingIds(),
     captureEvent,
   };
 }
