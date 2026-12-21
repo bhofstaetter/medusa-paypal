@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { orderOf, refundOf } from '../../../providers/paypal/__tests__/unrecordable';
+import { orderOf, refundOf } from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import {
   ENV,

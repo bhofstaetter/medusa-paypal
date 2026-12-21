@@ -1,8 +1,14 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 
-import { recordedBody, recordedReply } from '../../providers/paypal/__tests__/recorded';
-import { authorizationOf, captureOf, orderOf, refundOf } from '../../providers/paypal/__tests__/unrecordable';
+import {
+  recordedBody,
+  recordedReply,
+  authorizationOf,
+  captureOf,
+  orderOf,
+  refundOf,
+} from '../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../paypal-checkout/_testing';
 import type { PayPalOrderState, SessionState } from './lib/types';
 

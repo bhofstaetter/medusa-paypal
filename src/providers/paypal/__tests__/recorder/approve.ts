@@ -6,7 +6,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { chromium } from 'playwright';
 import type { Page } from 'playwright';
 
-import { requiredEnv } from './record';
+import { requiredEnv } from './required-env';
 
 // The buyer's login cookies stay outside the repo, so a full re-record logs in once instead of once per order
 const STATE_FILE =

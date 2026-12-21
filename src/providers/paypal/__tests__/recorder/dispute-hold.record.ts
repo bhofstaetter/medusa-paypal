@@ -1,6 +1,7 @@
 import { it } from 'vitest';
 
-import { recordScenario, requiredEnv } from './record';
+import { recordScenario } from './record';
+import { requiredEnv } from './required-env';
 
 type Order = { purchase_units?: { custom_id?: string }[] };
 type DisputeEvent = { resource?: { dispute_id?: string } };

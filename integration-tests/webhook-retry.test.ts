@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it, vi } from 'vitest';
 
-import { errorBody, VERIFIED } from '../src/providers/paypal/__tests__/unrecordable';
+import { errorBody, VERIFIED } from '../src/providers/paypal/_testing';
 import type { Call } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,

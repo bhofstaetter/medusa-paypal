@@ -69,15 +69,15 @@ webhook is dropped.
 Tests read PayPal answers recorded from the PayPal sandbox in `src/providers/paypal/__tests__/recordings/*.json` through
 `recorded.ts` (by recording and step, or by state such as `recordedCapture('PARTIALLY_REFUNDED')`). States the sandbox
 cannot produce for an order of ours (a `PENDING` capture, a chargeback row, a valid webhook signature) live in
-`unrecordable.ts`, the file for hand-written PayPal answers, each with the reason, most built on a recorded object. A
-test checks every recording for secrets, emails and account ids, and against PayPal's spec snapshot.
-`handwritten-payloads.test.ts` checks single lines for keys of a PayPal payload: an order with purchase units
-(`purchase_units: [{`), a payment list (`captures`, `authorizations` or `refunds: [{ id:`), a webhook event
-(`event_type: 'PAYMENT.`, `CHECKOUT.`, `CUSTOMER.` or `RISK.`), a fee breakdown, a signature answer
-(`verification_status:`) or a Transaction Search row (`transaction_event_code:`). It reads `*.test.ts(x)` and
-`_testing.ts` files under `src/` and `integration-tests/` and every `.ts` file directly in `integration-tests/`, skips
-the folders `recorder`, `recordings` and `spec`, and exempts `recorded.ts`, `unrecordable.ts`, `recordings.test.ts` and
-itself. A payload written without these keys passes it.
+`unrecordable.ts`, the file for hand-written PayPal answers, each with the reason, most built on a recorded object.
+Tests outside the provider import both through `src/providers/paypal/_testing.ts`. A test checks every recording for
+secrets, emails and account ids, and against PayPal's spec snapshot. `handwritten-payloads.test.ts` checks single lines
+for keys of a PayPal payload: an order with purchase units (`purchase_units: [{`), a payment list (`captures`,
+`authorizations` or `refunds: [{ id:`), a webhook event (`event_type: 'PAYMENT.`, `CHECKOUT.`, `CUSTOMER.` or `RISK.`),
+a fee breakdown, a signature answer (`verification_status:`) or a Transaction Search row (`transaction_event_code:`). It
+reads `*.test.ts(x)` and `_testing.ts` files under `src/` and `integration-tests/` and every `.ts` file directly in
+`integration-tests/`, skips the folders `recorder`, `recordings` and `spec`, and exempts `recorded.ts`,
+`unrecordable.ts`, `recordings.test.ts` and itself. A payload written without these keys passes it.
 
 The spec snapshot is PayPal's OpenAPI files in `src/providers/paypal/__tests__/spec/`: orders, payments, webhooks and
 Transaction Search. `SOURCE.json` names the repository, the commit and a SHA-256 hash per file, and

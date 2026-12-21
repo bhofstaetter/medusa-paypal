@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedBody, recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
-import { refundOf, transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
-import { mockPayPal, payPalRefund } from '../../../providers/paypal/_testing';
+import {
+  recordedBody,
+  recordedSearchPage,
+  refundOf,
+  transactionOf,
+  mockPayPal,
+  payPalRefund,
+} from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,

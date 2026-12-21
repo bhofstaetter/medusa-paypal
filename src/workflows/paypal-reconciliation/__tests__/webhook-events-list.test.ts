@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { HANDLED_EVENT_TYPES } from '../../../providers/paypal/lib/webhook';
+import { HANDLED_EVENT_TYPES } from '../../../providers/paypal/_testing';
 import { REQUIRED_WEBHOOK_EVENTS } from '../lib/webhook-subscription';
 
 // Handled by the plugin, deliberately not required of the webhook

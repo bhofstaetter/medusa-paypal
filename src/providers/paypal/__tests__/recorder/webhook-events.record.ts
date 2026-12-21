@@ -1,7 +1,8 @@
 import { it } from 'vitest';
 
 import { checkWebhookSignature } from '../../lib/webhook-signature';
-import { recordScenario, requiredEnv } from './record';
+import { recordScenario } from './record';
+import { requiredEnv } from './required-env';
 
 const FORGED_HEADERS = {
   'paypal-auth-algo': 'SHA256withRSA',

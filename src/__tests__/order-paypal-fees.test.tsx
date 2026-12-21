@@ -4,9 +4,9 @@ import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { breakdownOf, recordedBody, recordedCapture, recordedRefund } from '../../providers/paypal/__tests__/recorded';
-import OrderPaypalFees from '../widgets/order-paypal-fees';
-import { adminI18nIn } from './admin-i18n';
+import { adminI18nIn } from '../admin/__tests__/admin-i18n';
+import OrderPaypalFees from '../admin/widgets/order-paypal-fees';
+import { breakdownOf, recordedBody, recordedCapture, recordedRefund } from '../providers/paypal/_testing';
 
 const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 

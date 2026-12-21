@@ -3,8 +3,8 @@ import { MedusaError, PaymentActions } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
+import { DELETE_LIMITS } from '../call-budgets';
 import { PayPalClient, isUnknownToPayPal } from '../client';
-import { DELETE_LIMITS } from '../lib/call-budgets';
 import PayPalProviderService from '../service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';

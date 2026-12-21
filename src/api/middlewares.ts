@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/frame
 import { z } from '@medusajs/framework/zod';
 import { deletePaymentSessionsWorkflow } from '@medusajs/medusa/core-flows';
 
-import { CHECK_LIMITS } from '../providers/paypal/lib/call-budgets';
+import { CHECK_LIMITS } from '../providers/paypal/call-budgets';
 import { assertStoreSessionIsAllowed, withoutPaymentLinkTokens } from '../workflows/payment-links';
 import {
   REFUND_BUSY_CODE,

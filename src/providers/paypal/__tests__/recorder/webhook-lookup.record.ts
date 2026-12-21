@@ -1,6 +1,7 @@
 import { it } from 'vitest';
 
-import { recordScenario, requiredEnv, settled } from './record';
+import { recordScenario, settled } from './record';
+import { requiredEnv } from './required-env';
 
 // The webhook's URL names the recorder's own host; the repo is public
 const withExampleUrl = (body: unknown) =>

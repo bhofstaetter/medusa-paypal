@@ -1,10 +1,23 @@
 /* oxlint-disable @medusajs/subscriber-default-export-required, @medusajs/subscriber-config-export-required -- test file, not a subscriber; Medusa skips __tests__ */
 import type { MedusaContainer } from '@medusajs/framework/types';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mockPayPal } from '../../providers/paypal/_testing';
 import { setup } from '../../workflows/paypal-notifications/_testing';
+import {
+  HOURS_AGO,
+  NOW,
+  authorization,
+  outcomesOf,
+  paymentRow,
+  paypalOrder,
+  sessionRow,
+  setup as reconciliationSetup,
+  withOrder,
+} from '../../workflows/paypal-reconciliation/_testing';
 import { config as paymentLinkConfig, default as paymentLinkCreated } from '../payment-link-created';
 import { config as paypalAlertConfig, default as paypalAlert } from '../paypal-alert';
+import paypalReconcileSession, { config } from '../paypal-reconcile-session';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -40,5 +53,49 @@ describe('subscribers', () => {
       ['feed', ''],
       ['email', 'ops@example.com'],
     ]);
+  });
+});
+
+const OLD_HOURS = 100 * 24 + 5;
+const OLD = HOURS_AGO(OLD_HOURS).toISOString();
+const ORDER_PATH = 'GET /v2/checkout/orders/ORDER1';
+const voidedAtPayPal = { body: paypalOrder({ authorizations: [authorization('VOIDED', OLD_HOURS)] }) };
+// An old session no hourly window reads: only the webhook or Transaction Search names it
+const oldAuthorized = (overrides: Record<string, unknown> = {}) =>
+  sessionRow({
+    created_at: OLD,
+    status: 'authorized',
+    payment: paymentRow({ created_at: OLD, data: { authorization_id: 'AUTH1' } }),
+    ...withOrder,
+    ...overrides,
+  });
+
+describe('reconciliation on a webhook Medusa does not book', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('listens to the reconcile event of the provider', () => {
+    expect(config.event).toBe('paypal.reconcile-session');
+  });
+
+  it('finds the session by a PayPal id when the event names no session, such as a refund Medusa made', async () => {
+    const world = reconciliationSetup([oldAuthorized()], {});
+    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
+
+    const data = { session_ids: [], paypal_ids: ['REF1', 'AUTH1'] };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- subscribers read only event and container
+    await paypalReconcileSession({
+      event: { name: 'paypal.reconcile-session', data },
+      container: world.container,
+    } as never);
+
+    expect(outcomesOf(world.logs)).toEqual(['authorization-lost-at-paypal']);
   });
 });

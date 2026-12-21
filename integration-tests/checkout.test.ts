@@ -16,7 +16,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
-import { errorBody } from '../src/providers/paypal/__tests__/unrecordable';
+import { errorBody } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,

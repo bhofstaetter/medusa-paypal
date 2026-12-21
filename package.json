@@ -73,7 +73,7 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "lint:typed": "eslint --max-warnings 0 src examples integration-tests",
-    "lint:boundaries": "depcruise . --ignore-known",
+    "lint:boundaries": "depcruise .",
     "lint:names": "node .guardrails/check-export-names.mjs",
     "lint:interface": "depcruise . --output-type json | node .guardrails/check-module-interface.mjs",
     "lint:comments": "node .guardrails/check-comments.mjs",

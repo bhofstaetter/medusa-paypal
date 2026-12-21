@@ -2,6 +2,7 @@ import type { ILockingModule, IPaymentModuleService, Logger, MedusaContainer } f
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows';
 
+import { DELETE_LIMITS } from '../../../providers/paypal/call-budgets';
 import {
   PayPalApiError,
   errorMessageOf,
@@ -11,7 +12,6 @@ import {
   voidAuthorization,
 } from '../../../providers/paypal/client';
 import type { PayPalAlert, PayPalClient, ReconcileRequest } from '../../../providers/paypal/client';
-import { DELETE_LIMITS } from '../../../providers/paypal/lib/call-budgets';
 import {
   emitPayPalAlert,
   executeOnce,

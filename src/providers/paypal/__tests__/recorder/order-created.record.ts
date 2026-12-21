@@ -1,6 +1,7 @@
 import { it } from 'vitest';
 
-import { recordScenario, requiredEnv, sandboxService, settled } from './record';
+import { recordScenario, sandboxService, settled } from './record';
+import { requiredEnv } from './required-env';
 
 const NOT_A_PAYPAL_ORDER = '0000000000000000X';
 

@@ -10,7 +10,7 @@ import {
   DELETE_LIMITS,
   MONEY_POST_LIMITS,
   WEBHOOK_LIMITS,
-} from '../../../providers/paypal/lib/call-budgets';
+} from '../../../providers/paypal/call-budgets';
 import { LOCK_TTL_SECONDS, executeLocked } from '../lib/execute-locked';
 
 afterEach(() => vi.useRealTimers());

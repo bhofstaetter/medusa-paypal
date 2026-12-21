@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
-import { transactionOf as recordedTransactionOf } from '../../../providers/paypal/__tests__/unrecordable';
+import { recordedSearchPage, transactionOf as recordedTransactionOf } from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,

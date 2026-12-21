@@ -8,6 +8,27 @@ import { authorizationOf, captureOf, errorBody, orderOf } from './__tests__/unre
 import PayPalProviderService from './service';
 
 export { specViolations } from './__tests__/paypal-spec';
+export {
+  breakdownOf,
+  recordedBody,
+  recordedCapture,
+  recordedEvent,
+  recordedOrder,
+  recordedRefund,
+  recordedReply,
+  recordedSearchPage,
+} from './__tests__/recorded';
+export {
+  TRANSACTION_SEARCH_NOT_PERMITTED,
+  VERIFIED,
+  authorizationOf,
+  captureOf,
+  disputeOutcomeOf,
+  orderOf,
+  refundOf,
+  transactionOf,
+} from './__tests__/unrecordable';
+export { HANDLED_EVENT_TYPES } from './lib/webhook';
 
 export type Call = { method: string; path: string; headers: Record<string, string>; body: string | undefined };
 type Reply = { status?: number; headers?: Record<string, string>; body?: unknown };

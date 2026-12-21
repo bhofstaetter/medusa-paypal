@@ -24,10 +24,10 @@ import type {
 } from '@medusajs/framework/types';
 import { AbstractPaymentProvider, MedusaError, Modules, PaymentActions } from '@medusajs/framework/utils';
 
+import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from './call-budgets';
 import { PAYPAL_ALERT_EVENT } from './lib/alerts';
 import type { PayPalAlert } from './lib/alerts';
 import { formatAmount } from './lib/amount';
-import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from './lib/call-budgets';
 import { checkoutDetailsOf, orderLinesOf, shippingOf } from './lib/checkout-details';
 import { DeletedSessions } from './lib/deleted-sessions';
 import { errorMessageOf } from './lib/error-message';

@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  authorizationOf,
-  captureOf,
-  orderOf as recordedOrderOf,
-  refundOf,
-} from '../../../providers/paypal/__tests__/unrecordable';
+import { authorizationOf, captureOf, orderOf as recordedOrderOf, refundOf } from '../../../providers/paypal/_testing';
 import { NOW, paymentStateOf, sessionStateOf } from '../_testing';
 import { HEAL_AFTER_MS, classify, refundsToRecordOf } from '../lib/classify';
 import type { PayPalOrderState } from '../lib/types';

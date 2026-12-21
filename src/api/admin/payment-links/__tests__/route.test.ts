@@ -1,7 +1,7 @@
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { paymentLinkRefusal } from '../../../../workflows/payment-links/lib/conflict';
+import { paymentLinkRefusal } from '../../../../workflows/payment-links';
 import { POST } from '../route';
 
 // A plain function instead of vi.fn: vitest fails the test when a vi.fn returns a rejected promise

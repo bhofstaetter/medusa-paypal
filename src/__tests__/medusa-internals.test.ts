@@ -21,7 +21,7 @@ import * as coreFlows from '@medusajs/medusa/core-flows';
 import { describe, expect, it, vi } from 'vitest';
 
 import defineMiddlewares, { RefundRequest } from '../api/middlewares';
-import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/lib/call-budgets';
+import { CALL_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../providers/paypal/call-budgets';
 
 const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRoot = dirname(nodeRequire.resolve('@medusajs/medusa/package.json'));

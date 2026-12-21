@@ -3,7 +3,7 @@ export { formatAmount } from './lib/amount';
 export { errorMessageOf } from './lib/error-message';
 export { heldPaymentOf, holdsNoMoney } from './lib/orders';
 export type { PayPalOptions, PayPalOrder } from './lib/types';
-export { CALL_LIMITS } from './lib/call-budgets';
+export { CALL_LIMITS } from './call-budgets';
 export {
   isDisputeHold,
   isDisputedCapture,

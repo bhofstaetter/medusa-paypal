@@ -1,9 +1,7 @@
 import { MedusaError, Modules } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedReply } from '../../../providers/paypal/__tests__/recorded';
-import { mockPayPal } from '../../../providers/paypal/_testing';
-import paypalReconcileSession, { config } from '../../../subscribers/paypal-reconcile-session';
+import { recordedReply, mockPayPal } from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,
@@ -47,10 +45,6 @@ describe('reconciliation on a webhook Medusa does not book', () => {
     vi.unstubAllGlobals();
   });
 
-  it('listens to the reconcile event of the provider', () => {
-    expect(config.event).toBe('paypal.reconcile-session');
-  });
-
   it('reconciles the named session at once', async () => {
     const world = setup([oldAuthorized()], {});
     const calls = mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
@@ -61,20 +55,6 @@ describe('reconciliation on a webhook Medusa does not book', () => {
       outcomes: ['authorization-lost-at-paypal'],
       calls: ['/v2/checkout/orders/ORDER1', '/v2/checkout/orders/ORDER1'],
     });
-  });
-
-  it('finds the session by a PayPal id when the event names no session, such as a refund Medusa made', async () => {
-    const world = setup([oldAuthorized()], {});
-    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
-
-    const data = { session_ids: [], paypal_ids: ['REF1', 'AUTH1'] };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- subscribers read only event and container
-    await paypalReconcileSession({
-      event: { name: 'paypal.reconcile-session', data },
-      container: world.container,
-    } as never);
-
-    expect(outcomesOf(world.logs)).toEqual(['authorization-lost-at-paypal']);
   });
 
   it('does nothing for ids no session has', async () => {

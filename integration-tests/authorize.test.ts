@@ -3,8 +3,7 @@ import { Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { recordedReply } from '../src/providers/paypal/__tests__/recorded';
-import { authorizationOf } from '../src/providers/paypal/__tests__/unrecordable';
+import { recordedReply, authorizationOf } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   SIGNED_HEADERS,

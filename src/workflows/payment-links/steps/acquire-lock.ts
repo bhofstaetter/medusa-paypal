@@ -1,8 +1,7 @@
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { StepResponse, createStep } from '@medusajs/framework/workflows-sdk';
 
-import { completionLockKeyOf } from '../../paypal-checkout/lib/completion-lock';
-import { acquireLocked, releaseLocked } from '../../paypal-checkout/lib/execute-locked';
+import { acquireLocked, completionLockKeyOf, releaseLocked } from '../../paypal-checkout/locks';
 import { paymentLinkBusy } from '../lib/conflict';
 
 // Medusa's acquireLockStep and releaseLockStep skip in a sub workflow unless executeOnSubWorkflow is set:

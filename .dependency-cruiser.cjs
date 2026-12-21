@@ -59,8 +59,6 @@ const config = boundaries({
   ],
 });
 
-// geparkt (43): not-in-allowed (.dependency-cruiser-known-violations.json, lint:boundaries runs with --ignore-known)
-// geparkt (1): no-circular (.dependency-cruiser-known-violations.json)
 module.exports = {
   ...config,
   forbidden: [

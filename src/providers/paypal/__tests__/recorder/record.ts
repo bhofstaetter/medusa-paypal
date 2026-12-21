@@ -7,6 +7,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { PayPalClient } from '../../lib/paypal-client';
 import PayPalProviderService from '../../service';
 import { approveAsBuyer } from './approve';
+import { requiredEnv } from './required-env';
 import { Sanitizer } from './sanitize';
 import type { Exchange } from './sanitize';
 
@@ -14,14 +15,6 @@ export const RECORDINGS_DIR = join(__dirname, '..', 'recordings');
 const SANDBOX = 'https://api-m.sandbox.paypal.com';
 const KEPT_REQUEST_HEADERS = ['content-type', 'paypal-request-id', 'prefer', 'paypal-mock-response'];
 const KEPT_RESPONSE_HEADERS = ['paypal-debug-id', 'retry-after'];
-
-export function requiredEnv(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, `Recording needs the environment variable ${name}`);
-  }
-  return value;
-}
 
 const pick = (headers: Headers, names: string[]) =>
   Object.fromEntries(names.flatMap((name) => (headers.has(name) ? [[name, headers.get(name) ?? '']] : [])));

@@ -18,9 +18,17 @@ import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
 } from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
-import { recordedBody, recordedEvent, recordedReply } from '../src/providers/paypal/__tests__/recorded';
-import { VERIFIED, captureOf, orderOf } from '../src/providers/paypal/__tests__/unrecordable';
-import { authorizationAged, mockPayPal, payPalTime } from '../src/providers/paypal/_testing';
+import {
+  recordedBody,
+  recordedEvent,
+  recordedReply,
+  VERIFIED,
+  captureOf,
+  orderOf,
+  authorizationAged,
+  mockPayPal,
+  payPalTime,
+} from '../src/providers/paypal/_testing';
 import type { Call } from '../src/providers/paypal/_testing';
 
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';

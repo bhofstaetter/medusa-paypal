@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedBody } from '../../../providers/paypal/__tests__/recorded';
-import { disputeOutcomeOf } from '../../../providers/paypal/__tests__/unrecordable';
+import { recordedBody, disputeOutcomeOf } from '../../../providers/paypal/_testing';
 import {
   ENV,
   HOURS_AGO,

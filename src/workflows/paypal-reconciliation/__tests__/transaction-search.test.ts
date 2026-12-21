@@ -2,13 +2,14 @@ import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { describe, expect, it } from 'vitest';
 
-import { recordedReply, recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
 import {
+  recordedReply,
+  recordedSearchPage,
   TRANSACTION_SEARCH_NOT_PERMITTED,
   authorizationOf,
   transactionOf,
-} from '../../../providers/paypal/__tests__/unrecordable';
-import { mockPayPal as mockRoutes } from '../../../providers/paypal/_testing';
+  mockPayPal as mockRoutes,
+} from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import {
   EMPTY_SEARCH,

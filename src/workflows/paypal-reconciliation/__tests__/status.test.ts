@@ -1,9 +1,12 @@
 import { MedusaError, Modules } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedBody, recordedReply } from '../../../providers/paypal/__tests__/recorded';
-import { TRANSACTION_SEARCH_NOT_PERMITTED } from '../../../providers/paypal/__tests__/unrecordable';
-import { mockPayPal } from '../../../providers/paypal/_testing';
+import {
+  recordedBody,
+  recordedReply,
+  TRANSACTION_SEARCH_NOT_PERMITTED,
+  mockPayPal,
+} from '../../../providers/paypal/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../paypal-checkout/_testing';
 import { EMPTY_SEARCH, HOURS_AGO, NOW, cacheOf, setup } from '../_testing';
 import { payPalStatusOf } from '../index';

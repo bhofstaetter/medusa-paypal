@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { transactionOf as recordedTransactionOf } from '../../../providers/paypal/__tests__/unrecordable';
+import { transactionOf as recordedTransactionOf } from '../../../providers/paypal/_testing';
 import { paymentStateOf, sessionStateOf } from '../_testing';
 import { HEAL_AFTER_MS } from '../lib/classify';
 import { classifyTransactions, isExplainedBy, latestVersionsOf, sessionIdOf } from '../lib/transactions';

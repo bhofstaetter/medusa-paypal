@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
-import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
-import { payPalRefund, specViolations } from '../../../providers/paypal/_testing';
+import { recordedSearchPage, transactionOf, payPalRefund, specViolations } from '../../../providers/paypal/_testing';
 import { NOW, capture, paypalOrder, setup } from '../_testing';
 import { reconcilePayPalPayments } from '../index';
 

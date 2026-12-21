@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedSearchPage } from '../../../providers/paypal/__tests__/recorded';
-import { transactionOf } from '../../../providers/paypal/__tests__/unrecordable';
-import { mockPayPal } from '../../../providers/paypal/_testing';
+import { recordedSearchPage, transactionOf, mockPayPal } from '../../../providers/paypal/_testing';
 import { configRegistrationOf } from '../../paypal-checkout/_testing';
 import {
   ENV,
