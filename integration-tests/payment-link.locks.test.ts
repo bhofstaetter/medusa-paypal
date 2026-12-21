@@ -246,7 +246,6 @@ medusaIntegrationTestRunner({
       await api.post(`/admin/payments/${payment.id}/capture`, {}, { headers });
       const orderId = orderBody.parse(placed.data).order.id;
       await container.resolve(Modules.ORDER).cancel(orderId);
-      // a refund that took the plugin's refund lock would wait for this holder and answer payment_refund_busy after 30 s
       const releaseRefundLock = await holdRefundLock(container, payment.id);
       // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
       const execute = vi.spyOn(container.resolve<ILockingModule>(Modules.LOCKING), 'execute');

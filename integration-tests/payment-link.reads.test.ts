@@ -1,4 +1,9 @@
-import type { IEventBusModuleService, IPaymentModuleService, RemoteQueryFunction } from '@medusajs/framework/types';
+import type {
+  EventBusTypes,
+  IEventBusModuleService,
+  IPaymentModuleService,
+  RemoteQueryFunction,
+} from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
@@ -74,7 +79,7 @@ medusaIntegrationTestRunner({
 
     function emittedAlerts(collectionId: string) {
       const bus = getContainer().resolve<IEventBusModuleService>(Modules.EVENT_BUS);
-      const emitted: { name: string; data: unknown }[] = [];
+      const emitted: Pick<EventBusTypes.Event, 'name' | 'data'>[] = [];
       for (const name of ['paypal.alert', SETTLED_EVENT]) {
         bus.subscribe(name, (event) => Promise.resolve(void emitted.push({ name: event.name, data: event.data })), {
           subscriberId: `test-${name}-${collectionId}`,

@@ -1,3 +1,4 @@
+import type { CreateRefundDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { expect, it } from 'vitest';
 
@@ -16,14 +17,13 @@ function refundAt(id: string, value: string, status = 'COMPLETED'): PayPalRefund
 captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   async function orderRefundedInPayPal(
     refunds: PayPalRefund[],
-    booked: { amount: number; idempotency_key: string }[] = [],
+    booked?: Required<Pick<CreateRefundDTO, 'amount' | 'idempotency_key'>>,
   ) {
     const { paypal, payment, sessionId } = await capturedPayPalOrder(api, store, getContainer());
-    for (const refund of booked) {
-      // oxlint-disable-next-line no-await-in-loop -- overlapping refunds of one payment lose a refund id (exclusive-refund.ts)
+    if (booked) {
       await getContainer()
         .resolve(Modules.PAYMENT)
-        .refundPayment({ payment_id: payment.id, ...refund });
+        .refundPayment({ payment_id: payment.id, ...booked });
     }
     paypal.state.payments = { captures: [paypal.capture('PARTIALLY_REFUNDED')], refunds };
     for (const refund of refunds) {
@@ -94,7 +94,7 @@ captureIntentCheckoutSuite(({ api, getContainer, store }) => {
 
   it('alerts with the excess instead of recording a refund that replaces a booked refund failed at PayPal', async () => {
     const failed = { ...refundAt('R1', '3.00', 'FAILED'), custom_id: 'medusa-refund.refund_0' };
-    const booked = [{ amount: 3, idempotency_key: 'refund_0' }];
+    const booked = { amount: 3, idempotency_key: 'refund_0' };
     const { payment } = await orderRefundedInPayPal([failed, refundAt('R2', '4.00')], booked);
 
     const { events, logged } = await reconcile(1);
@@ -103,7 +103,7 @@ captureIntentCheckoutSuite(({ api, getContainer, store }) => {
       /record(?:ed)? PayPal refund/.test(entry),
     );
     expect({ recorded: await refundsOfPayment(getContainer(), payment.id), attempts, events }).toMatchObject({
-      recorded: booked,
+      recorded: [booked],
       attempts: [],
       events: [
         {

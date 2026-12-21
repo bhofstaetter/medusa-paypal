@@ -11,22 +11,21 @@ import { capturedPayPalOrder, eventsBesidesRowEventsFromNow, refundsOfPayment } 
 const bookedTransactions = z.array(z.object({ order_id: z.string(), reference_id: z.string() }));
 
 captureIntentCheckoutSuite(({ api, getContainer, store }) => {
-  async function canceledOrderWithRefundsMissingInTheOrder(keys: string[]) {
+  async function canceledOrderWithRefundsMissingInTheOrder(key: string, laterKey?: string) {
     const { payment, orderId } = await capturedPayPalOrder(api, store, getContainer());
-    for (const idempotency_key of keys) {
-      // oxlint-disable-next-line no-await-in-loop -- overlapping refunds of one payment lose a refund id (exclusive-refund.ts)
-      await getContainer()
-        .resolve(Modules.PAYMENT)
-        .refundPayment({ payment_id: payment.id, amount: 5, idempotency_key });
-    }
+    const refund = async (idempotency_key: string) =>
+      getContainer().resolve(Modules.PAYMENT).refundPayment({ payment_id: payment.id, amount: 5, idempotency_key });
+    await refund(key);
+    if (laterKey !== undefined) await refund(laterKey);
     await getContainer().resolve(Modules.ORDER).cancel(orderId);
     const refunds = await refundsOfPayment(getContainer(), payment.id);
-    const refundIdOf = (key: string) => first(refunds.filter((refund) => refund.idempotency_key === key)).id;
+    const refundIdOf = (bookedKey: string) =>
+      first(refunds.filter(({ idempotency_key }) => idempotency_key === bookedKey)).id;
     return { payment, orderId, refunds, refundIdOf };
   }
 
   it('refunds the payment of a canceled order, which the route of Medusa refuses (credit line), with the workflow, books only the new refund in the order and answers 200 with the asked fields of the payment', async () => {
-    const { payment, orderId, refunds } = await canceledOrderWithRefundsMissingInTheOrder(['k_old']);
+    const { payment, orderId, refunds } = await canceledOrderWithRefundsMissingInTheOrder('k_old');
     const headers = await loginAsAdmin(api, getContainer());
     const [admin] = await getContainer().resolve(Modules.USER).listUsers();
 
@@ -82,7 +81,7 @@ captureIntentCheckoutSuite(({ api, getContainer, store }) => {
       [],
     ],
   ])('%s', async (_name, booked, emitted) => {
-    const { payment, orderId, refundIdOf } = await canceledOrderWithRefundsMissingInTheOrder(['k_other', 'k_old']);
+    const { payment, orderId, refundIdOf } = await canceledOrderWithRefundsMissingInTheOrder('k_other', 'k_old');
     if (booked) {
       await getContainer()
         .resolve(Modules.ORDER)

@@ -12,6 +12,7 @@ import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flow
 import { onTestFinished } from 'vitest';
 
 import { first } from './helpers';
+import { idOnly } from './http';
 
 export async function orderWithOpenCollection(
   container: MedusaContainer,
@@ -42,6 +43,16 @@ export async function sessionOf(
     await payment.updatePaymentSession({ ...input, id, status });
   }
   return id;
+}
+
+const orderCollections = z.array(z.looseObject({ payment_collections: z.array(idOnly.nullable()).nullish() }));
+
+export async function collectionIdsOfOrder(container: MedusaContainer, orderId: string) {
+  const { data } = await container
+    .resolve(ContainerRegistrationKeys.QUERY)
+    .graph({ entity: 'order', fields: ['payment_collections.id'], filters: { id: orderId } });
+  const [order] = orderCollections.parse(data);
+  return (order?.payment_collections ?? []).map((collection) => collection?.id);
 }
 
 const loggedWrites = z.object({ rows: z.array(z.object({ seq: z.number(), event: z.string() })) });

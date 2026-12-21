@@ -72,14 +72,17 @@ export async function linkOrder(container: MedusaContainer, collectionId: string
   return order.id;
 }
 
-// By SQL: Medusa's cancel workflow would cancel the payment as well
-export async function paymentOfCanceledOrder(container: MedusaContainer, metadata: Record<string, unknown> = {}) {
-  const authorized = await authorizedPayment(container, metadata);
-  const orderId = await linkOrder(container, authorized.collectionId);
+async function cancelOrderKeepingPayment(container: MedusaContainer, orderId: string) {
   await container
     .resolve(ContainerRegistrationKeys.PG_CONNECTION)('order')
     .where({ id: orderId })
     .update({ status: 'canceled', canceled_at: hoursAgo(2) });
+}
+
+export async function paymentOfCanceledOrder(container: MedusaContainer, metadata: Record<string, unknown> = {}) {
+  const authorized = await authorizedPayment(container, metadata);
+  const orderId = await linkOrder(container, authorized.collectionId);
+  await cancelOrderKeepingPayment(container, orderId);
   return { ...authorized, orderId };
 }
 

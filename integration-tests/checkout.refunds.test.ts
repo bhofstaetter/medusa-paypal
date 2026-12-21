@@ -258,13 +258,7 @@ captureIntentCheckoutSuite(({ api, getContainer, store }) => {
     await startPayPalSession(api, store, cartId);
     paypal.state.status = 'APPROVED';
     paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-    let refunds = 0;
-    const refundAnswerWithOwnId = (call: Call) => {
-      const answer = paypal.refundAnswer(call);
-      refunds += 1;
-      return { ...answer, body: { ...answer.body, id: `REF${refunds}` } };
-    };
-    paypal.routes['POST /v2/payments/captures/CAP1/refund'] = refundAnswerWithOwnId;
+    paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswerWithOwnId;
     const placed = await completeCart(api, store, cartId);
     const payment = await paymentOfCart(getContainer(), cartId);
     const { order: placedOrder } = orderBody.parse(placed.data);

@@ -1,5 +1,5 @@
 import type { ILockingModule, IPaymentModuleService } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
+import { Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { capturePaymentWorkflowId, createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
@@ -17,17 +17,19 @@ import {
   startPayPalSession,
 } from './helpers';
 import { apiOf, idOnly, medusaErrorBody, orderBody, paymentCollectionBody, paymentLinkBody } from './http';
+import { collectionIdsOfOrder, sessionOf } from './payment-link-order';
 
 const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });
 const answerOf = (error: unknown) => rejected.parse(error).response;
-const orderCollections = z.array(z.looseObject({ payment_collections: z.array(idOnly.nullable()).nullish() }));
 const draftOrderBody = z.looseObject({ draft_order: idOnly });
 const cartCollection = z.looseObject({ cart: z.looseObject({ payment_collection: z.unknown() }) });
 
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
-    async function orderWithForeignSession(statusFromAsyncProviderWebhook?: PaymentSessionStatus) {
+    async function orderWithForeignSession(
+      statusFromAsyncProviderWebhook: PaymentSessionStatus = PaymentSessionStatus.PENDING,
+    ) {
       const container = getContainer();
       const store = await seedStore(container);
       const customer = await loginAsCustomer(api, store);
@@ -43,21 +45,11 @@ medusaIntegrationTestRunner({
       } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: 20 } });
       const collectionId = collection?.id ?? '';
       const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT);
-      const sessionOfStorefrontWithOtherProvider = await payment.createPaymentSession(collectionId, {
+      await sessionOf(container, collectionId, {
         provider_id: 'pp_system_default',
-        currency_code: 'eur',
+        status: statusFromAsyncProviderWebhook,
         amount: 20,
-        data: {},
       });
-      if (statusFromAsyncProviderWebhook) {
-        await payment.updatePaymentSession({
-          id: sessionOfStorefrontWithOtherProvider.id,
-          currency_code: 'eur',
-          amount: 20,
-          data: {},
-          status: statusFromAsyncProviderWebhook,
-        });
-      }
       const created = await api
         .post('/admin/payment-links', { order_id: orderId }, { headers: await loginAsAdmin(api, container) })
         .catch(answerOf);
@@ -99,14 +91,6 @@ medusaIntegrationTestRunner({
       return { ...link, paypal, payment, session: session ?? { id: '' } };
     }
 
-    async function collectionIdsOfOrder(orderId: string) {
-      const { data } = await getContainer()
-        .resolve(ContainerRegistrationKeys.QUERY)
-        .graph({ entity: 'order', fields: ['payment_collections.id'], filters: { id: orderId } });
-      const [order] = orderCollections.parse(data);
-      return (order?.payment_collections ?? []).map((collection) => collection?.id);
-    }
-
     it('refuses to delete a payment-link collection while PayPal holds the money of a capture whose answer was lost, which Medusa would unlink from its order unchecked', async () => {
       const { store, headers, collectionId, token, orderId, paypal } = await paymentLinkWithStartedPayPalPayment();
       const capture = paypal.captureWith('COMPLETED');
@@ -135,7 +119,7 @@ medusaIntegrationTestRunner({
             'PayPal already holds a payment for this payment collection, so it cannot be deleted. Wait until Medusa records the payment (the buyer completes the payment link again or PayPal sends its webhook)',
         },
       ]);
-      expect(await collectionIdsOfOrder(orderId)).toContain(collectionId);
+      expect(await collectionIdsOfOrder(getContainer(), orderId)).toContain(collectionId);
     });
 
     it('refuses to create a payment collection through the admin route', async () => {
@@ -162,12 +146,12 @@ medusaIntegrationTestRunner({
         validateStatus: () => true,
       });
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      const whileLocked = await collectionIdsOfOrder(orderId);
+      const whileLocked = await collectionIdsOfOrder(getContainer(), orderId);
       await locking.release(key, { ownerId: 'completion' });
       const deleted = await deleting;
 
       expect([whileLocked.includes(collectionId), deleted.status]).toEqual([true, 200]);
-      expect(await collectionIdsOfOrder(orderId)).not.toContain(collectionId);
+      expect(await collectionIdsOfOrder(getContainer(), orderId)).not.toContain(collectionId);
     });
 
     it('refuses to authorize the PayPal session of a payment link through the admin order route, as PayPal never reports pending_authorization', async () => {

@@ -1,9 +1,14 @@
-import type { EventBusTypes, IEventBusModuleService, MedusaContainer } from '@medusajs/framework/types';
+import type {
+  CreateRefundDTO,
+  EventBusTypes,
+  IEventBusModuleService,
+  MedusaContainer,
+  RefundDTO,
+} from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { onTestFinished } from 'vitest';
 
-import type { Call } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -29,12 +34,7 @@ export async function capturedPayPalOrder(api: Api, store: Store, container: Med
   paypal.state.status = 'APPROVED';
   paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
   const placed = await completeCart(api, store, cartId);
-  let refunds = 0;
-  paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call: Call) => {
-    const answer = paypal.refundAnswer(call);
-    refunds += 1;
-    return { ...answer, body: { ...answer.body, id: `REF${refunds}` } };
-  };
+  paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswerWithOwnId;
   return {
     paypal,
     sessionId: session.id,
@@ -53,7 +53,10 @@ const storedRefunds = z.array(
         idempotency_key: z.string().nullable(),
         created_by: z.string().nullable(),
         note: z.string().nullable(),
-      }),
+      }) satisfies z.ZodType<
+        Pick<RefundDTO, 'id' | 'amount' | 'idempotency_key' | 'note'> &
+          Pick<CreateRefundDTO, 'payment_id'> & { created_by: RefundDTO['created_by'] | null }
+      >,
     ),
   }),
 );

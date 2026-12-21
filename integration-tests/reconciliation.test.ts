@@ -1,4 +1,9 @@
-import type { ICachingModuleService, IEventBusModuleService, ILockingModule } from '@medusajs/framework/types';
+import type {
+  EventBusTypes,
+  ICachingModuleService,
+  IEventBusModuleService,
+  ILockingModule,
+} from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
@@ -152,10 +157,9 @@ medusaIntegrationTestRunner({
         .update({ reference: referenceOfTheCaptureOnTheOrder });
       expect(booked).toBe(1);
       paypal.state.payments = { captures: [{ ...paypal.capture(), create_time: payPalTime(fiveHoursAgo.getTime()) }] };
-      const events: { name: string; data: unknown }[] = [];
+      const events: Pick<EventBusTypes.Event, 'name' | 'data'>[] = [];
       const eventBus = container.resolve<IEventBusModuleService>(Modules.EVENT_BUS);
-      const subscriber = ({ name, data }: { name: string; data: unknown }) =>
-        Promise.resolve(void events.push({ name, data }));
+      const subscriber = ({ name, data }: EventBusTypes.Event) => Promise.resolve(void events.push({ name, data }));
       const context = { subscriberId: 'test-events-of-the-run' };
       eventBus.subscribe('*', subscriber, context);
       onTestFinished(() => eventBus.unsubscribe('*', subscriber, context));

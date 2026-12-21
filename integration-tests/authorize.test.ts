@@ -29,7 +29,6 @@ import {
 import { apiOf, completionBody, orderBody } from './http';
 import { recordedQueryOf } from './recorded-query';
 
-// Read by examples/backend/medusa-config.ts when the runner loads it: PayPal orders get intent AUTHORIZE
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
 const AMOUNT_EUR = 110;
@@ -49,18 +48,17 @@ async function storeCollectionOf(container: MedusaContainer, orderId: string, pr
     [Modules.ORDER]: { order_id: orderId },
     [Modules.PAYMENT]: { payment_collection_id: collection.id },
   });
-  const sessionIds: string[] = [];
-  for (const provider_id of providerIds) {
-    // oxlint-disable-next-line no-await-in-loop -- one session after the other, their order names them in the test
-    const session = await payments.createPaymentSession(collection.id, {
-      provider_id,
-      currency_code: 'eur',
-      amount: AMOUNT_EUR,
-      data: {},
-    });
-    sessionIds.push(session.id);
-  }
-  return { collectionId: collection.id, sessionIds };
+  const sessions = await Promise.all(
+    providerIds.map(async (provider_id) =>
+      payments.createPaymentSession(collection.id, {
+        provider_id,
+        currency_code: 'eur',
+        amount: AMOUNT_EUR,
+        data: {},
+      }),
+    ),
+  );
+  return { collectionId: collection.id, sessionIds: sessions.map(({ id }) => id) };
 }
 
 async function storeReturn(container: MedusaContainer) {
@@ -80,11 +78,7 @@ medusaIntegrationTestRunner({
       const created: unknown = JSON.parse(paypal.calls[0]?.body ?? '{}');
       expect(z.object({ intent: z.string() }).parse(created).intent).toBe('AUTHORIZE');
       paypal.state.status = 'APPROVED';
-      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
-        paypal.state.status = 'COMPLETED';
-        paypal.state.payments = { authorizations: [paypal.authorization()] };
-        return { status: 201, body: paypal.orderBody() };
-      };
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = paypal.authorizeAnswer;
       const completed = await completeCart(api, store, cartId);
       expect([completed.status, completionBody.parse(completed.data).type]).toEqual([200, 'order']);
       const authorized = await paymentOfCart(getContainer(), cartId);
@@ -110,11 +104,7 @@ medusaIntegrationTestRunner({
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
-      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
-        paypal.state.status = 'COMPLETED';
-        paypal.state.payments = { authorizations: [paypal.authorization()] };
-        return { status: 201, body: paypal.orderBody() };
-      };
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = paypal.authorizeAnswer;
       paypal.routes['POST /v2/payments/authorizations/AUTH1/void'] = () => recordedReply('void-authorization', 'void');
       const placed = await completeCart(api, store, cartId);
       const alerts: unknown[] = [];
@@ -165,11 +155,7 @@ medusaIntegrationTestRunner({
       const cartId = await createCart(api, store);
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
-      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
-        paypal.state.status = 'COMPLETED';
-        paypal.state.payments = { authorizations: [paypal.authorization()] };
-        return { status: 201, body: paypal.orderBody() };
-      };
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = paypal.authorizeAnswer;
       expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
       const alerts: unknown[] = [];
       getContainer()
@@ -198,11 +184,7 @@ medusaIntegrationTestRunner({
       const order = await storeOrder(container);
       const { sessionIds } = await storeCollectionOf(container, order.id, [PAYPAL_PROVIDER_ID]);
       paypal.state.status = 'APPROVED';
-      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = () => {
-        paypal.state.status = 'COMPLETED';
-        paypal.state.payments = { authorizations: [paypal.authorization()] };
-        return { status: 201, body: paypal.orderBody() };
-      };
+      paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/authorize`] = paypal.authorizeAnswer;
       paypal.routes['POST /v2/payments/authorizations/AUTH1/capture'] = paypal.captureAnswer;
       const payments = container.resolve(Modules.PAYMENT);
       await payments.authorizePaymentSession(first(sessionIds), {});

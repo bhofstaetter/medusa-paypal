@@ -32,7 +32,6 @@ function deferred() {
   return { promise, resolve: () => resolve?.() };
 }
 
-// A real payment link workflow step holds the lock of the collection until the returned function releases it
 export async function holdPaymentLinkLock(container: MedusaContainer, paymentCollectionId: string) {
   const entered = deferred();
   const gate = deferred();

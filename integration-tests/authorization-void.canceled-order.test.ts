@@ -15,7 +15,6 @@ import {
 } from './authorization-void-rows';
 import { PAYPAL_ORDER_ID } from './helpers';
 
-// Read by examples/backend/medusa-config.ts when the runner loads it: PayPal orders get intent AUTHORIZE
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
 const sqlOf = (container: MedusaContainer) => container.resolve(ContainerRegistrationKeys.PG_CONNECTION);

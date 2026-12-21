@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { authorizationOf, stringMatching } from '../src/providers/paypal/_testing';
+import { authorizationOf, outcomesOf, stringMatching } from '../src/providers/paypal/_testing';
 import {
   ANY_DATE,
   ONE_VOID,
@@ -32,7 +32,6 @@ import {
 } from './helpers';
 import { apiOf, completionBody } from './http';
 
-// Read by examples/backend/medusa-config.ts when the runner loads it: PayPal orders get intent AUTHORIZE
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
 const OUTSIDE_HOURLY_WINDOWS_HOURS = 100 * 24 + 5;
@@ -221,7 +220,7 @@ medusaIntegrationTestRunner({
 
       const logged = loggedFromNow();
 
-      const { kinds } = await reportsDuring(container, async () => {
+      const { kinds, logs } = await reportsDuring(container, async () => {
         await container.resolve<IEventBusModuleService>(Modules.EVENT_BUS).emit({
           name: 'paypal.reconcile-session',
           data: { session_ids: [], paypal_ids: ['REF1', 'AUTH1'] },
@@ -236,7 +235,10 @@ medusaIntegrationTestRunner({
         await untilRunEnds();
       });
 
-      expect(kinds).toEqual(['authorization-lost-at-paypal']);
+      expect({ kinds, outcomes: outcomesOf(logs) }).toEqual({
+        kinds: ['authorization-lost-at-paypal'],
+        outcomes: ['authorization-lost-at-paypal'],
+      });
     });
   },
 });

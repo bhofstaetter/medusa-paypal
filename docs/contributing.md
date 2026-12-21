@@ -33,7 +33,7 @@ tests read Medusa's `dist` files on purpose.
 `pnpm run test` is `vitest run --coverage && vitest run --root storefront && vitest run --root examples/storefront`. The
 first run fails when lines, functions, branches or statements are covered below 90 % (`vitest.config.mts`). Each run
 ends with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on
-2026-12-20: 2048, 25 and 58). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
+2026-12-21: 2430, 25 and 65). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
 other runs) names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines
 than tests run.
 
@@ -63,9 +63,9 @@ With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflo
 several backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking
 provider instead of the in-memory one. The CI runs the test files `payment-link*` and `reconciliation` once more with it
 (a step before the `webhook-retry` step); two tests there (a lock row of a dead owner, the lock of the payment link) are
-written for that provider. Otherwise the switch is not set. The test files then run one after another. `webhook-retry`
-checks with Redis that Medusa runs a failed webhook again and the order is placed once, and without Redis that the
-webhook is dropped.
+written for that provider. Otherwise the switch is not set. With `REDIS_URL` the test files run one after another,
+without it up to 8 at a time. `webhook-retry` checks with Redis that Medusa runs a failed webhook again and the order is
+placed once, and without Redis that the webhook is dropped.
 
 ## Recorded PayPal answers
 

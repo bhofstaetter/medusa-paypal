@@ -1,6 +1,6 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
-import type { IEventBusModuleService } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
+import type { IEventBusModuleService, MedusaContainer } from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
@@ -11,12 +11,42 @@ import {
   createCart,
   eventually,
   fakePayPal,
+  first,
   loggedFromNow,
   runReconciliationJob,
   seedStore,
   startPayPalSession,
 } from './helpers';
 import { apiOf } from './http';
+import { locksAndRowChangesInOrder, orderWithOpenCollection, sessionOf } from './payment-link-order';
+
+const WRITTEN_AT = new Date('2026-01-02T03:04:05Z');
+const amountOf = (value: number) => ({ amount: value, raw_amount: { value: String(value), precision: 20 } });
+
+async function refundedPaymentOfOrder(container: MedusaContainer) {
+  const payments = container.resolve(Modules.PAYMENT);
+  const { orderId, collectionId } = await orderWithOpenCollection(container, 20);
+  const sessionId = await sessionOf(container, collectionId, {
+    provider_id: 'pp_system_default',
+    status: PaymentSessionStatus.PENDING,
+    amount: 20,
+  });
+  await payments.authorizePaymentSession(sessionId, {});
+  const { id: paymentId } = first(await payments.listPayments({ payment_session_id: sessionId }));
+  const { captures } = await payments.capturePayment({ payment_id: paymentId });
+  await payments.refundPayment({ payment_id: paymentId, amount: 5 });
+  const captureId = first(captures ?? []).id;
+  await container.resolve(Modules.ORDER).addOrderTransactions({
+    order_id: orderId,
+    amount: 20,
+    currency_code: 'eur',
+    reference: 'capture',
+    reference_id: captureId,
+  });
+  const storedPayment = async () =>
+    first(await payments.listPayments({ id: paymentId }, { relations: ['captures', 'refunds'] }));
+  return { payments, orderId, collectionId, sessionId, paymentId, captureId, storedPayment };
+}
 
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
@@ -144,6 +174,103 @@ medusaIntegrationTestRunner({
 
       expect(new Set(booked)).toStrictEqual(new Set(transactionIds));
       expect(booked).not.toStrictEqual([]);
+    });
+
+    const sql = () => getContainer().resolve(ContainerRegistrationKeys.PG_CONNECTION);
+
+    it('reads created_at and status of a session from the table payment_session (authorization-void.test.ts, authorize.test.ts, reconciliation.test.ts, stored-sessions.ts)', async () => {
+      const { payments, sessionId } = await refundedPaymentOfOrder(getContainer());
+
+      await sql()('payment_session').where({ id: sessionId }).update({ created_at: WRITTEN_AT, status: 'error' });
+
+      expect(await payments.retrievePaymentSession(sessionId)).toMatchObject({
+        created_at: WRITTEN_AT,
+        status: 'error',
+      });
+    });
+
+    it('reads the status of a collection from the table payment_collection (authorize.test.ts)', async () => {
+      const { payments, collectionId } = await refundedPaymentOfOrder(getContainer());
+
+      await sql()('payment_collection').where({ id: collectionId }).update({ status: 'canceled' });
+
+      expect(await payments.retrievePaymentCollection(collectionId)).toMatchObject({ status: 'canceled' });
+    });
+
+    it('fires a row trigger when the module updates a row of payment_collection and deletes one of payment_session (payment-link-order.ts)', async () => {
+      const container = getContainer();
+      const payments = container.resolve(Modules.PAYMENT);
+      const { collectionId } = await orderWithOpenCollection(container, 20);
+      const sessionId = await sessionOf(container, collectionId, {
+        provider_id: 'pp_system_default',
+        status: PaymentSessionStatus.PENDING,
+        amount: 20,
+      });
+      const { allEvents } = await locksAndRowChangesInOrder(container);
+
+      await payments.updatePaymentCollections(collectionId, { metadata: { w4_marker: 'set' } });
+      await payments.deletePaymentSession(sessionId);
+
+      expect(await allEvents()).toStrictEqual(['write token', `delete ${sessionId}`]);
+    });
+
+    it('reads created_at, captured_at and canceled_at of a payment from the table payment and misses a deleted row (authorization-void.canceled-order.test.ts, authorization-void.test.ts, reconciliation.test.ts, stored-sessions.ts)', async () => {
+      const { payments, paymentId, storedPayment } = await refundedPaymentOfOrder(getContainer());
+      const written = { created_at: WRITTEN_AT, captured_at: WRITTEN_AT, canceled_at: WRITTEN_AT };
+
+      await sql()('payment').where({ id: paymentId }).update(written);
+
+      expect(await storedPayment()).toMatchObject(written);
+      await sql()('payment').where({ id: paymentId }).del();
+      expect(await payments.listPayments({ id: paymentId })).toStrictEqual([]);
+    });
+
+    it('reads the captures of a payment from the table capture, whose amount is stored in amount and raw_amount (authorization-void.canceled-order.test.ts, checkout.refunds.from-paypal.test.ts, reconciliation.test.ts, stored-sessions.ts)', async () => {
+      const { paymentId, captureId, storedPayment } = await refundedPaymentOfOrder(getContainer());
+
+      await sql()('capture')
+        .where({ payment_id: paymentId })
+        .update({ ...amountOf(1), created_at: WRITTEN_AT });
+      await sql()('capture').insert({
+        id: 'capt_1',
+        payment_id: paymentId,
+        ...amountOf(2),
+        created_at: WRITTEN_AT,
+      });
+
+      const { captures } = await storedPayment();
+      expect(captures?.toSorted((a, b) => Number(a.amount) - Number(b.amount))).toMatchObject([
+        { id: captureId, amount: 1, created_at: WRITTEN_AT },
+        { id: 'capt_1', amount: 2, created_at: WRITTEN_AT },
+      ]);
+    });
+
+    it('reads created_at of a refund from the table refund (stored-sessions.ts)', async () => {
+      const { paymentId, storedPayment } = await refundedPaymentOfOrder(getContainer());
+
+      await sql()('refund').where({ payment_id: paymentId }).update({ created_at: WRITTEN_AT });
+
+      expect((await storedPayment()).refunds).toMatchObject([{ amount: 5, created_at: WRITTEN_AT }]);
+    });
+
+    it('reads status and canceled_at of an order from the table order (authorization-void-rows.ts, authorization-void.canceled-order.test.ts, stored-sessions.ts)', async () => {
+      const { orderId } = await refundedPaymentOfOrder(getContainer());
+
+      await sql()('order').where({ id: orderId }).update({ status: 'canceled', canceled_at: WRITTEN_AT });
+
+      expect(await getContainer().resolve(Modules.ORDER).retrieveOrder(orderId)).toMatchObject({
+        status: 'canceled',
+        canceled_at: WRITTEN_AT,
+      });
+    });
+
+    it('reads the reference of a transaction from the table order_transaction, where reference_id is the capture (reconciliation.test.ts)', async () => {
+      const { orderId, captureId } = await refundedPaymentOfOrder(getContainer());
+
+      await sql()('order_transaction').where({ reference_id: captureId }).update({ reference: 'refund' });
+
+      const booked = await getContainer().resolve(Modules.ORDER).listOrderTransactions({ order_id: orderId });
+      expect(booked).toMatchObject([{ reference: 'refund', reference_id: captureId }]);
     });
   },
 });

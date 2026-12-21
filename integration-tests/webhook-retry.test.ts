@@ -90,7 +90,6 @@ medusaIntegrationTestRunner({
       const logged = loggedFromNow();
       const { paypal, cartId } = await approvedWhileSignatureCheckIsDownForOneRun();
 
-      // Medusa's local event bus logs the thrown error and ends there
       await eventually(() =>
         Promise.resolve(
           logged('error').some((message) => message.includes('payment.webhook_received')) ? true : undefined,
