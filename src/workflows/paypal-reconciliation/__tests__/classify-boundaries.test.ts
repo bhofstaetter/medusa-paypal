@@ -229,7 +229,7 @@ describe('classify refunds booked in Medusa', () => {
     ['stays quiet about', 'for 15 minutes', 15 * MINUTE, []],
     ['reports', 'for more than 15 minutes', 15 * MINUTE + 1, ['refund-missing-at-paypal']],
   ])('%s a refund Medusa has been waiting for %s', (_verb, _name, ageMs, findings) => {
-    const payment = paymentStateOf({ refunded_amount: 10, refund_pending_since: agoMs(ageMs) });
+    const payment = paymentStateOf({ refunded_amount: 10, latest_pending_refund_at: agoMs(ageMs) });
 
     expect(classify(sessionStateOf({ payment }), orderOf({ captures: [capture] }), NOW)).toEqual(findings);
   });

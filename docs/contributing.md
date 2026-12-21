@@ -33,7 +33,7 @@ tests read Medusa's `dist` files on purpose.
 `pnpm run test` is `vitest run --coverage && vitest run --root storefront && vitest run --root examples/storefront`. The
 first run fails when lines, functions, branches or statements are covered below 90 % (`vitest.config.mts`). Each run
 ends with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on
-2026-12-22: 2493, 25 and 65). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
+2026-12-22: 2497, 25 and 65). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
 other runs) names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines
 than tests run.
 

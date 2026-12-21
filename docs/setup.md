@@ -183,7 +183,8 @@ Rules for the entry:
 - Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another
   id, every cart change, payment-link check and reconciliation run fails with
   `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal) …`. Without `id`, the plugin does not
-  find the entry: nothing fails, but the PayPal checks of a cart and the reconciliation do not run.
+  find the entry: the PayPal checks of a cart and the reconciliation do not run, and payment links and the PayPal status
+  page fail.
 - Middlewares, payment links and reconciliation take `client_id`, `client_secret`, `environment` and `webhook_id` from
   this provider entry (found by `id: 'paypal'` or by `resolve: '@bhofstaetter/medusa-paypal/providers/paypal'`); they do
   not read the environment.

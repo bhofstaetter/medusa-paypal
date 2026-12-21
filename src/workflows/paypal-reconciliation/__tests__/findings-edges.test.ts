@@ -25,6 +25,11 @@ type Payments = NonNullable<Parameters<typeof paypalOrder>[0]>;
 const capturedAt = HOURS_AGO(4).toISOString();
 const captured = paymentRow({ captured_at: capturedAt });
 const canceled = paymentRow({ canceled_at: capturedAt });
+const refundRow = (status: string, hoursAgo: number) => ({
+  amount: 1,
+  status,
+  updated_at: HOURS_AGO(hoursAgo).toISOString(),
+});
 const old = (overrides: Record<string, unknown> = {}) =>
   paymentRow({ created_at: HOURS_AGO(60).toISOString(), ...overrides });
 const authorizationWithoutTimes = (status: string) => {
@@ -85,6 +90,17 @@ const CASES: [name: string, row: Record<string, unknown>, order: object, outcome
     paypalOrder({ captures: [capture('PARTIALLY_REFUNDED')], refunds: [refund('30.00'), refund('30.00')] }),
     [],
   ],
+  ...[
+    { name: 'a pending and an older pending', rows: [refundRow('pending', 0.1), refundRow('pending', 1)], alerts: [] },
+    { name: 'a pending and a newer pending', rows: [refundRow('pending', 1), refundRow('pending', 0.1)], alerts: [] },
+    { name: 'an old pending', rows: [refundRow('pending', 1)], alerts: ['refund-missing-at-paypal'] },
+    { name: 'a booked', rows: [refundRow('succeeded', 0.1)], alerts: ['refund-missing-at-paypal'] },
+  ].map(({ name, rows, alerts }): [string, ReturnType<typeof sessionRow>, object, string[]] => [
+    `e: compares ${name} refund in Medusa with PayPal, which shows none`,
+    sessionRow({ payment: { ...captured, refunds: rows }, ...withOrder }),
+    paypalOrder({ captures: [capture('COMPLETED')] }),
+    alerts,
+  ]),
   [
     'e: counts a refund without amount as zero',
     sessionRow({ payment: captured, ...withOrder }),

@@ -32,7 +32,7 @@ export const paymentStateOf = (overrides: Partial<MedusaPaymentState> = {}): Med
   canceled_at: null,
   capture_rows: [],
   refunded_amount: 0,
-  refund_pending_since: null,
+  latest_pending_refund_at: null,
   refund_keys: [],
   refund_ids: [],
   ...overrides,

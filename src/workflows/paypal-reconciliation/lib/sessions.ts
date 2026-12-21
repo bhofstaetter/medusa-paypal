@@ -46,7 +46,8 @@ const RefundRow = z.object({
   updated_at: z.unknown().optional(),
 }) satisfies z.ZodType<
   Nullish<QueriedRow<Pick<RefundDTO, 'amount'>>> &
-    Related<Pick<RefundDTO, 'idempotency_key'>, unknown> & { status?: unknown; updated_at?: unknown }
+    Related<Pick<RefundDTO, 'idempotency_key'>, unknown> &
+    Partial<Related<Pick<RefundDTO, 'status'>, unknown>> & { updated_at?: unknown }
 >;
 const PaymentRow = z.object({
   id: z.string(),
@@ -107,7 +108,7 @@ function refundedAmountOf(refunds: Payment['refunds'], currencyCode: string): nu
   return (refunds ?? []).reduce((total, refund) => total + Number(formatAmount(refund.amount ?? 0, currencyCode)), 0);
 }
 
-function pendingSinceOf(refunds: Payment['refunds']): Date | null {
+function latestPendingRefundAtOf(refunds: Payment['refunds']): Date | null {
   const pending = (refunds ?? []).flatMap(({ status, updated_at }) =>
     status === RefundStatus.PENDING ? [asDate(updated_at)] : [],
   );
@@ -192,7 +193,7 @@ function sessionStateOf(row: Row): SessionState {
           canceled_at: asDate(row.payment.canceled_at),
           capture_rows: captureRowsOf(row.payment.captures),
           refunded_amount: refundedAmountOf(row.payment.refunds, row.payment.currency_code),
-          refund_pending_since: pendingSinceOf(row.payment.refunds),
+          latest_pending_refund_at: latestPendingRefundAtOf(row.payment.refunds),
           refund_keys: refundKeysOf(row.payment.refunds),
           refund_ids: refundIdsOf(paymentData),
         }
