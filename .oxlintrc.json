@@ -560,7 +560,7 @@
     },
     // geparkt (1): import/no-default-export
     {
-      "files": ["src/providers/paypal/*"],
+      "files": ["src/providers/paypal/lib/service.ts"],
       "rules": {
         "import/no-default-export": "off"
       }

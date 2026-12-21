@@ -16,7 +16,7 @@ export default {
     /^src\/providers\/paypal\/__tests__\/service\.capture-cancel\.test\.ts$/,
     /^src\/providers\/paypal\/__tests__\/service\.refund-lock\.test\.ts$/,
     /^src\/providers\/paypal\/__tests__\/service\.session\.test\.ts$/,
-    /^src\/providers\/paypal\/service\.ts$/,
+    /^src\/providers\/paypal\/lib\/service\.ts$/,
     /^src\/workflows\/paypal-checkout\/__tests__\/held-payment-lock\.test\.ts$/,
   ],
   conventionExportNames: [
@@ -46,8 +46,6 @@ export default {
     /^src\/workflows\/hooks\/[^/]+\.ts$/,
     // package.json exports "./env-flag", imported by medusa-config.ts of the host app
     /^src\/workflows\/paypal-reconciliation\/env-flag\.ts$/,
-    // geparkt (1): Modul-Interface
-    /^src\/providers\/paypal\/service\.ts$/,
   ],
   // Regex-Quelltext je Ordner, dessen Unterordner Deep Modules sind (index.ts, lib/, __tests__/)
   moduleRoots: [

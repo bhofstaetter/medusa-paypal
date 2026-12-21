@@ -11,7 +11,7 @@ import {
   order,
   sessionData,
 } from '../_testing';
-import PayPalProviderService from '../service';
+import PayPalProviderService from '../lib/service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
 import { authorizationOf, captureOf, errorBody, VERIFIED } from './unrecordable';
 

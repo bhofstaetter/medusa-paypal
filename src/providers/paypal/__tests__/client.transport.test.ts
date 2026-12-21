@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { authorizedPayments, createService, order, sessionData } from '../_testing';
 import { DELETE_LIMITS } from '../call-budgets';
 import { PayPalClient, isUnknownToPayPal } from '../client';
-import PayPalProviderService from '../service';
+import PayPalProviderService from '../lib/service';
 import { recordedBody, recordedEvent, recordedOrder, recordedReply } from './recorded';
 import { errorBody, VERIFIED } from './unrecordable';
 

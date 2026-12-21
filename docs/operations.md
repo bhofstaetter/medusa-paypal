@@ -57,7 +57,7 @@ sandbox merchant; that answer needs a second sandbox merchant account). The plug
 
 - **404 with the issue `INVALID_RESOURCE_ID` or `RESOURCE_NOT_FOUND`:** the order counts as unknown and holding no
   money. Medusa deletes the session without a void and without an alert (`deletePayment` in
-  `src/providers/paypal/service.ts`). A cart change with such a session is allowed (`held-payment-lock.ts`).
+  `src/providers/paypal/lib/service.ts`). A cart change with such a session is allowed (`held-payment-lock.ts`).
 - **Any other error:** deleting the session fails and the session stays; the cart change fails.
 - Reconciliation logs `[paypal] reconciliation failed for session …` without an alert: on level `warn` for every 404,
   whatever the issue, and on level `error` for any other error (`reconcileSession` in

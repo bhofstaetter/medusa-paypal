@@ -2,7 +2,7 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, mockPayPal, receivableBreakdown, sessionData } from '../_testing';
-import PayPalProviderService from '../service';
+import PayPalProviderService from '../lib/service';
 import { recordedBody, recordedOrder } from './recorded';
 
 afterEach(() => vi.unstubAllGlobals());

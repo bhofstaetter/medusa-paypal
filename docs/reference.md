@@ -111,7 +111,7 @@ place in another process or before a restart ([PayPal status page](admin.md#payp
 
 Medusa calls the provider's `deletePayment` when it replaces or deletes a payment session (a new session for the cart, a
 cart change, an abandoned payment link). The plugin's provider decides by the session's data
-(`src/providers/paypal/service.ts`, `deletePayment`):
+(`src/providers/paypal/lib/service.ts`, `deletePayment`):
 
 | Session                                                                                                                            | What the provider does                                                                                                                                   |
 | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |

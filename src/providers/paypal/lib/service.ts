@@ -24,16 +24,16 @@ import type {
 } from '@medusajs/framework/types';
 import { AbstractPaymentProvider, MedusaError, Modules, PaymentActions } from '@medusajs/framework/utils';
 
-import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from './call-budgets';
-import { PAYPAL_ALERT_EVENT } from './lib/alerts';
-import type { PayPalAlert } from './lib/alerts';
-import { formatAmount } from './lib/amount';
-import { checkoutDetailsOf, orderLinesOf, shippingOf } from './lib/checkout-details';
-import { DeletedSessions } from './lib/deleted-sessions';
-import { errorMessageOf } from './lib/error-message';
-import { payableFeesOf, receivableFeesOf } from './lib/fees';
-import { validatePayPalOptions } from './lib/options';
-import { pickedOf, selectionOf } from './lib/order-fields';
+import { CALL_LIMITS, DELETE_LIMITS, MONEY_POST_LIMITS, WEBHOOK_LIMITS } from '../call-budgets';
+import { PAYPAL_ALERT_EVENT } from './alerts';
+import type { PayPalAlert } from './alerts';
+import { formatAmount } from './amount';
+import { checkoutDetailsOf, orderLinesOf, shippingOf } from './checkout-details';
+import { DeletedSessions } from './deleted-sessions';
+import { errorMessageOf } from './error-message';
+import { payableFeesOf, receivableFeesOf } from './fees';
+import { validatePayPalOptions } from './options';
+import { pickedOf, selectionOf } from './order-fields';
 import {
   authorizationOf,
   assertOrderMatchesSession,
@@ -49,15 +49,15 @@ import {
   noCapturableAuthorizationError,
   paymentDataOf,
   paymentStatusOf,
-} from './lib/orders';
-import { PayPalApiError, PayPalClient, isRetryable, isUnknownToPayPal, pathId } from './lib/paypal-client';
-import { reauthorize } from './lib/reauthorize';
-import { confirmExternalRefund, createRefund } from './lib/refund-requests';
-import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './lib/refunds';
-import { resultAfterRefusal } from './lib/refusal';
-import { mayHoldMoney, optionalString, requireIntent, requireString, sessionDataOf } from './lib/session-data';
-import type { Intent, PayPalOptions, PayPalOrder, PayPalOrderPayment } from './lib/types';
-import { voidAuthorization } from './lib/void-authorization';
+} from './orders';
+import { PayPalApiError, PayPalClient, isRetryable, isUnknownToPayPal, pathId } from './paypal-client';
+import { reauthorize } from './reauthorize';
+import { confirmExternalRefund, createRefund } from './refund-requests';
+import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './refunds';
+import { resultAfterRefusal } from './refusal';
+import { mayHoldMoney, optionalString, requireIntent, requireString, sessionDataOf } from './session-data';
+import type { Intent, PayPalOptions, PayPalOrder, PayPalOrderPayment } from './types';
+import { voidAuthorization } from './void-authorization';
 import {
   deletedSessionAlertOf,
   failedWebhookLogOf,
@@ -71,9 +71,9 @@ import {
   webhookActionResultOf,
   webhookAlertLogOf,
   webhookAlertOf,
-} from './lib/webhook';
-import type { ReconcileRequest, WebhookEvent } from './lib/webhook';
-import { checkWebhookSignature, isJson } from './lib/webhook-signature';
+} from './webhook';
+import type { ReconcileRequest, WebhookEvent } from './webhook';
+import { checkWebhookSignature, isJson } from './webhook-signature';
 
 type Options = PayPalOptions;
 
