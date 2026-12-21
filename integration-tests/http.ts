@@ -10,7 +10,6 @@ type RequestConfig = {
 
 const responseSchema = z.object({ status: z.number(), data: z.unknown() });
 
-// The runner's api is a proxy that finds the axios instance only once its beforeAll has booted the app
 async function send(runnerApi: object, name: 'get' | 'post' | 'delete', args: unknown[]) {
   const method: unknown = Reflect.get(runnerApi, name);
   if (typeof method !== 'function') {
@@ -20,7 +19,6 @@ async function send(runnerApi: object, name: 'get' | 'post' | 'delete', args: un
   return responseSchema.parse(await sent);
 }
 
-// medusaIntegrationTestRunner types its axios instance as any
 export function apiOf(runnerApi: unknown) {
   if (typeof runnerApi !== 'object' || runnerApi === null) {
     throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'The test runner passed no HTTP client');

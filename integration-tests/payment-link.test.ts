@@ -16,6 +16,7 @@ import {
   releasePaymentLinkLockStep,
 } from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
 import { executeLocked } from '../.medusa/server/src/workflows/paypal-checkout/lib/execute-locked';
+import { stringContaining } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -246,8 +247,10 @@ medusaIntegrationTestRunner({
           { headers, validateStatus: () => true },
         );
 
-        const warning: unknown = expect.stringContaining('can capture or refund a PayPal payment without the plugin');
-        expect([answer.status, medusaErrorBody.parse(answer.data).message]).toEqual([400, warning]);
+        expect([answer.status, medusaErrorBody.parse(answer.data).message]).toEqual([
+          400,
+          stringContaining('can capture or refund a PayPal payment without the plugin'),
+        ]);
       },
     );
 
@@ -384,7 +387,6 @@ medusaIntegrationTestRunner({
       const headers = await loginAsAdmin(api, container);
       const release = await holdPaymentLinkLock(container, 'pay_col_busy');
 
-      // the abandon workflow waits 10 s for the lock, then answers
       const busy = await api.post('/admin/payment-links/pay_col_busy/abandon', {}, { headers }).catch(answerOf);
       await release();
 
@@ -423,7 +425,6 @@ medusaIntegrationTestRunner({
       const payment = await paymentOfCart(container, await paidPayPalCart(store, paypal));
       const headers = await loginAsAdmin(api, container);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-      // another refund, which holds the key the way the plugin's refund takes it (execute, only the plugin uses this key)
       let finishOtherRefund: (() => void) | undefined;
       const otherRefund = new Promise<void>((resolve) => (finishOtherRefund = resolve));
       const holding = new Promise<void>((held) => {
@@ -434,10 +435,13 @@ medusaIntegrationTestRunner({
       const busy = await api.post(`/admin/payments/${payment.id}/refund`, { amount: 1 }, { headers }).catch(answerOf);
       finishOtherRefund?.();
 
-      const stillRunning: unknown = expect.stringContaining(`Another refund of payment ${payment.id} is still running`);
       expect([busy.status, busy.data]).toEqual([
         409,
-        { code: 'payment_refund_busy', type: 'conflict', message: stillRunning },
+        {
+          code: 'payment_refund_busy',
+          type: 'conflict',
+          message: stringContaining(`Another refund of payment ${payment.id} is still running`),
+        },
       ]);
       expect(paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund')).toEqual([]);
     }, 90_000);

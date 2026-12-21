@@ -131,7 +131,6 @@ medusaIntegrationTestRunner({
         .subscribe('paypal.alert', (event) => Promise.resolve(void alerts.push(event.data)), {
           subscriberId: 'test-paypal-alert-void',
         });
-      // The merchant voids the authorization in PayPal; the order stays COMPLETED there, as recorded
       const voided = { ...authorizationOf('VOIDED'), amount: paypal.amount(), custom_id: paypal.state.unit?.custom_id };
       paypal.state.payments = { authorizations: [voided] };
 

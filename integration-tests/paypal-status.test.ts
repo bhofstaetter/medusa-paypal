@@ -2,7 +2,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
 import { reconcilePayPalPayments } from '../.medusa/server/src/workflows/paypal-reconciliation';
-import { recordedReply } from '../src/providers/paypal/_testing';
+import { recordedReply, stringMatching } from '../src/providers/paypal/_testing';
 import { fakePayPal, loginAsAdmin, loginAsCustomer, seedStore } from './helpers';
 import { apiOf } from './http';
 
@@ -16,11 +16,9 @@ medusaIntegrationTestRunner({
       const store = await seedStore(container);
       const paypal = fakePayPal();
       paypal.routes['GET /v1/notifications/webhooks/WHTEST'] = recordedReply('webhook-lookup', 'get webhook');
-      // The hourly job, run once, leaves its mark in Medusa's caching module
       await reconcilePayPalPayments(container, {});
       const before = paypal.calls.length;
       const forbidden = { validateStatus: () => true };
-      const isoTime: unknown = expect.stringMatching(ISO_TIME);
 
       const anonymous = await api.get('/admin/paypal/status', forbidden);
       const storeKeyOnly = await api.get('/admin/paypal/status', { ...forbidden, headers: store.headers });
@@ -47,7 +45,7 @@ medusaIntegrationTestRunner({
         refusedBodies: [{ message: 'Unauthorized' }, { message: 'Unauthorized' }, { message: 'Unauthorized' }],
         status: 200,
         body: {
-          checked_at: isoTime,
+          checked_at: stringMatching(ISO_TIME),
           settings: {
             client_id: 'test-client-id',
             webhook_id: 'WHTEST',
@@ -80,9 +78,8 @@ medusaIntegrationTestRunner({
             missing: [],
           },
           transaction_search: { state: 'ok' },
-          last_reconciliation: { state: 'ok', at: isoTime },
+          last_reconciliation: { state: 'ok', at: stringMatching(ISO_TIME) },
         },
-        // The reload within 60 seconds comes from the cache
         reloaded: answered.data,
         asked: ['GET /v1/notifications/webhooks/WHTEST', 'GET /v1/reporting/transactions'],
       });

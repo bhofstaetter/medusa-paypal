@@ -1,8 +1,14 @@
-import type { MedusaContainer } from '@medusajs/framework/types';
+import type { MedusaContainer, OrderDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
-const Order = z.object({ id: z.string(), display_id: z.number().nullish(), email: z.string().nullish() });
+type OrderRow = Pick<OrderDTO, 'id'> & { [K in 'display_id' | 'email']?: OrderDTO[K] | null };
+
+const Order = z.object({
+  id: z.string(),
+  display_id: z.number().nullish(),
+  email: z.string().nullish(),
+}) satisfies z.ZodType<OrderRow>;
 
 export async function sendOrderConfirmation(container: MedusaContainer, orderId: string) {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({

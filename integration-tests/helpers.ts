@@ -336,7 +336,6 @@ const sentUnit = z.object({
 type Unit = z.infer<typeof sentUnit>;
 const sentOrder = z.object({ purchase_units: z.tuple([sentUnit], z.unknown()) });
 
-// PayPal's recorded answer to a refund, for the amount and custom_id Medusa sent
 function refundAnswer(call: Call) {
   const sent: unknown = JSON.parse(call.body ?? '{}');
   const { amount: refunded, custom_id } = z.object({ amount: z.unknown(), custom_id: z.unknown() }).parse(sent);

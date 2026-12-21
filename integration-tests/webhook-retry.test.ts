@@ -2,7 +2,7 @@ import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
-import { errorBody, VERIFIED } from '../src/providers/paypal/_testing';
+import { anyString, errorBody, VERIFIED } from '../src/providers/paypal/_testing';
 import type { Call } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
@@ -69,7 +69,6 @@ medusaIntegrationTestRunner({
       'places the order once when the Redis event bus runs the webhook again after PayPal was unreachable',
       async () => {
         const { paypal, cartId } = await approvedOnce();
-        const anyId: unknown = expect.any(String);
 
         const cart = await eventually(async () => {
           const read = await sessionsOfCart(getContainer(), cartId);
@@ -80,7 +79,7 @@ medusaIntegrationTestRunner({
           order: cart.order,
           verifications: verificationsOf(paypal),
           captures: callsTo(paypal, '/capture'),
-        }).toEqual({ order: { id: anyId }, verifications: CALLS_PER_RUN + 1, captures: 1 });
+        }).toEqual({ order: { id: anyString() }, verifications: CALLS_PER_RUN + 1, captures: 1 });
       },
       RETRIED_WITHIN_MS + 30_000,
     );

@@ -1,8 +1,16 @@
 import type { SubscriberArgs, SubscriberConfig } from '@medusajs/framework';
+import type { CartDTO, OrderDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, PaymentEvents } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { sendOrderConfirmation } from '../lib/order-confirmation';
+
+type CapturedPayment = {
+  payment_collection?: {
+    cart?: Pick<CartDTO, 'id'> | null;
+    order?: (Pick<OrderDTO, 'id'> & { status?: string | null }) | null;
+  } | null;
+};
 
 const Payment = z.object({
   payment_collection: z
@@ -11,7 +19,7 @@ const Payment = z.object({
       order: z.object({ id: z.string(), status: z.string().nullish() }).nullish(),
     })
     .nullish(),
-});
+}) satisfies z.ZodType<CapturedPayment>;
 
 export default async function paymentCapturedSubscriber({ event, container }: SubscriberArgs<{ id: string }>) {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({

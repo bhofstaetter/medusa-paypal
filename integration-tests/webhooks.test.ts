@@ -4,7 +4,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { beforeEach, expect, it } from 'vitest';
 
 import reconcilePayPalPaymentsJob from '../.medusa/server/src/jobs/reconcile-paypal-payments';
-import { recordedBody, recordedReply, refundOf } from '../src/providers/paypal/_testing';
+import { anyString, recordedBody, recordedReply, refundOf } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -59,8 +59,7 @@ medusaIntegrationTestRunner({
       });
 
       expect(hook.status).toBe(200);
-      const anyId: unknown = expect.any(String);
-      expect((await placedOrderOf(cartId)).order).toEqual({ id: anyId });
+      expect((await placedOrderOf(cartId)).order).toEqual({ id: anyString() });
       // the order exists before the webhook's workflow has written the captured session
       const paidSession = await eventually(async () => {
         const [session] = (await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions;
@@ -113,7 +112,6 @@ medusaIntegrationTestRunner({
       ];
 
       expect(hooks.map(({ status }) => status)).toEqual([200, 200, 200]);
-      // the events are handled asynchronously; give them the time a delivery takes before looking
       await new Promise((resolve) => setTimeout(resolve, 3000));
       const placed = await placedOrderOf(cartId);
       const payment = await paymentOfCart(getContainer(), cartId);
@@ -131,11 +129,9 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
-      // The merchant refunds 30.00 in PayPal's dashboard: a refund without the plugin's custom_id
       const { custom_id: _medusaMarker, ...dashboardRefund } = refundOf();
       const refund = { ...dashboardRefund, amount: { currency_code: 'EUR', value: '30.00' } };
       paypal.state.payments = { captures: [paypal.capture('PARTIALLY_REFUNDED')], refunds: [refund] };
-      // Booking a refund made outside Medusa reads it at PayPal first
       paypal.routes[`GET /v2/payments/refunds/${String(refundOf()['id'])}`] = { body: refund };
 
       const hook = await api.post(HOOK, webhookEvent('WH-3', 'PAYMENT.CAPTURE.REFUNDED', refund), {
@@ -161,7 +157,6 @@ medusaIntegrationTestRunner({
       paypal.state.status = 'APPROVED';
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       expect(completionBody.parse((await completeCart(api, store, cartId)).data).type).toBe('order');
-      // PayPal's view of the order after the buyer opened a dispute (recording dispute-hold), for this checkout
       const [unit] = recordedBody<DisputedOrder>('dispute-hold', 'get order after dispute').purchase_units;
       const [complaint] = unit.payments.captures;
       const [hold] = unit.payments.refunds;

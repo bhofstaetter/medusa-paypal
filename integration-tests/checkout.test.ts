@@ -60,7 +60,6 @@ function amountSent(call: Call | undefined) {
   return z.object({ amount: z.unknown() }).parse(sent).amount;
 }
 
-// Registered the way a shop does it, next to the plugin's own validate hook
 addCompleteCartValidation(({ cart }) => {
   if (z.looseObject({ email: z.unknown() }).parse(cart).email === REFUSED_EMAIL) {
     throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'The shop refuses this cart');
@@ -153,7 +152,6 @@ medusaIntegrationTestRunner({
       await startPayPalSession(api, store, cartId);
       paypal.state.status = 'APPROVED';
       const capture = paypal.captureWith('COMPLETED');
-      // PayPal captures, but its answer never arrives
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
         capture();
         throw new TypeError('fetch failed');
@@ -208,7 +206,6 @@ medusaIntegrationTestRunner({
       expect(orderReads().length).toBe(readsBefore + 1);
       const kept = first((await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions);
       expect(kept.data['payment_requested_at']).toEqual(anyString());
-      // the capture PayPal never answered lands after the first check
       paypal.captureWith('COMPLETED')();
       const refused = await changeEmail('second@example.com');
       expect({ status: refused.status, reads: orderReads().length - readsBefore }).toEqual({ status: 400, reads: 2 });
@@ -352,7 +349,6 @@ medusaIntegrationTestRunner({
         const state: unknown = JSON.parse(JSON.stringify(first(z.array(z.unknown()).parse(carts))));
         return state;
       };
-      // reads after the first n answer with `later` (n = 1: the held check of the route reads first)
       const answerReadsAfter = (n: number, later: () => { status?: number; body: object }) => {
         paypal.routes[`GET ${orderPath}`] = () =>
           orderReads() > readsBefore + n ? later() : { body: paypal.orderBody() };
@@ -637,7 +633,6 @@ medusaIntegrationTestRunner({
       expect(completionBody.parse(completed.data).type).toBe('order');
       const payment = await paymentOfCart(getContainer(), cartId);
       expect([payment.captured_at, payment.data['capture_id']]).toEqual([anyDate, 'CAP1']);
-      // the button the buyer clicked, sent along with the completion, arrives in the payment data
       expect(payment.data['funding_source']).toBe('card');
       const paidSession = first((await sessionsOfCart(getContainer(), cartId)).payment_collection.payment_sessions);
       expect(paidSession.data).toMatchObject({ funding_source: 'card', paypal_checkout: anyObject });
