@@ -1,4 +1,4 @@
-import type { IPaymentModuleService } from '@medusajs/framework/types';
+import type { IPaymentModuleService, PaymentCollectionDTO } from '@medusajs/framework/types';
 import { Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { createOrderPaymentCollectionWorkflow } from '@medusajs/medusa/core-flows';
@@ -21,8 +21,12 @@ import { apiOf, orderBody, paymentLinkBody } from './http';
 process.env['PAYPAL_DISABLE_FUNDING'] = 'card';
 
 const storeOrder = z.looseObject({
-  payment_collections: z.array(z.looseObject({ id: z.string(), metadata: z.unknown() })),
-});
+  payment_collections: z.array(
+    z.looseObject({ id: z.string(), metadata: z.record(z.string(), z.unknown()).nullish() }),
+  ),
+}) satisfies z.ZodType<{
+  payment_collections: (Pick<PaymentCollectionDTO, 'id'> & { metadata?: PaymentCollectionDTO['metadata'] | null })[];
+}>;
 
 const collectionsOf = (order: z.infer<typeof storeOrder>) =>
   order.payment_collections.map(({ id, metadata }) => ({ id, metadata }));

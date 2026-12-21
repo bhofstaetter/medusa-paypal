@@ -24,7 +24,6 @@ import { apiOf, completionBody, orderBody } from './http';
 
 const HOUR_MS = 60 * 60 * 1000;
 
-// The selection's filters (relation filter on the payment, $or of hour ranges, canceled orders across the link) in Postgres
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
@@ -47,7 +46,6 @@ medusaIntegrationTestRunner({
       const createdAt = row.created_at.getTime();
       const selectedAt = async (ms: number) =>
         (await findPayPalSessionsToReconcile(query, new Date(ms))).some(({ id }) => id === session.id);
-      // Medusa books the capture of a completed cart as an order transaction with reference 'capture' (complete-cart.js)
       const [state] = await findPayPalSessionsByPayPalIds(query, [PAYPAL_ORDER_ID]);
       const captureIds = state?.payment?.capture_rows.map(({ id }) => id);
       expect({ count: captureIds?.length, order_capture_ids: state?.order_capture_ids }).toEqual({
@@ -55,23 +53,21 @@ medusaIntegrationTestRunner({
         order_capture_ids: captureIds,
       });
 
-      const before = [
-        await selectedAt(Date.now()),
-        await selectedAt(createdAt + 48 * HOUR_MS),
-        await selectedAt(createdAt + 168 * HOUR_MS),
-        await selectedAt(createdAt + 169 * HOUR_MS),
-      ];
+      const before = {
+        recent: await selectedAt(Date.now()),
+        capturedAfter48Hours: await selectedAt(createdAt + 48 * HOUR_MS),
+        sameHourNextWeek: await selectedAt(createdAt + 168 * HOUR_MS),
+        hourAfterThat: await selectedAt(createdAt + 169 * HOUR_MS),
+      };
       const { order } = orderBody.parse(await sessionsOfCart(container, cartId));
       await container.resolve(Modules.ORDER).cancel(order.id);
-      const afterCancel = await selectedAt(Date.now() + 23 * HOUR_MS);
-      const dayAfterCancel = await selectedAt(Date.now() + 25 * HOUR_MS);
+      const within24HoursAfterCancel = await selectedAt(Date.now() + 23 * HOUR_MS);
+      const over24HoursAfterCancel = await selectedAt(Date.now() + 25 * HOUR_MS);
 
-      // Recent; captured, so no open authorization; this hour of the week a week later; the hour after;
-      // canceled within the last 24 hours; no longer
-      expect({ before, afterCancel, dayAfterCancel }).toEqual({
-        before: [true, false, true, false],
-        afterCancel: true,
-        dayAfterCancel: false,
+      expect({ before, within24HoursAfterCancel, over24HoursAfterCancel }).toEqual({
+        before: { recent: true, capturedAfter48Hours: false, sameHourNextWeek: true, hourAfterThat: false },
+        within24HoursAfterCancel: true,
+        over24HoursAfterCancel: false,
       });
     });
 
@@ -98,11 +94,12 @@ medusaIntegrationTestRunner({
       const selectedAt = async (ms: number) =>
         (await findPayPalSessionsToReconcile(query, new Date(ms))).some(({ id }) => id === session.id);
       const sessionOf = { id: session.id, paypal_ids: [PAYPAL_ORDER_ID, 'CAP1'], refund_ids: ['REF1'] };
-      // Session and capture 40 days old (not in this hour of the week), so that only the refund selects it
-      const fortyDaysAgo = new Date(Date.now() - 40 * 24 * HOUR_MS);
+      const outsideEveryWindowButTheRefund = new Date(Date.now() - 40 * 24 * HOUR_MS);
       const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION);
-      await pg('payment_session').where({ id: session.id }).update({ created_at: fortyDaysAgo });
-      await pg('payment').where({ id: payment.id }).update({ created_at: fortyDaysAgo, captured_at: fortyDaysAgo });
+      await pg('payment_session').where({ id: session.id }).update({ created_at: outsideEveryWindowButTheRefund });
+      await pg('payment')
+        .where({ id: payment.id })
+        .update({ created_at: outsideEveryWindowButTheRefund, captured_at: outsideEveryWindowButTheRefund });
 
       expect({
         byCapture: await found(['CAP1']),
@@ -119,9 +116,7 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // Runs with every locking provider; only CI's second run with LOCKING_POSTGRES=true (.github/workflows/ci.yml) can fail it:
-    // there an acquire row of a dead owner would stop the run
-    it('runs although a lock row of a dead run is left (a restart in the middle of a run)', async () => {
+    it('runs although a lock row of a dead run is left (a restart in the middle of a run), which only the Postgres locking provider keeps', async () => {
       const container = getContainer();
       await seedStore(container);
       fakePayPal();

@@ -15,7 +15,6 @@ import {
 } from './helpers';
 import { apiOf } from './http';
 
-// With REDIS_URL set, the example backend runs Medusa's Redis event bus, workflow engine and locking
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);

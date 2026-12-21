@@ -9,8 +9,7 @@ import type { Api } from './http';
 
 type CheckoutSuite = Pick<MedusaSuiteOptions, 'getContainer'> & { api: Api; store: Store };
 
-// PAYPAL_AUTO_CAPTURE unset: the example backend creates PayPal orders with intent CAPTURE
-export function checkoutSuite(tests: (suite: CheckoutSuite) => void) {
+export function captureIntentCheckoutSuite(tests: (suite: CheckoutSuite) => void) {
   medusaIntegrationTestRunner({
     testSuite: ({ api: runnerApi, getContainer }) => {
       const api = apiOf(runnerApi);

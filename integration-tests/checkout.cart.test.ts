@@ -5,7 +5,7 @@ import { updateRegionsWorkflow } from '@medusajs/medusa/core-flows';
 import { expect, it } from 'vitest';
 
 import { errorBody } from '../src/providers/paypal/_testing';
-import { checkoutSuite } from './checkout-suite';
+import { captureIntentCheckoutSuite } from './checkout-suite';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -13,12 +13,12 @@ import {
   createCart,
   fakePayPal,
   first,
-  holdPaymentLinkLock,
   loginAsAdmin,
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
 import { collectionId, completionBody, medusaErrorBody } from './http';
+import { holdPaymentLinkLock } from './lock-holders';
 
 const REFUSED_EMAIL = 'refused@example.com';
 
@@ -28,7 +28,7 @@ addCompleteCartValidation(({ cart }) => {
   }
 });
 
-checkoutSuite(({ api, getContainer, store }) => {
+captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   // The plugin holds the cart id until answered; Medusa's createPaymentSessionsWorkflow skips its cart lock as a sub workflow
   it('marks the collection of a cart as paid while the plugin holds the cart lock', async () => {
     const container = getContainer();
@@ -160,10 +160,12 @@ checkoutSuite(({ api, getContainer, store }) => {
     const session = await startPayPalSession(api, store, cartId);
     paypal.state.status = 'APPROVED';
     paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-    // The session's details were read outside any lock, before the address changed
-    const cart = getContainer().resolve(Modules.CART);
-    const { shipping_address } = await cart.retrieveCart(cartId, { relations: ['shipping_address'] });
-    await cart.updateAddresses([{ id: shipping_address?.id ?? '', address_1: 'Other street 2' }]);
+    const changeAddressAfterSessionWasReadOutsideAnyLock = async () => {
+      const cart = getContainer().resolve(Modules.CART);
+      const { shipping_address } = await cart.retrieveCart(cartId, { relations: ['shipping_address'] });
+      await cart.updateAddresses([{ id: shipping_address?.id ?? '', address_1: 'Other street 2' }]);
+    };
+    await changeAddressAfterSessionWasReadOutsideAnyLock();
 
     const refused = await completeCart(api, store, cartId);
 

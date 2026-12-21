@@ -3,7 +3,7 @@ import { z } from '@medusajs/framework/zod';
 import { expect, it } from 'vitest';
 
 import { anyString, objectContaining } from '../src/providers/paypal/_testing';
-import { checkoutSuite } from './checkout-suite';
+import { captureIntentCheckoutSuite } from './checkout-suite';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -21,7 +21,7 @@ import { collectionId, completionBody, medusaErrorBody } from './http';
 
 const anyArray: unknown = expect.any(Array);
 
-checkoutSuite(({ api, getContainer, store }) => {
+captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   it('places the order from the CAPTURE.COMPLETED webhook after a PENDING capture, without refunding', async () => {
     const paypal = fakePayPal();
     const cartId = await createCart(api, store);
@@ -80,12 +80,10 @@ checkoutSuite(({ api, getContainer, store }) => {
     );
     await locking.release(cartId, waiter);
     const placed = await sessionsOfCart(getContainer(), cartId);
-    const { payment } = z
-      .object({ payment: z.object({ captured_at: z.date().nullable(), refunds: z.array(z.unknown()) }) })
-      .parse(first(placed.payment_collection.payment_sessions));
+    const { payment } = first(placed.payment_collection.payment_sessions);
     expect(placed.completed_at).not.toBeNull();
-    expect(payment.captured_at).not.toBeNull();
-    expect(payment.refunds).toEqual([]);
+    expect(payment?.captured_at).toEqual(expect.any(Date));
+    expect(payment?.refunds).toEqual([]);
     expect(paypal.calls.filter((call) => call.path.includes('/refund'))).toEqual([]);
   });
 
@@ -112,13 +110,15 @@ checkoutSuite(({ api, getContainer, store }) => {
     const { paypal_checkout } = z
       .object({ paypal_checkout: z.object({ shipping_address: z.record(z.string(), z.unknown()) }) })
       .parse(markedSession.data);
-    // a new shipping address would make the webhook's completion refuse the order and leave the money without one
-    const change = await api.post(
+    const addressChangeLeavingTheMoneyWithoutOrder = await api.post(
       `/store/carts/${cartId}`,
       { shipping_address: { ...paypal_checkout.shipping_address, address_1: 'Other street 2' } },
       { headers: store.headers, validateStatus: () => true },
     );
-    expect([change.status, medusaErrorBody.parse(change.data).code]).toEqual([400, 'paypal_payment_held']);
+    expect([
+      addressChangeLeavingTheMoneyWithoutOrder.status,
+      medusaErrorBody.parse(addressChangeLeavingTheMoneyWithoutOrder.data).code,
+    ]).toEqual([400, 'paypal_payment_held']);
 
     const event = paypal.captureEvent('WH-2');
     const hook = await api.post('/hooks/payment/pp_paypal_paypal', event, { headers: SIGNED_HEADERS });

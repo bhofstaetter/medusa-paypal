@@ -1,3 +1,4 @@
+import type { PaymentSessionDTO } from '@medusajs/framework/types';
 import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
@@ -33,7 +34,9 @@ export function apiOf(runnerApi: unknown) {
 export type Api = ReturnType<typeof apiOf>;
 
 export const idOnly = z.looseObject({ id: z.string() });
-const sessionBody = z.looseObject({ id: z.string(), data: z.record(z.string(), z.unknown()) });
+const sessionBody = z.looseObject({ id: z.string(), data: z.record(z.string(), z.unknown()) }) satisfies z.ZodType<
+  Pick<PaymentSessionDTO, 'id' | 'data'>
+>;
 export const medusaErrorBody = z.looseObject({
   message: z.string(),
   code: z.string().optional(),

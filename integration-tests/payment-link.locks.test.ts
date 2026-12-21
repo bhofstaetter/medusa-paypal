@@ -19,8 +19,6 @@ import {
   createCart,
   eventually,
   fakePayPal,
-  holdPaymentLinkLock,
-  holdRefundLock,
   loginAsAdmin,
   paymentOfCart,
   runReconciliationJob,
@@ -29,6 +27,7 @@ import {
 } from './helpers';
 import type { Store } from './helpers';
 import { apiOf, medusaErrorBody, orderBody, paymentCollectionBody } from './http';
+import { holdPaymentLinkLock, holdRefundLock } from './lock-holders';
 
 const HANG_UP_REACHES_SERVER_MS = 500;
 const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });
@@ -287,7 +286,6 @@ medusaIntegrationTestRunner({
       });
     });
 
-    // CI runs this file once more with LOCKING_POSTGRES=true (Postgres locking provider), see .github/workflows/ci.yml
     it('takes its lock the way Medusa does: excluded by a holder from acquire, free again after the job', async () => {
       const locking = getContainer().resolve<ILockingModule>(Modules.LOCKING);
       await locking.acquire('cart_lock_key', { ownerId: 'medusa-complete-cart', expire: 60 });

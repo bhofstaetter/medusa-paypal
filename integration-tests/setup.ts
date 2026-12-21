@@ -19,7 +19,6 @@ Object.assign(process.env, {
   PAYPAL_ENVIRONMENT: 'sandbox',
   STOREFRONT_URL: 'http://localhost:8000',
   MEDUSA_DISABLE_TELEMETRY: 'true',
-  // Medusa's logger reads LOG_FILE once when it loads and appends each line as JSON; loggedFromNow() reads it
   LOG_FILE: join(tmpdir(), `medusa-paypal-integration-${process.pid}.log`),
 });
 

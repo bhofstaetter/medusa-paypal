@@ -28,18 +28,16 @@ const EVENT_ID = 'WH-RETRY';
 
 const callsTo = (paypal: ReturnType<typeof fakePayPal>, suffix: string) =>
   paypal.calls.filter((call) => call.path.endsWith(suffix)).length;
-// Redis keeps the queues of earlier apps; a job left there runs in this app and asks PayPal too
 const verification = z.object({ webhook_event: z.object({ id: z.unknown() }).nullish() });
 const isOwnVerification = (call: Call) =>
   call.path.endsWith(VERIFY) &&
   verification.safeParse(JSON.parse(call.body ?? '{}')).data?.webhook_event?.id === EVENT_ID;
 const verificationsOf = (paypal: ReturnType<typeof fakePayPal>) => paypal.calls.filter(isOwnVerification).length;
 
-// PayPal's signature check is down for the first run of the webhook, then answers again
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
-    const approvedOnce = async () => {
+    const approvedWhileSignatureCheckIsDownForOneRun = async () => {
       const store = await seedStore(getContainer());
       const paypal = fakePayPal();
       const cartId = await createCart(api, store);
@@ -57,18 +55,22 @@ medusaIntegrationTestRunner({
         { headers: SIGNED_HEADERS },
       );
       expect(hook.status).toBe(200);
-      // such a left job: the approval of a session this app does not know
       const [unit] = paypal.orderBody().purchase_units;
-      const foreign = { ...paypal.orderBody(), purchase_units: [{ ...unit, custom_id: 'payses_of_another_app' }] };
-      await api.post('/hooks/payment/pp_paypal_paypal', webhookEvent('WH-LEFT', 'CHECKOUT.ORDER.APPROVED', foreign), {
-        headers: SIGNED_HEADERS,
-      });
+      const approvalLeftInRedisByAnotherApp = {
+        ...paypal.orderBody(),
+        purchase_units: [{ ...unit, custom_id: 'payses_of_another_app' }],
+      };
+      await api.post(
+        '/hooks/payment/pp_paypal_paypal',
+        webhookEvent('WH-LEFT', 'CHECKOUT.ORDER.APPROVED', approvalLeftInRedisByAnotherApp),
+        { headers: SIGNED_HEADERS },
+      );
       return { paypal, cartId };
     };
     it.runIf(process.env['REDIS_URL'])(
       'places the order once when the Redis event bus runs the webhook again after PayPal was unreachable',
       async () => {
-        const { paypal, cartId } = await approvedOnce();
+        const { paypal, cartId } = await approvedWhileSignatureCheckIsDownForOneRun();
 
         const cart = await eventually(async () => {
           const read = await sessionsOfCart(getContainer(), cartId);
@@ -86,7 +88,7 @@ medusaIntegrationTestRunner({
 
     it.skipIf(process.env['REDIS_URL'])('drops the webhook without Redis, as Medusa does not retry it', async () => {
       const logged = loggedFromNow();
-      const { paypal, cartId } = await approvedOnce();
+      const { paypal, cartId } = await approvedWhileSignatureCheckIsDownForOneRun();
 
       // Medusa's local event bus logs the thrown error and ends there
       await eventually(() =>

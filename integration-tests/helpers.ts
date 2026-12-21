@@ -2,14 +2,15 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 
 import type {
   FulfillmentSetDTO,
-  ILockingModule,
   IWorkflowEngineService,
   MedusaContainer,
+  PaymentDTO,
+  PaymentSessionDTO,
+  RefundDTO,
   SalesChannelDTO,
   ShippingProfileDTO,
 } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
-import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
+import { ContainerRegistrationKeys, MedusaError, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import {
   createApiKeysWorkflow,
@@ -23,10 +24,6 @@ import {
   linkSalesChannelsToStockLocationWorkflow,
 } from '@medusajs/medusa/core-flows';
 
-import {
-  acquirePaymentLinkLockStep,
-  releasePaymentLinkLockStep,
-} from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
 import {
   recordedBody,
   recordedEvent,
@@ -259,12 +256,18 @@ export function completeCart(api: Api, store: Store, cartId: string, body: objec
   return api.post(`/store/carts/${cartId}/complete`, body, { headers: store.headers, validateStatus: () => true });
 }
 
+type StoredPayment<Refund> = { captured_at: PaymentDTO['captured_at'] | null; refunds: Refund[] };
+
 const storedSession = z.looseObject({
-  status: z.string(),
+  status: z.enum(PaymentSessionStatus),
   data: z.record(z.string(), z.unknown()),
   updated_at: z.date(),
   payment: z.looseObject({ captured_at: z.date().nullable(), refunds: z.array(idOnly) }).nullish(),
-});
+}) satisfies z.ZodType<
+  Pick<PaymentSessionDTO, 'status' | 'data' | 'updated_at'> & {
+    payment?: StoredPayment<Pick<RefundDTO, 'id'>> | null | undefined;
+  }
+>;
 const storedCart = z.looseObject({
   completed_at: z.date().nullable(),
   payment_collection: z.looseObject({ status: z.string(), payment_sessions: z.array(storedSession) }),
@@ -287,59 +290,6 @@ export async function sessionsOfCart(container: MedusaContainer, cartId: string)
     filters: { id: cartId },
   });
   return storedCart.parse(first(z.array(z.unknown()).parse(data)));
-}
-
-const linkLockHolders = new Map<string, { entered: () => void; gate: Promise<void> }>();
-const holdUntilReleasedStep = createStep('hold-until-released', async (input: { payment_collection_id: string }) => {
-  const holder = linkLockHolders.get(input.payment_collection_id);
-  holder?.entered();
-  await holder?.gate;
-  return new StepResponse(undefined);
-});
-const holdPaymentLinkLockWorkflow = createWorkflow(
-  'hold-payment-link-lock',
-  (input: { payment_collection_id: string; timeout: number }) => {
-    const lock = acquirePaymentLinkLockStep(input);
-    holdUntilReleasedStep(input);
-    releasePaymentLinkLockStep(lock);
-    return new WorkflowResponse(input);
-  },
-);
-
-function deferred() {
-  let resolve: (() => void) | undefined;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve: () => resolve?.() };
-}
-
-// A real payment link workflow step holds the lock of the collection until the returned function releases it
-export async function holdPaymentLinkLock(container: MedusaContainer, paymentCollectionId: string) {
-  const entered = deferred();
-  const gate = deferred();
-  linkLockHolders.set(paymentCollectionId, { entered: entered.resolve, gate: gate.promise });
-  const run = holdPaymentLinkLockWorkflow(container).run({
-    input: { payment_collection_id: paymentCollectionId, timeout: 0 },
-  });
-  await Promise.race([entered.promise, run]);
-  return async () => {
-    gate.resolve();
-    await run;
-  };
-}
-
-export async function holdRefundLock(container: MedusaContainer, paymentId: string) {
-  const entered = deferred();
-  const gate = deferred();
-  const run = container
-    .resolve<ILockingModule>(Modules.LOCKING)
-    .execute(`payment-refund:${paymentId}`, () => (entered.resolve(), gate.promise), { timeout: 5 });
-  await Promise.race([entered.promise, run]);
-  return async () => {
-    gate.resolve();
-    await run;
-  };
 }
 
 export async function eventually<T>(read: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
@@ -523,8 +473,8 @@ const storedPayment = z.looseObject({
   id: z.string(),
   data: z.record(z.string(), z.unknown()),
   captured_at: z.date().nullable(),
-  refunds: z.array(z.looseObject({ amount: z.unknown() })),
-});
+  refunds: z.array(z.looseObject({ amount: z.number() })),
+}) satisfies z.ZodType<Pick<PaymentDTO, 'id' | 'data'> & StoredPayment<Pick<RefundDTO, 'amount'>>>;
 const cartPayments = z.looseObject({ payment_collection: z.looseObject({ payments: z.array(storedPayment) }) });
 
 export async function paymentOfCart(container: MedusaContainer, cartId: string) {

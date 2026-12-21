@@ -1,4 +1,5 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
+import type { IEventBusModuleService } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
@@ -17,12 +18,10 @@ import {
 } from './helpers';
 import { apiOf } from './http';
 
-// Guard against the installed Medusa (see src/__tests__/medusa-internals.test.ts): the keys the plugin resolves by
-// name must be registered in a real app, and the payment module must list the provider id the plugin assumes
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
-    it('registers every container key the plugin resolves', async () => {
+    it('registers every container key the plugin resolves and lists the provider id it assumes', async () => {
       const container = getContainer();
       const keys = [
         Modules.LOCKING,
@@ -90,6 +89,23 @@ medusaIntegrationTestRunner({
         await eventually(() => Promise.resolve(logged('warn').length > 0 ? logged('warn') : undefined)),
       ).toStrictEqual(['w4 log marker']);
     });
+
+    it.skipIf(process.env['REDIS_URL'])(
+      'logs the name of an event whose subscriber throws in the local event bus (webhook-retry.test.ts)',
+      async () => {
+        const eventBus = getContainer().resolve<IEventBusModuleService>(Modules.EVENT_BUS);
+        eventBus.subscribe('w4.failing', () => Promise.reject(new Error('w4 subscriber failed')), {
+          subscriberId: 'w4-failing',
+        });
+        const logged = loggedFromNow();
+
+        await eventBus.emit({ name: 'w4.failing', data: {} });
+
+        expect(
+          await eventually(() => Promise.resolve(logged('error').find((message) => message.includes('w4.failing')))),
+        ).toBe('An error occurred while processing w4.failing:');
+      },
+    );
 
     it('keeps a session in the table payment_session and deletes its row for good in deletePaymentSession (deleted-session.test.ts)', async () => {
       const container = getContainer();

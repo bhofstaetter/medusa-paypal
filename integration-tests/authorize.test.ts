@@ -55,7 +55,7 @@ medusaIntegrationTestRunner({
       const after = await paymentOfCart(getContainer(), cartId);
       expect(after.captured_at).toEqual(expect.any(Date));
       expect(after.data).toMatchObject({ authorization_id: 'AUTH1', capture_id: 'CAP1', paypal_refund_ids: ['REF1'] });
-      expect(after.refunds.map((refund) => Number(refund.amount))).toEqual([30]);
+      expect(after.refunds.map((refund) => refund.amount)).toEqual([30]);
     });
 
     it('voids the PayPal authorization when the admin cancels the order', async () => {

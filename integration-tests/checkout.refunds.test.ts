@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 
 import { anyString, objectContaining } from '../src/providers/paypal/_testing';
 import type { Call } from '../src/providers/paypal/_testing';
-import { checkoutSuite } from './checkout-suite';
+import { captureIntentCheckoutSuite } from './checkout-suite';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -34,7 +34,7 @@ function amountSent(call: Call | undefined) {
   return z.object({ amount: z.unknown() }).parse(sent).amount;
 }
 
-checkoutSuite(({ api, getContainer, store }) => {
+captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   it('captures on completion and refunds partially through the admin refund route', async () => {
     const paypal = fakePayPal();
     const cartId = await createCart(api, store);
@@ -60,7 +60,7 @@ checkoutSuite(({ api, getContainer, store }) => {
     const refundCall = paypal.calls.find((call) => call.path === '/v2/payments/captures/CAP1/refund');
     expect(amountSent(refundCall)).toEqual({ value: '30.00', currency_code: 'EUR' });
     const after = await paymentOfCart(getContainer(), cartId);
-    expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([30]);
+    expect(after.refunds.map((refund) => refund.amount)).toEqual([30]);
     expect(after.data['paypal_refund_ids']).toEqual(['REF1']);
   });
 
@@ -258,13 +258,13 @@ checkoutSuite(({ api, getContainer, store }) => {
     await startPayPalSession(api, store, cartId);
     paypal.state.status = 'APPROVED';
     paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
-    // the recorded refund carries the id REF1; every refund gets an id of its own, as at PayPal
     let refunds = 0;
-    paypal.routes['POST /v2/payments/captures/CAP1/refund'] = (call) => {
+    const refundAnswerWithOwnId = (call: Call) => {
       const answer = paypal.refundAnswer(call);
       refunds += 1;
       return { ...answer, body: { ...answer.body, id: `REF${refunds}` } };
     };
+    paypal.routes['POST /v2/payments/captures/CAP1/refund'] = refundAnswerWithOwnId;
     const placed = await completeCart(api, store, cartId);
     const payment = await paymentOfCart(getContainer(), cartId);
     const { order: placedOrder } = orderBody.parse(placed.data);
@@ -284,7 +284,7 @@ checkoutSuite(({ api, getContainer, store }) => {
       amounts.map((amount) => ({ value: amount.toFixed(2), currency_code: 'EUR' })),
     );
     const after = await paymentOfCart(getContainer(), cartId);
-    expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual(amounts);
+    expect(after.refunds.map((refund) => refund.amount)).toEqual(amounts);
     expect(after.data['paypal_refund_ids']).toEqual(amounts.map((_amount, index) => `REF${index + 1}`));
   });
 
@@ -306,7 +306,7 @@ checkoutSuite(({ api, getContainer, store }) => {
     const refundCalls = () => paypal.calls.filter((call) => call.path === '/v2/payments/captures/CAP1/refund');
     expect(refundCalls().map(amountSent)).toEqual([{ value: total.toFixed(2), currency_code: 'EUR' }]);
     const after = await paymentOfCart(getContainer(), cartId);
-    expect(after.refunds.map((refund: { amount: unknown }) => Number(refund.amount))).toEqual([total]);
+    expect(after.refunds.map((refund) => refund.amount)).toEqual([total]);
 
     const second = await api.post(
       `/admin/payments/${payment.id}/refund`,

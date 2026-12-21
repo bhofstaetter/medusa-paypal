@@ -30,8 +30,6 @@ type DisputedOrder = { purchase_units: [DisputedUnit] };
 
 const HOOK = '/hooks/payment/pp_paypal_paypal';
 
-// Webhook sequences seen in the sandbox (sandbox-cases S6, H5, T3; F: forged, repeated and reordered deliveries), driven by
-// recorded events. PAYPAL_AUTO_CAPTURE unset: orders have intent CAPTURE.
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
@@ -146,7 +144,7 @@ medusaIntegrationTestRunner({
         ),
       );
       const payment = await paymentOfCart(getContainer(), cartId);
-      expect(payment.refunds.map((booked) => Number(booked.amount))).toEqual([30]);
+      expect(payment.refunds.map((booked) => booked.amount)).toEqual([30]);
       expect(paypal.calls.filter((call) => call.method === 'POST' && call.path.includes('/refund'))).toEqual([]);
     });
 
@@ -192,7 +190,6 @@ medusaIntegrationTestRunner({
       };
       const captureCalls = () => paypal.calls.filter((call) => call.path.endsWith('/capture')).length;
       await completeCart(api, store, cartId);
-      // the lost answer is retried by the client; the webhooks must add no capture to those
       const capturesOfTheLostAnswer = captureCalls();
       const headers = await loginAsAdmin(api, getContainer());
       const setProviders = (payment_providers: string[]) =>

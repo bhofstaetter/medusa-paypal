@@ -27,7 +27,7 @@ const cartCollection = z.looseObject({ cart: z.looseObject({ payment_collection:
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
     const api = apiOf(runnerApi);
-    async function orderWithForeignSession(status?: PaymentSessionStatus) {
+    async function orderWithForeignSession(statusFromAsyncProviderWebhook?: PaymentSessionStatus) {
       const container = getContainer();
       const store = await seedStore(container);
       const customer = await loginAsCustomer(api, store);
@@ -43,16 +43,20 @@ medusaIntegrationTestRunner({
       } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: 20 } });
       const collectionId = collection?.id ?? '';
       const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT);
-      // as a storefront that lets buyers pay open amounts with another provider would
-      const session = await payment.createPaymentSession(collectionId, {
+      const sessionOfStorefrontWithOtherProvider = await payment.createPaymentSession(collectionId, {
         provider_id: 'pp_system_default',
         currency_code: 'eur',
         amount: 20,
         data: {},
       });
-      if (status) {
-        // as the webhook of an asynchronous provider (bank transfer) would
-        await payment.updatePaymentSession({ id: session.id, currency_code: 'eur', amount: 20, data: {}, status });
+      if (statusFromAsyncProviderWebhook) {
+        await payment.updatePaymentSession({
+          id: sessionOfStorefrontWithOtherProvider.id,
+          currency_code: 'eur',
+          amount: 20,
+          data: {},
+          status: statusFromAsyncProviderWebhook,
+        });
       }
       const created = await api
         .post('/admin/payment-links', { order_id: orderId }, { headers: await loginAsAdmin(api, container) })
@@ -81,8 +85,7 @@ medusaIntegrationTestRunner({
       return { store, headers, collectionId, token, orderId };
     }
 
-    // A link whose buyer has started the PayPal payment
-    async function startedPaymentLink() {
+    async function paymentLinkWithStartedPayPalPayment() {
       const link = await issuedPaymentLink();
       const paypal = fakePayPal();
       await api.post(
@@ -104,10 +107,8 @@ medusaIntegrationTestRunner({
       return (order?.payment_collections ?? []).map((collection) => collection?.id);
     }
 
-    // delete-order-payment-collection (2.23.0-2.25.0) unlinks any not_paid collection from its order without a lock or
-    // a look at PayPal; the link would then answer 404 while PayPal holds the buyer's money
-    it('refuses to delete a payment-link collection while PayPal holds the money of a capture whose answer was lost', async () => {
-      const { store, headers, collectionId, token, orderId, paypal } = await startedPaymentLink();
+    it('refuses to delete a payment-link collection while PayPal holds the money of a capture whose answer was lost, which Medusa would unlink from its order unchecked', async () => {
+      const { store, headers, collectionId, token, orderId, paypal } = await paymentLinkWithStartedPayPalPayment();
       const capture = paypal.captureWith('COMPLETED');
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = () => {
         capture();
@@ -169,10 +170,8 @@ medusaIntegrationTestRunner({
       expect(await collectionIdsOfOrder(orderId)).not.toContain(collectionId);
     });
 
-    // authorize-payment-session-for-order authorizes only a session in pending_authorization (2.23.0-2.25.0), a status
-    // the PayPal provider never reports
-    it('refuses to authorize the PayPal session of a payment link through the admin order route', async () => {
-      const { headers, orderId, paypal, session } = await startedPaymentLink();
+    it('refuses to authorize the PayPal session of a payment link through the admin order route, as PayPal never reports pending_authorization', async () => {
+      const { headers, orderId, paypal, session } = await paymentLinkWithStartedPayPalPayment();
       paypal.routes[`POST /v2/checkout/orders/${PAYPAL_ORDER_ID}/capture`] = paypal.captureWith('COMPLETED');
       const callsBefore = paypal.calls.length;
 
@@ -189,10 +188,8 @@ medusaIntegrationTestRunner({
       expect(paypal.calls.slice(callsBefore)).toEqual([]);
     });
 
-    // update-payment-session-client-data (2.23.0-2.25.0) puts the body under data.client and calls updatePayment with
-    // the session's own amount; the provider then answers from the stored data without asking PayPal
-    it('leaves the PayPal session of a payment link as it is when the store route sets client data', async () => {
-      const { store, collectionId, paypal, payment, session } = await startedPaymentLink();
+    it('leaves the PayPal session of a payment link as it is when the store route sets client data, and does not ask PayPal', async () => {
+      const { store, collectionId, paypal, payment, session } = await paymentLinkWithStartedPayPalPayment();
       const [before] = await payment.listPaymentSessions({ id: session.id });
       const callsBefore = paypal.calls.length;
 
@@ -208,10 +205,8 @@ medusaIntegrationTestRunner({
       expect(paypal.calls.slice(callsBefore)).toEqual([]);
     });
 
-    // setStepSuccess/setStepFailure act on a step in status waiting, which every step has while it runs
-    // (transaction-orchestrator.js 2.23.2:716, :1247-1290)
     it.each(['success', 'failure'])(
-      'refuses to set a step %s in a workflow that moves PayPal money',
+      'refuses to set a step %s in a workflow that moves PayPal money, which Medusa allows for every running step',
       async (outcome) => {
         const headers = await loginAsAdmin(api, getContainer());
 
@@ -228,7 +223,6 @@ medusaIntegrationTestRunner({
       },
     );
 
-    // A link goes only to an open order collection; should the collection of a cart be open again, cart routes show it
     it('hides a payment-link token on the collection of a cart from store cart responses', async () => {
       const store = await seedStore(getContainer());
       const cartId = await createCart(api, store);
@@ -244,7 +238,6 @@ medusaIntegrationTestRunner({
       expect(JSON.stringify(cart.data)).not.toContain('secret-token');
     });
 
-    // authorizePaymentSession saves the session status itself and then throws NOT_ALLOWED (payment-module.js 2.24.1:255-262)
     it('answers a payment link that PayPal declines with 422 and asks for a new payment', async () => {
       const { store, collectionId, token } = await issuedPaymentLink();
       const paypal = fakePayPal();
@@ -262,11 +255,7 @@ medusaIntegrationTestRunner({
       ]);
     });
 
-    // The collection reaches its order through the link Order-PaymentCollection (payment_collection.order)
-    // A confirmed draft order edit gives a draft order a payment collection (confirm-draft-order-edit.js 2.24.1:103);
-    // DELETE /admin/draft-orders/:id removes every link of the order without a lock or a look at PayPal
-    // (delete-draft-order.js), which would leave a paid link payment without an order
-    it('creates no payment link for a draft order and shows no link page for one', async () => {
+    it('creates no payment link for a draft order and shows no link page for one, as deleting the draft would leave a paid link without an order', async () => {
       const container = getContainer();
       const store = await seedStore(container);
       const headers = await loginAsAdmin(api, container);
@@ -298,12 +287,12 @@ medusaIntegrationTestRunner({
         .resolve<IPaymentModuleService>(Modules.PAYMENT)
         .listPaymentCollections({ id: collection?.id ?? '' });
       expect(stored?.metadata ?? null).toBeNull();
-      // a link issued before this check
-      await container
-        .resolve<IPaymentModuleService>(Modules.PAYMENT)
-        .updatePaymentCollections(collection?.id ?? '', { metadata: { payment_link_token: 'old-token' } });
+      const tokenIssuedBeforeDraftCheck = 'old-token';
+      await container.resolve<IPaymentModuleService>(Modules.PAYMENT).updatePaymentCollections(collection?.id ?? '', {
+        metadata: { payment_link_token: tokenIssuedBeforeDraftCheck },
+      });
       const page = await api.get(`/store/payment-links/${collection?.id}`, {
-        headers: { ...store.headers, 'x-payment-link-token': 'old-token' },
+        headers: { ...store.headers, 'x-payment-link-token': tokenIssuedBeforeDraftCheck },
         validateStatus: () => true,
       });
       expect([page.status, medusaErrorBody.parse(page.data).message]).toEqual([404, 'Payment link not found']);

@@ -10,7 +10,7 @@ import {
 import { expect, it } from 'vitest';
 
 import { errorBody, stringContaining, stringMatching } from '../src/providers/paypal/_testing';
-import { checkoutSuite } from './checkout-suite';
+import { captureIntentCheckoutSuite } from './checkout-suite';
 import {
   PAYPAL_ORDER_ID,
   PAYPAL_PROVIDER_ID,
@@ -26,7 +26,7 @@ import {
 } from './helpers';
 import { collectionId, idOnly, medusaErrorBody, orderBody } from './http';
 
-checkoutSuite(({ api, getContainer, store }) => {
+captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   async function cartWithLostCaptureAnswer() {
     const paypal = fakePayPal();
     const cartId = await createCart(api, store);
