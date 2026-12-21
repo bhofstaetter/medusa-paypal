@@ -54,10 +54,7 @@ export function first<T>(items: T[]): T {
   return item;
 }
 
-// One product at 100 EUR, flat shipping 10 EUR, no tax: every PayPal cart is worth 110.00 EUR
-export async function seedStore(container: MedusaContainer): Promise<Store> {
-  const link = container.resolve(ContainerRegistrationKeys.LINK);
-  const fulfillment = container.resolve(Modules.FULFILLMENT);
+async function seedSalesChannel(container: MedusaContainer) {
   const salesChannel = first(
     (await createSalesChannelsWorkflow(container).run({ input: { salesChannelsData: [{ name: 'Test channel' }] } }))
       .result,
@@ -70,7 +67,11 @@ export async function seedStore(container: MedusaContainer): Promise<Store> {
     ).result,
   );
   await linkSalesChannelsToApiKeyWorkflow(container).run({ input: { id: apiKey.id, add: [salesChannel.id] } });
-  const region = first(
+  return { salesChannel, apiKey };
+}
+
+async function seedRegion(container: MedusaContainer) {
+  return first(
     (
       await createRegionsWorkflow(container).run({
         input: {
@@ -86,7 +87,11 @@ export async function seedStore(container: MedusaContainer): Promise<Store> {
       })
     ).result,
   );
-  await createTaxRegionsWorkflow(container).run({ input: [{ country_code: COUNTRY, provider_id: 'tp_system' }] });
+}
+
+async function seedWarehouse(container: MedusaContainer, salesChannel: { id: string }) {
+  const link = container.resolve(ContainerRegistrationKeys.LINK);
+  const fulfillment = container.resolve(Modules.FULFILLMENT);
   const stockLocation = first(
     (
       await createStockLocationsWorkflow(container).run({
@@ -110,6 +115,11 @@ export async function seedStore(container: MedusaContainer): Promise<Store> {
   await linkSalesChannelsToStockLocationWorkflow(container).run({
     input: { id: stockLocation.id, add: [salesChannel.id] },
   });
+  return fulfillmentSet;
+}
+
+async function seedShippingOption(container: MedusaContainer, fulfillmentSet: { service_zones: { id: string }[] }) {
+  const fulfillment = container.resolve(Modules.FULFILLMENT);
   const shippingProfile = await fulfillment.createShippingProfiles({ name: 'Default', type: 'default' });
   const shippingOption = first(
     (
@@ -132,7 +142,11 @@ export async function seedStore(container: MedusaContainer): Promise<Store> {
       })
     ).result,
   );
-  const product = first(
+  return { shippingProfile, shippingOption };
+}
+
+async function seedProduct(container: MedusaContainer, shippingProfile: { id: string }, salesChannel: { id: string }) {
+  return first(
     (
       await createProductsWorkflow(container).run({
         input: {
@@ -157,6 +171,16 @@ export async function seedStore(container: MedusaContainer): Promise<Store> {
       })
     ).result,
   );
+}
+
+// One product at 100 EUR, flat shipping 10 EUR, no tax: every PayPal cart is worth 110.00 EUR
+export async function seedStore(container: MedusaContainer): Promise<Store> {
+  const { salesChannel, apiKey } = await seedSalesChannel(container);
+  const region = await seedRegion(container);
+  await createTaxRegionsWorkflow(container).run({ input: [{ country_code: COUNTRY, provider_id: 'tp_system' }] });
+  const fulfillmentSet = await seedWarehouse(container, salesChannel);
+  const { shippingProfile, shippingOption } = await seedShippingOption(container, fulfillmentSet);
+  const product = await seedProduct(container, shippingProfile, salesChannel);
   return {
     headers: { 'x-publishable-api-key': apiKey.token },
     regionId: region.id,
@@ -363,20 +387,10 @@ export function webhookEvent(id: string, eventType: string, resource: object) {
   return { ...recordedEvent(eventType), id, resource };
 }
 
-// PayPal as seen by one checkout: recorded answers carrying the session and amount of Medusa's create request; the test
-// moves the order's state. The recorded fee breakdowns stay those of the recorded 10.50 EUR payment.
-export function fakePayPal() {
-  const state: { status: string; payments?: object; unit?: Unit } = { status: 'PAYER_ACTION_REQUIRED' };
-  const orderBody = () => {
-    const recorded = orderOf(state.status);
-    const [unit] = recorded.purchase_units;
-    return {
-      ...recorded,
-      id: PAYPAL_ORDER_ID,
-      purchase_units: [{ ...unit, ...state.unit, payments: state.payments }],
-    };
-  };
-  const routes: Routes = {
+type CheckoutState = { status: string; payments?: object; unit?: Unit };
+
+function checkoutRoutes(state: CheckoutState, orderBody: () => object): Routes {
+  return {
     'POST /v2/checkout/orders': (call) => {
       const sent: unknown = JSON.parse(call.body ?? '{}');
       const [unit] = sentOrder.parse(sent).purchase_units;
@@ -389,9 +403,12 @@ export function fakePayPal() {
     [`GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`]: () => ({ body: orderBody() }),
     'POST /v1/notifications/verify-webhook-signature': { body: VERIFIED },
   };
-  // The reconciliation job searches transactions in a window ending now; this checkout has none listed yet
+}
+
+// The reconciliation job searches transactions in a window ending now; this checkout has none listed yet
+function mockPayPalWithoutTransactions(routes: Routes) {
   const listed = { body: recordedBody('transaction-search', 'search empty') };
-  const calls = mockPayPal(
+  return mockPayPal(
     new Proxy(routes, {
       get: (target, key): unknown =>
         typeof key === 'string' && key.startsWith('GET /v1/reporting/transactions?')
@@ -399,6 +416,23 @@ export function fakePayPal() {
           : Reflect.get(target, key),
     }),
   );
+}
+
+// PayPal as seen by one checkout: recorded answers carrying the session and amount of Medusa's create request; the test
+// moves the order's state. The recorded fee breakdowns stay those of the recorded 10.50 EUR payment.
+export function fakePayPal() {
+  const state: CheckoutState = { status: 'PAYER_ACTION_REQUIRED' };
+  const orderBody = () => {
+    const recorded = orderOf(state.status);
+    const [unit] = recorded.purchase_units;
+    return {
+      ...recorded,
+      id: PAYPAL_ORDER_ID,
+      purchase_units: [{ ...unit, ...state.unit, payments: state.payments }],
+    };
+  };
+  const routes = checkoutRoutes(state, orderBody);
+  const calls = mockPayPalWithoutTransactions(routes);
   const amount = () => state.unit?.amount;
   // Recorded times lie in the past; PayPal stamps a capture of this checkout now
   const capture = (status = 'COMPLETED') => ({
