@@ -77,16 +77,21 @@ export function reconcileRequestOf(event: WebhookEvent): ReconcileRequest | unde
   if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED' && resource.status === 'COMPLETED' && isMedusaRefund(resource)) {
     return undefined;
   }
+  const paypalIds = paypalIdsOf(resource);
+  return {
+    session_ids: resource.custom_id && !isMedusaRefund(resource) ? [resource.custom_id] : [],
+    paypal_ids: paypalIds,
+  };
+}
+
+function paypalIdsOf(resource: NonNullable<WebhookEvent['resource']>): string[] {
   // A refund names its capture only by the link up
   const upId = resource.links
     ?.find(({ rel }) => rel === 'up')
     ?.href.split('/')
     .pop();
   const ids = [resource.id, upId ?? resource.sale_id, resource.supplementary_data?.related_ids?.order_id];
-  return {
-    session_ids: resource.custom_id && !isMedusaRefund(resource) ? [resource.custom_id] : [],
-    paypal_ids: ids.filter((id): id is string => typeof id === 'string' && id !== ''),
-  };
+  return ids.filter((id): id is string => typeof id === 'string' && id !== '');
 }
 
 export function requiresManualAction(event: WebhookEvent): boolean {
@@ -101,8 +106,7 @@ export function deletedSessionAlertOf(
   holdsMoney: boolean,
 ): PayPalAlert | undefined {
   const { resource } = event;
-  const approvedOrderId = event.event_type === 'CHECKOUT.ORDER.APPROVED' ? (orderId ?? resource?.id) : undefined;
-  const reference = holdsMoney ? orderId : approvedOrderId;
+  const reference = holdsMoney ? orderId : approvedOrderIdOf(event, orderId);
   if (!reference) {
     return undefined;
   }
@@ -110,8 +114,16 @@ export function deletedSessionAlertOf(
     kind: holdsMoney ? 'money-for-deleted-session' : 'approval-for-deleted-session',
     reference,
     ids: { session_id: sessionId, resource_id: resource?.id ?? event.id },
-    amount: resource?.amount ?? resource?.purchase_units?.[0]?.amount,
+    amount: orderAmountOf(resource),
   };
+}
+
+function orderAmountOf(resource: WebhookEvent['resource']): Partial<PayPalAmount> | undefined {
+  return resource?.amount ?? resource?.purchase_units?.[0]?.amount;
+}
+
+function approvedOrderIdOf(event: WebhookEvent, orderId: string | undefined): string | undefined {
+  return event.event_type === 'CHECKOUT.ORDER.APPROVED' ? (orderId ?? event.resource?.id) : undefined;
 }
 
 export function webhookAlertLogOf(event: WebhookEvent): string {
@@ -153,12 +165,17 @@ export function webhookAlertOf(event: WebhookEvent): PayPalAlert {
   return {
     kind: event.event_type ?? '',
     reference: resource?.id ?? event.id ?? '',
-    ids: {
-      resource_id: resource?.id ?? resource?.dispute_id,
-      custom_id: resource?.custom_id ?? resource?.disputed_transactions?.[0]?.custom,
-      capture_id: resource?.disputed_transactions?.[0]?.seller_transaction_id,
-    },
+    ids: alertIdsOf(resource),
     amount: resource?.amount ?? disputeAmountOf(resource?.dispute_amount),
+  };
+}
+
+function alertIdsOf(resource: WebhookEvent['resource']): PayPalAlert['ids'] {
+  const transaction = resource?.disputed_transactions?.[0];
+  return {
+    resource_id: resource?.id ?? resource?.dispute_id,
+    custom_id: resource?.custom_id ?? transaction?.custom,
+    capture_id: transaction?.seller_transaction_id,
   };
 }
 
@@ -172,11 +189,15 @@ function disputeAmountOf(amount: Resource['dispute_amount']): Partial<PayPalAmou
 
 export function webhookActionResultOf(event: WebhookEvent): WebhookActionResult {
   const action = ACTIONS.get(event.event_type ?? '');
-  const source = event.event_type === 'CHECKOUT.ORDER.APPROVED' ? event.resource?.purchase_units?.[0] : event.resource;
+  const source = sessionResourceOf(event);
   const sessionId = source?.custom_id;
   const value = source?.amount?.value;
   if (!action || !sessionId || !value) {
     return { action: PaymentActions.NOT_SUPPORTED };
   }
   return { action, data: { session_id: sessionId, amount: MathBN.convert(value) } };
+}
+
+function sessionResourceOf(event: WebhookEvent): Resource | undefined {
+  return event.event_type === 'CHECKOUT.ORDER.APPROVED' ? event.resource?.purchase_units?.[0] : event.resource;
 }

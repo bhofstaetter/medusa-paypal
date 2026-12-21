@@ -8,12 +8,25 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
   }
   const { environment, auto_capture, retrieve_fields, brand_name, soft_descriptor, disable_funding } = options;
   const { return_url, cancel_url } = options;
+  validateBuyerUrls(return_url, cancel_url);
+  validateDisableFunding(disable_funding);
+  validateBrandName(brand_name);
+  validateSoftDescriptor(soft_descriptor);
+  validateAutoCapture(auto_capture);
+  validateEnvironment(environment);
+  validateRetrieveFields(retrieve_fields);
+}
+
+function validateBuyerUrls(return_url: unknown, cancel_url: unknown): void {
   if ((return_url !== undefined || cancel_url !== undefined) && !(isBuyerUrl(return_url) && isBuyerUrl(cancel_url))) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
       'PayPal options "return_url" and "cancel_url" must be set together, each an absolute http or https URL written exactly as new URL(url).href writes it (lower-case scheme and host, "/" after a host without path, no default port, non-ASCII characters percent-encoded), without user info, without "#", and with only RFC 3986 characters ("%" only before two hex digits; no space, backslash, control character, | ^ [ ] { })',
     );
   }
+}
+
+function validateDisableFunding(disable_funding: unknown): void {
   if (
     disable_funding !== undefined &&
     !(
@@ -27,6 +40,9 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
       `PayPal option "disable_funding" must be a non-empty list of PayPal JS SDK funding sources: ${DISABLEABLE_FUNDING.join(', ')}`,
     );
   }
+}
+
+function validateBrandName(brand_name: unknown): void {
   if (
     brand_name !== undefined &&
     !(typeof brand_name === 'string' && brand_name.length <= 127 && BRAND_NAME.test(brand_name))
@@ -36,6 +52,9 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
       'PayPal option "brand_name" must be 1 to 127 characters on one line',
     );
   }
+}
+
+function validateSoftDescriptor(soft_descriptor: unknown): void {
   if (
     soft_descriptor !== undefined &&
     !(typeof soft_descriptor === 'string' && SOFT_DESCRIPTOR.test(soft_descriptor))
@@ -45,30 +64,40 @@ export function validatePayPalOptions(options: Record<string, unknown>): void {
       'PayPal option "soft_descriptor" must be 1 to 22 characters of A-Z, a-z, 0-9, space, dash, period and asterisk',
     );
   }
+}
+
+function validateAutoCapture(auto_capture: unknown): void {
   if (auto_capture !== undefined && typeof auto_capture !== 'boolean') {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
       'PayPal option "auto_capture" must be true or false; read an environment variable with flagOf',
     );
   }
+}
+
+function validateEnvironment(environment: unknown): void {
   if (environment !== undefined && environment !== 'sandbox' && environment !== 'production') {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, 'PayPal option "environment" must be sandbox or production');
   }
-  if (retrieve_fields !== undefined) {
-    const message =
-      'PayPal option "retrieve_fields" must be a list of dot paths into the PayPal order, such as "payer.email_address"';
-    if (!Array.isArray(retrieve_fields)) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, message);
-    }
-    const index = retrieve_fields.findIndex((path) => !isPath(path));
-    if (index !== -1) {
-      const entry: unknown = retrieve_fields[index];
-      const shown = typeof entry === 'string' ? JSON.stringify(entry) : typeof entry;
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        `${message}; invalid entry: ${shown.length > 60 ? `${shown.slice(0, 60)}…` : shown}`,
-      );
-    }
+}
+
+function validateRetrieveFields(retrieve_fields: unknown): void {
+  if (retrieve_fields === undefined) {
+    return;
+  }
+  const message =
+    'PayPal option "retrieve_fields" must be a list of dot paths into the PayPal order, such as "payer.email_address"';
+  if (!Array.isArray(retrieve_fields)) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, message);
+  }
+  const index = retrieve_fields.findIndex((path) => !isPath(path));
+  if (index !== -1) {
+    const entry: unknown = retrieve_fields[index];
+    const shown = typeof entry === 'string' ? JSON.stringify(entry) : typeof entry;
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `${message}; invalid entry: ${shown.length > 60 ? `${shown.slice(0, 60)}…` : shown}`,
+    );
   }
 }
 

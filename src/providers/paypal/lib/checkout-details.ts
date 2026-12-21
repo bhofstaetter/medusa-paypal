@@ -69,20 +69,8 @@ export function shippingOf(details: CheckoutDetails) {
     admin_area_1: clean(address.province),
     postal_code: clean(address.postal_code),
   };
-  const withinLimits =
-    fullName.length <= MAX_FULL_NAME &&
-    fields.address_line_1.length <= MAX_ADDRESS_LINE &&
-    fields.address_line_2.length <= MAX_ADDRESS_LINE &&
-    fields.admin_area_2.length <= MAX_CITY &&
-    fields.admin_area_1.length <= MAX_PROVINCE &&
-    fields.postal_code.length <= MAX_POSTAL_CODE;
-  const complete =
-    fullName !== '' &&
-    fields.address_line_1 !== '' &&
-    fields.admin_area_2 !== '' &&
-    fields.postal_code !== '' &&
-    /^[A-Z]{2}$/.test(countryCode) &&
-    (fields.admin_area_1 !== '' || !COUNTRIES_NEEDING_PROVINCE.has(countryCode));
+  const withinLimits = isWithinPayPalLimits(fullName, fields);
+  const complete = isCompleteAddress(fullName, countryCode, fields);
   if (!complete || !withinLimits) {
     return undefined;
   }
@@ -97,6 +85,33 @@ export function shippingOf(details: CheckoutDetails) {
       country_code: countryCode,
     },
   };
+}
+
+type AddressFields = Record<
+  'address_line_1' | 'address_line_2' | 'admin_area_2' | 'admin_area_1' | 'postal_code',
+  string
+>;
+
+function isWithinPayPalLimits(fullName: string, fields: AddressFields): boolean {
+  return (
+    fullName.length <= MAX_FULL_NAME &&
+    fields.address_line_1.length <= MAX_ADDRESS_LINE &&
+    fields.address_line_2.length <= MAX_ADDRESS_LINE &&
+    fields.admin_area_2.length <= MAX_CITY &&
+    fields.admin_area_1.length <= MAX_PROVINCE &&
+    fields.postal_code.length <= MAX_POSTAL_CODE
+  );
+}
+
+function isCompleteAddress(fullName: string, countryCode: string, fields: AddressFields): boolean {
+  return (
+    fullName !== '' &&
+    fields.address_line_1 !== '' &&
+    fields.admin_area_2 !== '' &&
+    fields.postal_code !== '' &&
+    /^[A-Z]{2}$/.test(countryCode) &&
+    (fields.admin_area_1 !== '' || !COUNTRIES_NEEDING_PROVINCE.has(countryCode))
+  );
 }
 
 export function orderLinesOf(details: CheckoutDetails, currencyCode: string, orderAmount: string) {

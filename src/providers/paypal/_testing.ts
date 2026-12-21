@@ -87,12 +87,7 @@ export function mockPayPal(routes: Record<string, Route>, { specChecked = true }
   const calls: Call[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const path = url.slice(BASE_URL.length);
-    const call: Call = {
-      method: init.method ?? 'GET',
-      path,
-      headers: Object.fromEntries(new Headers(init.headers)),
-      body: typeof init.body === 'string' ? init.body : undefined,
-    };
+    const call = callOf(path, init);
     if (path === '/v1/oauth2/token') {
       return new Response(JSON.stringify(recordedBody('order-created', 'token')));
     }
@@ -103,12 +98,25 @@ export function mockPayPal(routes: Record<string, Route>, { specChecked = true }
     if (specChecked) {
       violations.push(...specViolations({ ...call, status: reply.status ?? 200, reply: reply.body }));
     }
-    return new Response(reply.body === undefined ? undefined : JSON.stringify(reply.body), {
-      status: reply.status ?? 200,
-      ...(reply.headers === undefined ? {} : { headers: reply.headers }),
-    });
+    return responseOf(reply);
   });
   return calls;
+}
+
+function callOf(path: string, init: RequestInit): Call {
+  return {
+    method: init.method ?? 'GET',
+    path,
+    headers: Object.fromEntries(new Headers(init.headers)),
+    body: typeof init.body === 'string' ? init.body : undefined,
+  };
+}
+
+function responseOf(reply: Reply): Response {
+  return new Response(reply.body === undefined ? undefined : JSON.stringify(reply.body), {
+    status: reply.status ?? 200,
+    ...(reply.headers === undefined ? {} : { headers: reply.headers }),
+  });
 }
 
 type ServiceOptions = {
