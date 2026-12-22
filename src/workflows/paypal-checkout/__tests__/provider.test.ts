@@ -40,6 +40,7 @@ afterEach(() => {
 
 describe('payPalClientOf', () => {
   it.each([
+    ['no modules', {}],
     ['no payment module', { modules: {} }],
     ['a payment module without options', { modules: { payment: true } }],
     ['a payment module without providers', { modules: { payment: { options: {} } } }],

@@ -158,6 +158,7 @@ describe('completion of a cart', () => {
       currency_code: 'eur',
       data: { paypal_order_id: 'ORDER1' },
     };
+    const before = { ...session };
     const updatePaymentSession = ({ id, ...changes }: typeof session) =>
       Promise.resolve(id === session.id && Object.assign(session, changes));
     const { container } = shopOf(
@@ -174,7 +175,7 @@ describe('completion of a cart', () => {
 
     expect({ sent, stored: atRoute.stored }).toEqual({
       sent: [{ type: 'order' }],
-      stored: { ...session, data: { paypal_order_id: 'ORDER1', funding_source: 'sepa' } },
+      stored: { ...before, data: { paypal_order_id: 'ORDER1', funding_source: 'sepa' } },
     });
   });
 });

@@ -7,8 +7,9 @@ For everyone who updates the plugin: what changed in each version and what to do
 ### When updating from 0.4.0
 
 - If your PayPal provider entry has no `id` or another one than `paypal`, the backend no longer starts and names the
-  cause. Set `id: 'paypal'`, enable `pp_paypal_paypal` in your regions and set the [webhook URL](setup.md#webhook).
-  Settle open payments first: Medusa finds no provider for payments under the old provider ID any more
+  cause; if `resolve` is the provider itself instead of its path, the error comes at the first use. Set `id: 'paypal'`,
+  enable `pp_paypal_paypal` in your regions and set the [webhook URL](setup.md#webhook). Settle open payments first:
+  Medusa finds no provider for payments under the old provider ID any more
   ([Rules for the entry](setup.md#medusa-configts)).
 
 ### Fixed
@@ -16,9 +17,10 @@ For everyone who updates the plugin: what changed in each version and what to do
 - A provider of another plugin without `id`, or with `id: 'paypal'`, in `medusa-config.ts` no longer keeps the plugin
   from finding its own entry; before, reconciliation, the status page and the check of a cart with a paid session
   stopped working, or used the options of the other provider.
-- With Medusa's Postgres locking provider, a reconciliation of a session that took longer than about 6 s, for example
-  because PayPal answered slowly, no longer hangs until the restart when a webhook asks for the same session meanwhile
-  ([Locking providers](setup.md#locking-providers)).
+- With Medusa's Postgres locking provider, a reconciliation of a session no longer hangs until the restart when a
+  webhook asks for the same session and the reconciliation still runs about 6 s later, for example because PayPal
+  answers slowly. A second refund of the same payment no longer waits in the database either: it now answers 409
+  `payment_refund_busy` after 30 s instead of about 35 s ([Locking providers](setup.md#locking-providers)).
 - The hourly run raises `refund-missing-at-paypal` for a refund made in Medusa in the last 6 hours; before, it left out
   the refunds of such a payment, so the alert came only when a later run read the session for another reason
   ([Alerts](alerts.md)).
