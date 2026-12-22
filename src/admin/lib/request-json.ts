@@ -9,8 +9,8 @@ function backendUrlOf(path: string): string {
     return path;
   }
   const { origin, pathname } = new URL(backendUrl);
-  // The second URL() throws on the origin "null" of a URL without http://, such as localhost:9000
-  return new URL(origin).origin + pathname.replace(/\/$/, '') + path;
+  const originThrowingOnNull = new URL(origin).origin;
+  return originThrowingOnNull + pathname.replace(/\/$/, '') + path;
 }
 
 function dashboardLogin(): Required<Pick<RequestInit, 'credentials'>> & { headers?: { Authorization: string } } {
