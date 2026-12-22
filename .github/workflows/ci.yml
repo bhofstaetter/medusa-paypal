@@ -95,7 +95,7 @@ jobs:
         env:
           DB_PASSWORD: postgres
           LOCKING_POSTGRES: 'true'
-      # Medusa retries a failed webhook only on its Redis event bus; the rest of the suite stays on the in-memory one
+      # Medusa retries a failed webhook only on its Redis event bus
       - run: pnpm exec vitest run --config integration-tests/vitest.config.mts webhook-retry
         env:
           DB_PASSWORD: postgres
