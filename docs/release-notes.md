@@ -4,6 +4,14 @@ For everyone who updates the plugin: what changed in each version and what to do
 
 ## 0.4.2
 
+### When updating from 0.4.1
+
+- Only if several backend processes share Medusa's Postgres locking provider: set `lock_timeout` to 5 s, or change to
+  the Redis provider. Otherwise requests of a process can hang while another one runs a refund or the reconciliation
+  ([Postgres locking with several processes](setup.md#postgres-locking-with-several-processes)).
+- Separate servers and workers (`MEDUSA_WORKER_MODE`) against one Redis are now tested; webhooks, alerts and the
+  reconciliation need a running worker ([Redis](setup.md#redis)).
+
 ### Fixed
 
 - The order widgets and the PayPal status page now also work with `ADMIN_AUTH_TYPE=jwt` and in an admin hosted on

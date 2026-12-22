@@ -459,8 +459,9 @@ With Redis, processes share locks, event bus and workflow engine, and webhooks s
 processes against one database and one Redis work: the integration tests run two servers (`MEDUSA_WORKER_MODE=server`)
 and two workers (`MEDUSA_WORKER_MODE=worker`) as separate processes and let them complete the same cart, refund the same
 payment and start the hourly run at the same time, with the Redis and with the Postgres
-[locking provider](#locking-providers). Not tested: more processes, several hosts, Redis Cluster and a Redis that fails
-while they run.
+[locking provider](#locking-providers). Use the Redis provider with several processes; the Postgres one additionally
+needs a [`lock_timeout`](#postgres-locking-with-several-processes). Not tested: more processes, several hosts, Redis
+Cluster and a Redis that fails while they run.
 
 With separate servers and workers:
 
@@ -510,7 +511,7 @@ process), Redis (`locking-redis`) and Postgres (`locking-postgres`). The plugin 
 collection without cart, `paypal:payment-collection:<id>`) with `acquire` and `release`, as Medusa's own
 `acquireLockStep` does, so that both exclude each other; the lock lives at most 120 s (in memory and on Redis). Keys
 that only the plugin takes (`payment-refund:<payment id>`, `paypal-reconciliation`,
-`paypal-reconciliation:<session id>`) use `execute`, on Postgres the same lock without its wait (below).
+`paypal-reconciliation:<session id>`) use `execute`.
 
 Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
 
@@ -518,25 +519,48 @@ Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
   blocks that cart or collection until the row is deleted. When a release fails, the log names the repair:
   `DELETE FROM locking WHERE owner_id = '<owner>'`. Medusa's own `acquireLockStep` has the same limit. `execute` leaves
   no row. See [Stuck cart lock](#stuck-cart-lock).
-- Medusa's `execute` keeps waiting after its timeout. Its database connection goes back into the pool while it still
-  waits for the lock (knex gives up on the rollback after 5 s, `lib/execution/transaction.js`, line 143), so the next
-  query on that connection hangs until the holder ends. Measured with two processes on Medusa 2.24.1: after a refused
-  `execute`, reads in the refused process hung for 33.5 s, until the other process ended its job of 40 s; two processes
-  that each refused the other's lock hung each other for good (stopped after 86 s). The plugin therefore does not call
-  `execute` on this provider: it takes the same advisory lock with `pg_try_advisory_xact_lock` in a transaction of its
-  own and tries again every 0.3 s, so nothing waits on a connection, and a crashed process still frees its lock at once.
-  Measured with this: a run refused after 1.2 s, a refund after 30.3 s, reads in the refused process within 25 ms.
-- Medusa's own steps still call `execute`, for example when they reserve or adjust inventory (`reserveInventoryStep`,
-  `adjustInventoryLevelsStep`), with a timeout of 5 s. If another process holds such a lock for longer, the hang above
-  can hit any query, also one of this plugin. The plugin cannot prevent that; with several processes, use the Redis
-  provider.
-- Each running job under such a lock holds one connection of the database pool (maximum 10 by default). The
-  reconciliation reads 2 sessions at a time and at most 2 admin refunds run at once for this reason
+- With several processes, set `lock_timeout` ([below](#postgres-locking-with-several-processes)). In one process the
+  plugin waits for its own keys in the process and does not ask the provider: a second refund of the same payment
+  answers 409 `payment_refund_busy` after 30 s, a skipped session or run of the reconciliation after 1 s.
+- Each running `execute` holds one connection of the database pool (maximum 10 by default). The reconciliation reads 2
+  sessions at a time and at most 2 admin refunds run at once for this reason
   ([Reconciliation load](operations.md#reconciliation-load)).
 
-With every provider, a second refund of the same payment answers 409 `payment_refund_busy` after about 30 s, and a
-skipped session or run of the reconciliation after about 1 s. Before you retry a refund, look at the refunds of the
-payment: the other refund may already cover it.
+Before you retry a refund that answered 409, look at the refunds of the payment: the other refund may already cover it.
+
+#### Postgres locking with several processes
+
+We recommend the Redis provider. If you use the Postgres one with several backend processes, set `lock_timeout` to 5 s,
+for the whole database or only for the backend:
+
+```sql
+ALTER DATABASE "<database>" SET lock_timeout = '5s'; -- applies to new connections, so restart the backend
+```
+
+```bash
+DATABASE_URL='postgres://…/medusa?options=-c%20lock_timeout%3D5s'
+```
+
+Without it, the database connection of a refused `execute` keeps waiting for the lock: knex gives up on the rollback
+after 5 s (`lib/execution/transaction.js`, line 143) and puts the connection back into the pool, so the next query that
+gets it hangs until the job of the other process ends. Two processes that refuse each other's locks can hang each other
+for good (measured until it was stopped after 86 s). Medusa's own steps call `execute` too, for example to reserve
+inventory, and `lock_timeout` covers them as well. Measured with two processes on Medusa 2.24.1:
+
+| While another process holds the lock                             | without `lock_timeout` | with 5 s         |
+| ---------------------------------------------------------------- | ---------------------- | ---------------- |
+| Second run of the reconciliation is skipped after                | 6 s                    | 5 s              |
+| Second refund of the payment answers 409 after                   | 35 s                   | 5 s              |
+| Reads of the refused process then hang (other job runs for 20 s) | 14 s                   | no (about 10 ms) |
+
+What it costs: a second refund of the same payment gives up after 5 s instead of waiting up to 30 s for the first one.
+Every other wait for a lock ends after 5 s with an error as well, for row locks and for the table locks of migrations;
+run `medusa db:migrate` with `lock_timeout=0` in its `DATABASE_URL` if it fails with
+`canceling statement due to lock timeout`. A value above 5 s brings the hang back.
+
+Do not set `idle_in_transaction_session_timeout` below the longest job: Postgres then ends the connection that holds the
+lock while the job goes on, and a second process starts the same job (measured with 2 s). A run of the reconciliation
+can take [many minutes](operations.md#reconciliation-load).
 
 #### Stuck cart lock
 

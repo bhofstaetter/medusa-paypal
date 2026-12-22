@@ -86,7 +86,7 @@ reconciliation with PayPal and alerts for what needs a person.
 
 - Unit tests of the backend, the storefront component and the storefront examples: `pnpm run test`.
 - Integration tests run the example backend as a real Medusa app against Postgres, with PayPal's HTTP API stubbed. In CI
-  the webhook-retry test also runs on Medusa's Redis event bus.
+  two test files also run on Redis: webhook-retry, and processes with two servers and two workers.
 - Tests read PayPal answers recorded from the PayPal sandbox and check each against PayPal's OpenAPI files. A test fails
   if a line of a test file under `src/` or `integration-tests/` has a key that marks a PayPal payload, such as
   `purchase_units: [{` or `event_type: 'PAYMENT.…'` ([details](docs/contributing.md#recorded-paypal-answers)). Exempt
@@ -99,7 +99,7 @@ reconciliation with PayPal and alerts for what needs a person.
 - CI runs `pnpm run check` (format, build, lint and structure checks, typecheck, unit tests with coverage) on Node 22,
   24 and 26, plus the integration tests on the Node version from `.node-version` (26). Before publishing, the release
   workflow runs format check, build, lint, typecheck, unit tests and the integration tests again, once, on that Node
-  version (without the Redis case).
+  version (without the Redis cases).
 
 **Live runs.** The maintainer also runs real purchases against the PayPal sandbox through a development shop, in a real
 browser with real webhook delivery: checkout with the buttons and by redirect, capture and refunds in the admin, refunds

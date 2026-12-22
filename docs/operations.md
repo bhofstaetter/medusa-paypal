@@ -204,13 +204,14 @@ tenth). With manual capture, the open authorizations add one call per payment no
 is held waits at most 1 s and is skipped (`[paypal] reconciliation skipped`). The lock has no time limit of its own: the
 Redis provider renews its lease while the run lives, the in-memory provider never expires it, and the Postgres provider
 ends it with the database connection of the run, so a crashed process leaves no row behind (the plugin's other locks on
-Postgres: [Locking providers](setup.md#locking-providers)). A refused run holds no database connection. Medusa's
-scheduler starts no such overlapping run: in one process the in-memory workflow engine plans the next run only after the
-last one ended, and with several workers the Redis workflow engine starts each hourly run in one of them and skips it
-while an earlier one is still going in any process (Medusa 2.24.1 and 2.25.0). A run started by hand, or by a second
-backend without the shared Redis, is what this lock refuses. A skipped lock is logged with its key and reason and does
-not count the run as failed. Each session is locked on its own (`paypal-reconciliation:<session id>`), so a run and a
-webhook never reconcile the same session at once; one of them skips it. On Postgres every running `execute` holds one
+Postgres: [Locking providers](setup.md#locking-providers)). On Postgres, a run that another process holds up is skipped
+after about 5 s with the `lock_timeout` that [several processes need](setup.md#postgres-locking-with-several-processes).
+Medusa's scheduler starts no such overlapping run: in one process the in-memory workflow engine plans the next run only
+after the last one ended, and with several workers the Redis workflow engine starts each hourly run in one of them and
+skips it while an earlier one is still going in any process (Medusa 2.24.1 and 2.25.0). A run started by hand, or by a
+second backend without the shared Redis, is what this lock refuses. A skipped lock is logged with its key and reason and
+does not count the run as failed. Each session is locked on its own (`paypal-reconciliation:<session id>`), so a run and
+a webhook never reconcile the same session at once; one of them skips it. On Postgres every running `execute` holds one
 connection of the pool (maximum 10) for its whole job. The plugin therefore runs at most 2 chains of locked jobs per
 process, whatever starts them (run sessions, webhooks); the others wait in the process for a turn, and a lock taken
 inside a job (the refund booking of a session) uses its chain's turn. With the run's own lock that holds at most 5
