@@ -169,8 +169,9 @@ module.exports = defineConfig({
 ```
 
 Alerts and mails also need notification providers ([Email](#email)). The example
-[`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts) adds three things (and a `LOCKING_POSTGRES`
-switch for the integration tests) and has no `projectConfig`, so copy its parts, not the whole file:
+[`examples/backend/medusa-config.ts`](../examples/backend/medusa-config.ts) adds three things (and the switches
+`LOCKING_POSTGRES` for the integration tests and `DISABLE_MEDUSA_ADMIN` for a server without a built admin) and has no
+`projectConfig`, so copy its parts, not the whole file:
 
 - The payment module only if `PAYPAL_CLIENT_ID` is set, so that the backend starts without PayPal (see "Without PayPal"
   below).
@@ -543,9 +544,10 @@ DATABASE_URL='postgres://…/medusa?options=-c%20lock_timeout%3D5s'
 
 Without it, the database connection of a refused `execute` keeps waiting for the lock: knex gives up on the rollback
 after 5 s (`lib/execution/transaction.js`, line 143) and puts the connection back into the pool, so the next query that
-gets it hangs until the job of the other process ends. Two processes that refuse each other's locks can hang each other
-for good (measured until it was stopped after 86 s). Medusa's own steps call `execute` too, for example to reserve
-inventory, and `lock_timeout` covers them as well. Measured with two processes on Medusa 2.24.1:
+gets it hangs until the job of the other process ends. If two processes refuse each other's locks, both can hang
+(measured once, for 80 s until it was stopped; two later measurements ended with the jobs). Medusa's own steps call
+`execute` too, for example to reserve inventory, and `lock_timeout` covers them as well. Measured with two processes on
+Medusa 2.24.1:
 
 | While another process holds the lock                             | without `lock_timeout` | with 5 s         |
 | ---------------------------------------------------------------- | ---------------------- | ---------------- |
@@ -556,7 +558,7 @@ inventory, and `lock_timeout` covers them as well. Measured with two processes o
 What it costs: a second refund of the same payment gives up after 5 s instead of waiting up to 30 s for the first one.
 Every other wait for a lock ends after 5 s with an error as well, for row locks and for the table locks of migrations;
 run `medusa db:migrate` with `lock_timeout=0` in its `DATABASE_URL` if it fails with
-`canceling statement due to lock timeout`. A value above 5 s brings the hang back.
+`canceling statement due to lock timeout`. Do not set it higher: with 10 s, reads hung for 4 s again.
 
 Do not set `idle_in_transaction_session_timeout` below the longest job: Postgres then ends the connection that holds the
 lock while the job goes on, and a second process starts the same job (measured with 2 s). A run of the reconciliation

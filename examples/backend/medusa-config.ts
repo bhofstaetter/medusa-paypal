@@ -3,11 +3,10 @@ import { defineConfig, loadEnv } from '@medusajs/framework/utils';
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd());
 
-// Several backend processes share locks, events and workflows only through Redis: docs/setup.md#redis
+// Several backend processes share events and workflows only through Redis: docs/setup.md#redis
 const redisUrl = process.env.REDIS_URL;
 
-// The integration tests run the locking of the plugin against Medusa's Postgres locking provider with LOCKING_POSTGRES=true
-// (also instead of the Redis one); it differs from the others: its acquire rows never expire for another owner
+// Only for the integration tests: Medusa's Postgres locking provider, also instead of the Redis one
 const lockingPostgres = process.env.LOCKING_POSTGRES === 'true';
 
 module.exports = defineConfig({

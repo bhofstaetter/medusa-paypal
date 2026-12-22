@@ -208,21 +208,21 @@ Postgres: [Locking providers](setup.md#locking-providers)). On Postgres, a run t
 after about 5 s with the `lock_timeout` that [several processes need](setup.md#postgres-locking-with-several-processes).
 Medusa's scheduler starts no such overlapping run: in one process the in-memory workflow engine plans the next run only
 after the last one ended, and with several workers the Redis workflow engine starts each hourly run in one of them and
-skips it while an earlier one is still going in any process (Medusa 2.24.1 and 2.25.0). A run started by hand, or by a
-second backend without the shared Redis, is what this lock refuses. A skipped lock is logged with its key and reason and
-does not count the run as failed. Each session is locked on its own (`paypal-reconciliation:<session id>`), so a run and
-a webhook never reconcile the same session at once; one of them skips it. On Postgres every running `execute` holds one
-connection of the pool (maximum 10) for its whole job. The plugin therefore runs at most 2 chains of locked jobs per
-process, whatever starts them (run sessions, webhooks); the others wait in the process for a turn, and a lock taken
-inside a job (the refund booking of a session) uses its chain's turn. With the run's own lock that holds at most 5
-connections (measured: with 10 held, a query waited 5005 ms; with the limit, the run plus 12 webhooks held at most 5).
-An admin refund takes no turn, so that it answers within its 30 s lock budget whatever the sessions do; each running
-admin refund adds about 2 connections (its lock and the queries of Medusa's refund), and one that waits for a refund of
-the same payment in the same process adds none. So at most 2 admin refunds of PayPal payments run at once per process; a
-third answers 409 `payment_refund_busy` at once. Measured on Postgres with Medusa 2.24.1: a run over 10 sessions used at
-most 3 connections, with 2 refunds at most 7; 10 refunds sent at once during a run used at most 8, none waited for a
-connection, and a store request answered in 10 ms. Without the limit the same 10 refunds exhausted the pool: 500 after
-60 s, a store request waited 60 s and the run failed.
+skips it while an earlier one is still going in any process (Medusa 2.24.1 and 2.25.0). This lock refuses a run started
+by hand and, with the Postgres locking provider, one of a second backend without the shared Redis. A skipped lock is
+logged with its key and reason and does not count the run as failed. Each session is locked on its own
+(`paypal-reconciliation:<session id>`), so a run and a webhook never reconcile the same session at once; one of them
+skips it. On Postgres every running `execute` holds one connection of the pool (maximum 10) for its whole job. The
+plugin therefore runs at most 2 chains of locked jobs per process, whatever starts them (run sessions, webhooks); the
+others wait in the process for a turn, and a lock taken inside a job (the refund booking of a session) uses its chain's
+turn. With the run's own lock that holds at most 5 connections (measured: with 10 held, a query waited 5005 ms; with the
+limit, the run plus 12 webhooks held at most 5). An admin refund takes no turn, so that it answers within its 30 s lock
+budget whatever the sessions do; each running admin refund adds about 2 connections (its lock and the queries of
+Medusa's refund), and one that waits for a refund of the same payment in the same process adds none. So at most 2 admin
+refunds of PayPal payments run at once per process; a third answers 409 `payment_refund_busy` at once. Measured on
+Postgres with Medusa 2.24.1: a run over 10 sessions used at most 3 connections, with 2 refunds at most 7; 10 refunds
+sent at once during a run used at most 8, none waited for a connection, and a store request answered in 10 ms. Without
+the limit the same 10 refunds exhausted the pool: 500 after 60 s, a store request waited 60 s and the run failed.
 
 ## Checklist before the first live purchase
 
