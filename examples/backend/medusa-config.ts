@@ -7,10 +7,12 @@ loadEnv(process.env.NODE_ENV || 'development', process.cwd());
 const redisUrl = process.env.REDIS_URL;
 
 // The integration tests run the locking of the plugin against Medusa's Postgres locking provider with LOCKING_POSTGRES=true
-// (without Redis); it differs from the others: its acquire rows never expire for another owner
-const lockingPostgres = !redisUrl && process.env.LOCKING_POSTGRES === 'true';
+// (also instead of the Redis one); it differs from the others: its acquire rows never expire for another owner
+const lockingPostgres = process.env.LOCKING_POSTGRES === 'true';
 
 module.exports = defineConfig({
+  // A server without a built admin (medusa build) starts only with DISABLE_MEDUSA_ADMIN=true
+  admin: { disable: process.env.DISABLE_MEDUSA_ADMIN === 'true' },
   plugins: [{ resolve: '@bhofstaetter/medusa-paypal', options: {} }],
   modules: [
     ...(lockingPostgres
@@ -43,6 +45,10 @@ module.exports = defineConfig({
               ],
             },
           },
+        ]
+      : []),
+    ...(redisUrl && !lockingPostgres
+      ? [
           {
             resolve: '@medusajs/medusa/locking',
             options: {

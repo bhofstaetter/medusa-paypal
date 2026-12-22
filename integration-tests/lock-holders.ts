@@ -27,12 +27,12 @@ const holdPaymentLinkLockWorkflow = createWorkflow(
   },
 );
 
-function deferred() {
-  let resolve: (() => void) | undefined;
-  const promise = new Promise<void>((done) => {
+export function deferred<T = void>() {
+  let resolve: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((done) => {
     resolve = done;
   });
-  return { promise, resolve: () => resolve?.() };
+  return { promise, resolve: (value: T) => resolve?.(value) };
 }
 
 export async function holdPaymentLinkLock(container: MedusaContainer, paymentCollectionId: string) {
