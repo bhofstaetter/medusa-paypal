@@ -2,8 +2,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ILockingModule } from '@medusajs/framework/types';
 
-import { executeWithoutWaitingConnection, postgresProviderOf } from './postgres-lock';
-
 type LockOptions = { timeout: number; logger?: { warn: (message: string) => void } | undefined };
 
 // On Postgres each running execute pins a connection of the pool (knex default: 10) for the whole job, and its job needs another one for its queries (docs/operations.md#reconciliation-load)
@@ -43,7 +41,7 @@ export async function executeOnce<T>(
   return options.unlimited ? lockOnce(locking, key, job, options) : inTurn(() => lockOnce(locking, key, job, options));
 }
 
-// Jobs of one process wait here for each other in their order and without asking the provider; between processes see postgres-lock.ts
+// On Postgres a refused execute returns its connection to the pool while it still waits for the lock; the holder's next query would get it and wait for its own lock forever (knex transaction.js:143)
 const heldInProcess = new Map<string, Promise<unknown>>();
 
 async function lockOnce<T>(
@@ -85,18 +83,18 @@ async function lockAtProvider<T>(
   options: LockOptions,
 ): Promise<{ result: T } | { busy: unknown }> {
   const attempt: { started: boolean; done?: { result: T } } = { started: false };
-  const trackedJob = () => {
-    attempt.started = true;
-    return job().then((value) => {
-      attempt.done = { result: value };
-      return value;
-    });
-  };
   try {
-    const postgres = postgresProviderOf(locking);
-    const result = await (postgres
-      ? executeWithoutWaitingConnection(postgres, key, trackedJob, options.timeout)
-      : locking.execute(key, trackedJob, { timeout: options.timeout }));
+    const result = await locking.execute(
+      key,
+      () => {
+        attempt.started = true;
+        return job().then((value) => {
+          attempt.done = { result: value };
+          return value;
+        });
+      },
+      { timeout: options.timeout },
+    );
     return { result };
   } catch (error) {
     if (attempt.done) {
