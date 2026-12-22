@@ -93,8 +93,8 @@ reconciliation with PayPal and alerts for what needs a person.
   are `unrecordable.ts`, the file for states the sandbox cannot produce, `recorded.ts`, `recordings.test.ts` and the
   check itself.
 - Mutation tests with Stryker cover the provider, the workflows, the shared code, the reconciliation job, the routes,
-  the admin extension, the subscribers and the storefront component; a score below 80 fails the run. CI runs them for
-  every pull request over the files it changes; the full run, `pnpm run test:mutation`, runs only by hand
+  the admin extension, the subscribers and the storefront component; a score below 80 fails the run. They run only by
+  hand, not in CI: `pnpm run test:mutation:changed` over the changed files, `pnpm run test:mutation` over all
   ([details](docs/contributing.md#mutation-tests)).
 - CI runs `pnpm run check` (format, build, lint and structure checks, typecheck, unit tests with coverage) on Node 22,
   24 and 26, plus the integration tests on the Node version from `.node-version` (26). Before publishing, the release

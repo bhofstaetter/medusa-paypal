@@ -12,12 +12,12 @@ needed.
 
 ## Test layers
 
-| Layer                         | Command                     | Runs in CI                      | What it covers                                                                                              |
-| ----------------------------- | --------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Unit tests                    | `pnpm run test`             | yes                             | Three vitest runs: `src/`, then `storefront/` and `examples/storefront/` in jsdom                           |
-| Integration tests             | `pnpm run test:integration` | yes                             | The example backend as a real Medusa app against Postgres, PayPal's HTTP API stubbed                        |
-| Recorded answers, PayPal spec | part of `pnpm run test`     | yes                             | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
-| Mutation tests                | `pnpm run test:mutation`    | changed files, per pull request | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
+| Layer                         | Command                     | Runs in CI  | What it covers                                                                                              |
+| ----------------------------- | --------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| Unit tests                    | `pnpm run test`             | yes         | Three vitest runs: `src/`, then `storefront/` and `examples/storefront/` in jsdom                           |
+| Integration tests             | `pnpm run test:integration` | yes         | The example backend as a real Medusa app against Postgres, PayPal's HTTP API stubbed                        |
+| Recorded answers, PayPal spec | part of `pnpm run test`     | yes         | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
+| Mutation tests                | `pnpm run test:mutation`    | no, by hand | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
 
 `src/__tests__/medusa-internals.test.ts` and `integration-tests/medusa-internals.test.ts` guard the details of the
 installed Medusa that the plugin relies on without a public API (export names, hook and step ids, lock keys, the text of
@@ -128,8 +128,7 @@ the tests of `vitest.mutation.config.mts` against each mutant, in a fresh proces
 - Reports: `reports/mutation/mutation.html` and `reports/mutation/mutation.json`.
 - Threshold: `thresholds.break` in `stryker.config.mjs` is 80; a lower score fails the run.
 - `pnpm run test:mutation:changed` mutates only the files changed against `MUTATION_BASE` (default `origin/main`).
-- CI runs `test:mutation:changed` for every pull request (`.github/workflows/ci.yml`, job `mutation`); the full run runs
-  only by hand, and neither runs before a release.
+- CI runs neither; both run only by hand, and neither runs before a release.
 
 ## Commits and releases
 
