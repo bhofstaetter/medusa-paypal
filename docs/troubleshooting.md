@@ -111,8 +111,9 @@ If PayPal shows the deliveries as failed with HTTP 400, the provider is not regi
    }
    ```
 
-5. Does reconciliation run at all? Without the PayPal provider in `medusa-config.ts` it does nothing. An open case
-   writes a line every time its session is read ([log lines](alerts.md#log-lines)); how often that is, see
+5. Does reconciliation run at all? Without the PayPal provider in `medusa-config.ts` it does nothing. With
+   `MEDUSA_WORKER_MODE=server` it runs only in a worker, as do webhooks and alerts ([Redis](setup.md#redis)). An open
+   case writes a line every time its session is read ([log lines](alerts.md#log-lines)); how often that is, see
    [Reconciliation](alerts.md#reconciliation). Without open cases the log shows nothing. The
    [PayPal status page](admin.md#paypal-status-page) shows the last run under "Last reconciliation", if the job runs in
    the same backend process or the processes share a cache.

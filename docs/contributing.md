@@ -41,10 +41,10 @@ The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 - `check`, on Node 22, 24 and 26: `pnpm run check`, the same command as [locally](#local-checks).
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
   `pnpm run test:integration` without Redis, then `payment-link`, `reconciliation` and `authorization-void` again with
-  `LOCKING_POSTGRES=true`, then the test file `webhook-retry` again with `REDIS_URL` set. It runs twice (matrix
-  `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1, frozen lockfile) and
-  on the newest published one, where a step first sets every `@medusajs/*` package except `@medusajs/ui` to the version
-  `npm view @medusajs/medusa version` reports (2.25.0 when this was written).
+  `LOCKING_POSTGRES=true`, then the test file `webhook-retry` again and the test file `processes` with `REDIS_URL` set.
+  It runs twice (matrix `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1,
+  frozen lockfile) and on the newest published one, where a step first sets every `@medusajs/*` package except
+  `@medusajs/ui` to the version `npm view @medusajs/medusa version` reports (2.25.0 when this was written).
 
 ## Integration tests
 
@@ -59,13 +59,30 @@ DB_PASSWORD=postgres pnpm run test:integration
 ```
 
 With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine, caching and locking, as
-several backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking
-provider instead of the in-memory one. The CI runs the test files `payment-link*`, `reconciliation` and
-`authorization-void*` once more with it (a step before the `webhook-retry` step); three tests there (a lock row of a
-dead owner, the lock of the payment link, a webhook refused the session of a running reconciliation) are written for
-that provider. Otherwise the switch is not set. With `REDIS_URL` the test files run one after another, without it up to
-8 at a time. `webhook-retry` checks with Redis that Medusa runs a failed webhook again and the order is placed once, and
-without Redis that the webhook is dropped.
+several backend processes would. With `LOCKING_POSTGRES=true` it runs Medusa's Postgres locking provider instead of the
+in-memory or the Redis one. The CI runs the test files `payment-link*`, `reconciliation` and `authorization-void*` once
+more with it (a step before the `webhook-retry` step); three tests there (a lock row of a dead owner, the lock of the
+payment link, a webhook refused the session of a running reconciliation) are written for that provider. Otherwise the
+switch is not set. With `REDIS_URL` the test files run one after another, without it up to 8 at a time. `webhook-retry`
+checks with Redis that Medusa runs a failed webhook again and the order is placed once, and without Redis that the
+webhook is dropped.
+
+`processes` runs only with `REDIS_URL`. It starts two servers and two workers as separate processes
+(`medusa-process.mts`, started by `medusa-processes.ts`) against the database of the test and one Redis, first with the
+Redis and then with the Postgres locking provider, and lets them meet: two completions of one cart, a completion and a
+webhook, two refunds, a refund and the hourly run, two hourly runs. The PayPal calls of all processes reach
+`fakePayPal()` in the test process, which holds back the answer of the first one until the second one asks for the lock,
+so the overlap does not depend on timing. The processes write their log to the `LOG_FILE` of the test
+(`medusa-paypal-integration-<pid>.log` in the temporary folder). The file takes about a minute:
+
+```bash
+docker run -d --name medusa-paypal-redis -p 127.0.0.1:6379:6379 redis:8
+pnpm run build
+DB_PASSWORD=postgres REDIS_URL=redis://localhost:6379 \
+  pnpm exec vitest run --config integration-tests/vitest.config.mts processes
+```
+
+The tests empty that Redis (`FLUSHALL`), so never point `REDIS_URL` at one that something else uses.
 
 ## Recorded PayPal answers
 
