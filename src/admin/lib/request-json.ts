@@ -3,14 +3,26 @@ import { z } from 'zod';
 
 const errorSchema = z.object({ message: z.string().optional() });
 
-// The dashboard authenticates via session cookie over the same origin (js-sdk client.js:60, dashboard hooks.js:163)
-// shortcut: fails with ADMIN_AUTH_TYPE=jwt (401, measured on 2.24.1: token in localStorage, no session); the dashboard
-// exports neither its sdk nor its auth setting, upgrade when Medusa offers a public way to call the backend as it does
+function backendUrlOf(path: string): string {
+  const backendUrl = typeof __BACKEND_URL__ === 'undefined' ? '' : __BACKEND_URL__;
+  return backendUrl.replace(/\/$/, '') + path;
+}
+
+function dashboardLogin(): { credentials: RequestCredentials; headers?: { Authorization: string } } {
+  if (typeof __AUTH_TYPE__ === 'undefined' || __AUTH_TYPE__ === 'session') {
+    return { credentials: 'include' };
+  }
+  const storageKey = typeof __JWT_TOKEN_STORAGE_KEY__ === 'undefined' ? '' : __JWT_TOKEN_STORAGE_KEY__;
+  const token = localStorage.getItem(storageKey || 'medusa_auth_token');
+  return { credentials: 'omit', ...(token && { headers: { Authorization: `Bearer ${token}` } }) };
+}
+
 export async function requestJson<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    credentials: 'include',
+  const { credentials, headers } = dashboardLogin();
+  const response = await fetch(backendUrlOf(path), {
+    credentials,
     ...init,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
   const body: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
