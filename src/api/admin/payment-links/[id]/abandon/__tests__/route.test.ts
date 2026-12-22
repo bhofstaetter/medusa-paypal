@@ -12,6 +12,8 @@ import {
 import { shopOf } from '../../../../../__tests__/guarded-request';
 import { POST } from '../route';
 
+const CANCELED_AT = '2026-01-10T12:00:00Z';
+
 const stuckLinkCollection = {
   id: 'paycol_1',
   status: 'authorized',
@@ -90,12 +92,18 @@ describe('POST /admin/payment-links/:id/abandon', () => {
 
   it('cancels the payment and the collection PayPal no longer pays and names the collection', async () => {
     mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
-    const collection = { ...stuckLinkCollection };
-    const canceled: string[] = [];
+    const payment = {
+      id: 'pay_1',
+      provider_id: 'pp_paypal_paypal',
+      canceled_at: null,
+      data: { paypal_order_id: 'ORDER1' },
+    };
+    const collection = { ...stuckLinkCollection, payments: [payment] };
     const { container } = shopOf(
       { payment_collection: [collection], order: [{ id: 'order_1', summary: { pending_difference: 0 } }] },
       {
-        cancelPayment: (id: string) => Promise.resolve(void canceled.push(id)),
+        cancelPayment: (id: string) =>
+          Promise.resolve(id === payment.id && Object.assign(payment, { canceled_at: CANCELED_AT })),
         updatePaymentCollections: (id: string, { status }: Pick<typeof collection, 'status'>) =>
           Promise.resolve(id === collection.id && Object.assign(collection, { status })),
       },
@@ -104,9 +112,9 @@ describe('POST /admin/payment-links/:id/abandon', () => {
 
     await Reflect.apply(POST, undefined, [{ params: { id: 'paycol_1' }, scope: container }, { json }]);
 
-    expect({ body: json.mock.calls, canceled, status: collection.status }).toEqual({
+    expect({ body: json.mock.calls, canceled_at: payment.canceled_at, status: collection.status }).toEqual({
       body: [[{ payment_collection_id: 'paycol_1' }]],
-      canceled: ['pay_1'],
+      canceled_at: CANCELED_AT,
       status: 'canceled',
     });
   });

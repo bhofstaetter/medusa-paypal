@@ -13,10 +13,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const ADDRESS = {
+  first_name: 'Erika',
+  last_name: 'Muster',
+  address_1: 'Musterstrasse 1',
+  address_2: null,
+  city: 'Berlin',
+  province: null,
+  postal_code: '10115',
+  country_code: 'de',
+};
 const cart = {
   id: 'cart_1',
   completed_at: null,
-  shipping_address: null,
+  shipping_address: { id: 'addr_1', ...ADDRESS },
   items: [{ title: 'Ofen', quantity: 2, unit_price: 100, is_tax_inclusive: true }],
   shipping_methods: [{ is_tax_inclusive: true }],
   item_subtotal: 168.07,
@@ -28,7 +38,7 @@ const cart = {
 };
 const PAYPAL_DATA_OF_CART = {
   paypal_checkout: {
-    shipping_address: null,
+    shipping_address: ADDRESS,
     items: [{ title: 'Ofen', quantity: 2, unit_price: '100' }],
     totals: { item_subtotal: '200', shipping_subtotal: '10', discount_subtotal: '5' },
   },
@@ -92,8 +102,8 @@ describe('new payment session', () => {
         payment_collection: [{ id: 'paycol_1', cart, metadata: null, payment_sessions: [] }],
       });
       const started = async (provider_id: string) => {
-        const passed = await sendThroughGuards(request, { container, body: { provider_id, data: FORGED_DATA } });
-        return [passed.body, passed.validatedBody];
+        const { atRoute } = await sendThroughGuards(request, { container, body: { provider_id, data: FORGED_DATA } });
+        return [atRoute.body, atRoute.validatedBody];
       };
 
       const paypal = { provider_id: PAYPAL, data: PAYPAL_DATA_OF_CART };
@@ -140,37 +150,31 @@ describe('cart and collection whose payment PayPal holds', () => {
 
 describe('completion of a cart', () => {
   it('stores how the buyer pays in the PayPal session of this cart before Medusa completes it', async () => {
-    const open = { id: 'payses_1', provider_id: PAYPAL, status: 'pending', amount: 205, currency_code: 'eur' };
-    const stored: unknown[] = [];
-    const payment = { updatePaymentSession: (session: unknown) => Promise.resolve(void stored.push(session)) };
+    const session = {
+      id: 'payses_1',
+      provider_id: PAYPAL,
+      status: 'pending',
+      amount: 205,
+      currency_code: 'eur',
+      data: { paypal_order_id: 'ORDER1' },
+    };
+    const updatePaymentSession = ({ id, ...changes }: typeof session) =>
+      Promise.resolve(id === session.id && Object.assign(session, changes));
     const { container } = shopOf(
-      {
-        cart: [
-          {
-            id: 'cart_1',
-            payment_collection: { payment_sessions: [{ ...open, data: { paypal_order_id: 'ORDER1' } }] },
-          },
-        ],
-      },
-      payment,
+      { cart: [{ id: 'cart_1', payment_collection: { payment_sessions: [session] } }] },
+      { updatePaymentSession },
     );
 
-    const { sent } = await sendThroughGuards('POST /store/carts/cart_1/complete', {
+    const { sent, atRoute } = await sendThroughGuards('POST /store/carts/cart_1/complete', {
       container,
       body: { paypal_funding_source: 'sepa' },
       answer: { type: 'order' },
+      stored: session,
     });
 
-    expect({ stored, sent }).toEqual({
-      stored: [
-        {
-          id: 'payses_1',
-          amount: 205,
-          currency_code: 'eur',
-          data: { paypal_order_id: 'ORDER1', funding_source: 'sepa' },
-        },
-      ],
+    expect({ sent, stored: atRoute.stored }).toEqual({
       sent: [{ type: 'order' }],
+      stored: { ...session, data: { paypal_order_id: 'ORDER1', funding_source: 'sepa' } },
     });
   });
 });

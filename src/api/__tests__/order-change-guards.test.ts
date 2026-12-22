@@ -1,3 +1,4 @@
+import type { PaymentSessionDTO } from '@medusajs/framework/types';
 import { describe, expect, it } from 'vitest';
 
 import { sendThroughGuards, shopOf } from './guarded-request';
@@ -7,7 +8,7 @@ const PAYPAL = 'pp_paypal_paypal';
 const authorizedOnly = { provider_id: PAYPAL, captured_at: null, canceled_at: null };
 const captured = { ...authorizedOnly, captured_at: '2026-01-10T12:00:00Z' };
 
-type Session = { id: string; provider_id: string; status: string };
+type Session = Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status'>;
 
 function shopWithOrder(payment: typeof authorizedOnly | typeof captured, openSessions: Session[] = []) {
   const collection = {
@@ -58,20 +59,21 @@ describe('change of an order that PayPal paid', () => {
   });
 
   it('deletes the open PayPal session of a captured order, whose amount the change makes stale, and keeps the others', async () => {
-    const stripe = { id: 'payses_2', provider_id: 'pp_stripe_stripe', status: 'pending' };
+    const stripe: Session = { id: 'payses_2', provider_id: 'pp_stripe_stripe', status: 'pending' };
     const { container, collection } = shopWithOrder(captured, [
       { id: 'payses_1', provider_id: PAYPAL, status: 'pending' },
       stripe,
     ]);
 
-    const { sent } = await sendThroughGuards('POST /admin/order-edits/order_1/confirm', {
+    const { sent, atRoute } = await sendThroughGuards('POST /admin/order-edits/order_1/confirm', {
       container,
       answer: { order: 'from medusa' },
+      stored: collection,
     });
 
-    expect({ sent, sessions: collection.payment_sessions }).toEqual({
+    expect({ sent, stored: atRoute.stored }).toEqual({
       sent: [{ order: 'from medusa' }],
-      sessions: [stripe],
+      stored: { ...collection, payment_sessions: [stripe] },
     });
   });
 

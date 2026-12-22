@@ -84,7 +84,7 @@ describe('POST /admin/payment-links', () => {
   });
 
   it('stores a new token at the open collection, announces the link and answers with its URL in the storefront', async () => {
-    const collection = { ...linkCollection([]), metadata: {} };
+    const collection = { ...linkCollection([]), payment_sessions: [], metadata: {} };
     const updatePaymentCollections = (id: string, { metadata }: Pick<typeof collection, 'metadata'>) =>
       Promise.resolve(id === collection.id && Object.assign(collection, { metadata }));
     const { container, events } = shopOf(
@@ -119,6 +119,7 @@ describe('POST /admin/payment-links', () => {
 describe('GET /admin/payment-links', () => {
   const stuckCollection = {
     ...linkCollection([]),
+    payment_sessions: [],
     status: 'authorized',
     metadata: { payment_link_token: 'tok' },
     cart: null,

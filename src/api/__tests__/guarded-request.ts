@@ -1,22 +1,23 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 
-import { containerOf } from '../../workflows/payment-links/_testing';
+import { containerOf, projectedRow } from '../../workflows/payment-links/_testing';
+import type { Row } from '../../workflows/payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../workflows/paypal-checkout/_testing';
 import { eventBusOf, inMemoryLocking } from '../../workflows/paypal-reconciliation/_testing';
 import type { Event } from '../../workflows/paypal-reconciliation/_testing';
 import middlewares from '../middlewares';
 
-type Rows = Record<string, Record<string, unknown>[]>;
-type GraphQuery = { entity: string; filters: Record<string, unknown> };
+type Rows = Record<string, Row[]>;
+type GraphQuery = { entity: string; fields: string[]; filters: Record<string, unknown> };
 
 const medusaQueryOf = (rows: Rows) => ({
   // like Medusa, a filter without a value matches every row
-  graph: ({ entity, filters }: GraphQuery) =>
+  graph: ({ entity, fields, filters }: GraphQuery) =>
     Promise.resolve({
-      data: (rows[entity] ?? []).filter((row) =>
-        Object.entries(filters).every(([field, value]) => value === undefined || row[field] === value),
-      ),
+      data: (rows[entity] ?? [])
+        .filter((row) => Object.entries(filters).every(([field, value]) => value === undefined || row[field] === value))
+        .map((row) => projectedRow(row, fields)),
     }),
 });
 
@@ -58,11 +59,17 @@ function guardsOf(method: string, path: string) {
 
 export async function sendThroughGuards(
   request: `${'GET' | 'POST' | 'DELETE'} /${string}`,
-  { container, body = {}, answer = {} }: { container: MedusaContainer; body?: unknown; answer?: unknown },
+  {
+    container,
+    body = {},
+    answer = {},
+    stored,
+  }: { container: MedusaContainer; body?: unknown; answer?: unknown; stored?: unknown },
 ) {
   const [method = '', path = ''] = request.split(' ');
   const { params, handlers } = guardsOf(method, path);
   const sent: unknown[] = [];
+  const atRoute: { body?: unknown; validatedBody?: unknown; stored?: unknown } = {};
   const req = { params, body, validatedBody: body, scope: container };
   const res = {
     statusCode: 200,
@@ -75,6 +82,7 @@ export async function sendThroughGuards(
   const passOn = async (index: number): Promise<void> => {
     const handler = handlers[index];
     if (!handler) {
+      Object.assign(atRoute, structuredClone({ body: req.body, validatedBody: req.validatedBody, stored }));
       res.json(answer);
       return;
     }
@@ -83,10 +91,19 @@ export async function sendThroughGuards(
       passed = passOn(index + 1).finally(() => res.end());
       passed.catch(() => undefined);
     };
-    await Reflect.apply(handler, undefined, [req, res, next]);
-    if (!passed) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'The request got no answer');
+    try {
+      await Reflect.apply(handler, undefined, [req, res, next]);
+    } catch (error) {
+      throw passed
+        ? Object.assign(new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'A guard failed after next()'), {
+            cause: error,
+          })
+        : error;
+    }
+    if (!passed && sent.length === 0)
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'The request got no answer');
     await passed;
   };
   await passOn(0);
-  return { body: req.body, validatedBody: req.validatedBody, sent };
+  return { sent, atRoute };
 }

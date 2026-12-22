@@ -11,7 +11,7 @@ export function containerOf(registrations: Record<string, unknown>) {
   return container;
 }
 
-type Value = string | number | null | Row | Row[];
+type Value = string | number | boolean | null | Row | Row[];
 export type Row = { [field: string]: Value };
 
 const projectedValue = (value: Value, fields: string[]): Value => {
@@ -24,7 +24,7 @@ const projectedValue = (value: Value, fields: string[]): Value => {
 export function projectedRow(row: Row, fields: string[]): Row {
   return Object.fromEntries(
     Object.entries(row)
-      .filter(([name]) => fields.some((field) => field === name || field.startsWith(`${name}.`)))
+      .filter(([name]) => fields.some((field) => field === name || field === '*' || field.startsWith(`${name}.`)))
       .map(([name, value]) => [
         name,
         projectedValue(
