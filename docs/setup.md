@@ -555,9 +555,9 @@ Medusa 2.24.1:
 | Second refund of the payment answers 409 after                   | 35 s                   | 5 s              |
 | Reads of the refused process then hang (other job runs for 20 s) | 14 s                   | no (about 10 ms) |
 
-What it costs: a second refund of the same payment gives up after 5 s instead of waiting up to 30 s for the first one.
-Every other wait for a lock ends after 5 s with an error as well, for row locks and for the table locks of migrations;
-run `medusa db:migrate` with `lock_timeout=0` in its `DATABASE_URL` if it fails with
+What it costs: a second refund of the same payment gives up after 5 s if another process runs the first one; in the same
+process it still waits up to 30 s. Every other wait for a lock ends after 5 s with an error as well, for row locks and
+for the table locks of migrations; run `medusa db:migrate` with `lock_timeout=0` in its `DATABASE_URL` if it fails with
 `canceling statement due to lock timeout`. Do not set it higher: with 10 s, reads hung for 4 s again.
 
 Do not set `idle_in_transaction_session_timeout` below the longest job: Postgres then ends the connection that holds the
