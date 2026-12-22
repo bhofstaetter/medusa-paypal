@@ -5,7 +5,7 @@ import { z } from '@medusajs/framework/zod';
 import startCommand from '@medusajs/medusa/commands/start';
 import { register } from 'ts-node';
 
-import { postgresProviderOf } from '../.medusa/server/src/workflows/paypal-checkout/lib/postgres-lock.js';
+import { config as reconciliationJob } from '../.medusa/server/src/jobs/reconcile-paypal-payments.js';
 
 const PAYPAL = 'https://api-m.sandbox.paypal.com';
 // More than the 10 connections of the pool: a connection that still waits for a lock holds up one of them
@@ -51,10 +51,6 @@ function tellKeysOf(owner: object, name: string) {
 function tellRequestedLocks(locking: ILockingModule) {
   tellKeysOf(locking, 'acquire');
   tellKeysOf(locking, 'execute');
-  const postgres = postgresProviderOf(locking);
-  if (postgres) {
-    tellKeysOf(postgres, 'hashStringToInt');
-  }
 }
 
 process.on('disconnect', () => process.exit());
@@ -65,6 +61,9 @@ process.on('message', (message) => {
     (error: unknown) => tell({ id, error: String(error) }),
   );
 });
+
+// The hourly run starts only when a test asks for it: on the full hour it would hold the locks that the races compete for
+reconciliationJob.schedule = '0 0 29 2 *';
 
 register();
 await startCommand.default({ directory: process.cwd(), port: Number(process.env['PORT']) });
