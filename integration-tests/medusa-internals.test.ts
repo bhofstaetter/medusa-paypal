@@ -1,10 +1,19 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
-import type { IEventBusModuleService, ILockingProvider, MedusaContainer } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+import type {
+  AdminOptions,
+  IEventBusModuleService,
+  ILockingProvider,
+  MedusaContainer,
+} from '@medusajs/framework/types';
+import { ContainerRegistrationKeys, MedusaError, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import lockingPostgres from '@medusajs/medusa/locking-postgres';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ANY_DATE } from './authorization-void-rows';
 import {
@@ -22,6 +31,22 @@ import { apiOf } from './http';
 import { advisoryLocksOf } from './lock-holders';
 import { locksAndRowChangesInOrder, orderWithOpenCollection, sessionOf } from './payment-link-order';
 import { runReconciliationJob } from './reconciliation-job.mts';
+
+const backendRequire = createRequire(join(process.cwd(), 'package.json'));
+const medusaRequire = createRequire(backendRequire.resolve('@medusajs/medusa/package.json'));
+const bundlerRequire = createRequire(medusaRequire.resolve('@medusajs/admin-bundler/package.json'));
+const dashboardRequire = createRequire(bundlerRequire.resolve('@medusajs/dashboard/package.json'));
+type BuildAdmin = (
+  options: Required<Pick<AdminOptions, 'path' | 'outDir' | 'backendUrl'>> & { vite: (config: object) => never },
+) => Promise<void>;
+type Dom = new (html: string, options: { url: string }) => { window: Window };
+type Sdk = new (config: { baseUrl: string; auth: { type: string } }) => {
+  client: { fetch: (path: string) => Promise<unknown> };
+};
+const isFunction = (value: unknown) => typeof value === 'function';
+const adminBundler = z.object({ build: z.custom<BuildAdmin>(isFunction) });
+const jsSdk = z.object({ default: z.custom<Sdk>(isFunction) });
+const jsdom = z.object({ JSDOM: z.custom<Dom>(isFunction) });
 
 const WRITTEN_AT = new Date('2026-01-02T03:04:05Z');
 const amountOf = (value: number) => ({ amount: value, raw_amount: { value: String(value), precision: 20 } });
@@ -50,6 +75,62 @@ async function refundedPaymentOfOrder(container: MedusaContainer) {
     first(await payments.listPayments({ id: paymentId }, { relations: ['captures', 'refunds'] }));
   return { payments, orderId, collectionId, sessionId, paymentId, captureId, storedPayment };
 }
+
+describe('login of the dashboard that the admin widgets share (admin/lib/request-json.ts)', () => {
+  it('the admin build puts the backend URL and the auth settings of the shop into the names the plugin reads', async () => {
+    vi.stubEnv('ADMIN_AUTH_TYPE', 'jwt');
+    vi.stubEnv('ADMIN_JWT_TOKEN_STORAGE_KEY', 'shop_token');
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const { build } = adminBundler.parse(medusaRequire('@medusajs/admin-bundler'));
+    let viteConfig = {};
+    const built = build({
+      path: '/app',
+      outDir: 'never-written',
+      backendUrl: 'https://api.example',
+      vite: (config) => {
+        viteConfig = config;
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'config read');
+      },
+    });
+
+    await expect(built).rejects.toThrow('config read');
+    expect(viteConfig).toMatchObject({
+      define: {
+        __BACKEND_URL__: '"https://api.example"',
+        __AUTH_TYPE__: '"jwt"',
+        __JWT_TOKEN_STORAGE_KEY__: '"shop_token"',
+      },
+    });
+  });
+
+  it('the dashboard logs in with the same names and defaults', () => {
+    const client = readFileSync(dashboardRequire.resolve('./src/lib/client/client.ts'), 'utf8');
+    expect(client).toContain('const backendUrl = __BACKEND_URL__ ?? "/"');
+    expect(client).toContain('const authType = __AUTH_TYPE__ ?? "session"');
+    expect(client).toContain('const jwtTokenStorageKey = __JWT_TOKEN_STORAGE_KEY__ || undefined');
+  });
+
+  it.each([
+    { type: 'session', sent: { credentials: 'include', authorization: null } },
+    { type: 'jwt', sent: { credentials: 'omit', authorization: 'Bearer stored-token' } },
+  ])('the SDK of the dashboard sends its $type login like the plugin', async ({ type, sent }) => {
+    const { default: Medusa } = jsSdk.parse(dashboardRequire('@medusajs/js-sdk'));
+    const requests: object[] = [];
+    const { JSDOM } = jsdom.parse(createRequire(__filename)('jsdom'));
+    const { window } = new JSDOM('', { url: 'https://example.com' });
+    window.localStorage.setItem('medusa_auth_token', 'stored-token');
+    vi.stubGlobal('window', window);
+    vi.stubGlobal('fetch', (url: URL, { credentials, headers }: RequestInit) => {
+      requests.push({ url: url.href, credentials, authorization: new Headers(headers).get('authorization') });
+      return Promise.resolve(Response.json({}));
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
+
+    await new Medusa({ baseUrl: 'https://example.com/medusa/', auth: { type } }).client.fetch('/admin/paypal/status');
+
+    expect(requests).toStrictEqual([{ url: 'https://example.com/medusa/admin/paypal/status', ...sent }]);
+  });
+});
 
 medusaIntegrationTestRunner({
   testSuite: ({ api: runnerApi, getContainer }) => {
@@ -120,6 +201,26 @@ medusaIntegrationTestRunner({
       expect(during).toEqual([expect.any(String)]);
       expect(await advisoryLocksOf(container)).toEqual([]);
     });
+
+    it('starts Medusa with the function that the start command exports (medusa-process.mts)', () => {
+      const start = z.object({ default: z.custom(isFunction) });
+      expect(start.safeParse(backendRequire('@medusajs/medusa/commands/start')).success).toBe(true);
+    });
+
+    it.runIf(process.env['REDIS_URL'])(
+      'counts the open jobs of the Redis event bus in its queue_ (processes.test.ts)',
+      async () => {
+        const eventBus = getContainer().resolve(Modules.EVENT_BUS);
+        await eventBus.emit({ name: 'paypal.alert', data: {} }, { delay: 60_000 });
+
+        const { queue_ } = eventBus as unknown as { queue_: { getJobCounts: () => Promise<Record<string, unknown>> } };
+        const { active, waiting, prioritized, delayed } = await queue_.getJobCounts();
+        expect({ types: [active, waiting, prioritized].map((count) => typeof count), delayed }).toStrictEqual({
+          types: ['number', 'number', 'number'],
+          delayed: 1,
+        });
+      },
+    );
 
     it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (reconciliation-job.mts)', async () => {
       fakePayPal();

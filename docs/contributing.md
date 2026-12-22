@@ -19,11 +19,11 @@ needed.
 | Recorded answers, PayPal spec | part of `pnpm run test`     | yes         | PayPal answers from the sandbox, checked against PayPal's OpenAPI files ([below](#recorded-paypal-answers)) |
 | Mutation tests                | `pnpm run test:mutation`    | no, by hand | How many changes to the code the unit tests notice ([below](#mutation-tests))                               |
 
-`src/__tests__/medusa-internals.test.ts`, `integration-tests/medusa-internals.test.ts` and
-`integration-tests/medusa-internals.dashboard-login.test.ts` guard the details of the installed Medusa that the plugin
-relies on without a public API (export names, hook and step ids, lock keys, the text of a lock conflict, routes); when
-one fails after a Medusa update, fix the plugin code that names the detail. The bindings that remain, each with its
-guard test, are listed in [Remaining Medusa internals](reference.md#remaining-medusa-internals).
+`src/__tests__/medusa-internals.test.ts` and `integration-tests/medusa-internals.test.ts` guard the details of the
+installed Medusa that the plugin relies on without a public API (export names, hook and step ids, lock keys, the text of
+a lock conflict, routes); when one fails after a Medusa update, fix the plugin code that names the detail. The bindings
+that remain, each with its guard test, are listed in
+[Remaining Medusa internals](reference.md#remaining-medusa-internals).
 
 The lint rules in `.oxlintrc.json` keep shipped code (`src/`, `storefront/`, `examples/`) on Medusa's public entry
 points: an import of `@medusajs/*/dist` or `@medusajs/*/src` is an error, and so are the global `require` and
@@ -41,10 +41,11 @@ The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 - `check`, on Node 22, 24 and 26: `pnpm run check`, the same command as [locally](#local-checks).
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
   `pnpm run test:integration` without Redis, then `payment-link`, `reconciliation` and `authorization-void` again with
-  `LOCKING_POSTGRES=true`, then the test file `webhook-retry` again and the test file `processes` with `REDIS_URL` set.
-  It runs twice (matrix `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1,
-  frozen lockfile) and on the newest published one, where a step first sets every `@medusajs/*` package except
-  `@medusajs/ui` to the version `npm view @medusajs/medusa version` reports (2.25.0 when this was written).
+  `LOCKING_POSTGRES=true`, then the test file `webhook-retry` again and the test files `processes` and
+  `medusa-internals` with `REDIS_URL` set. It runs twice (matrix `medusa: [lowest, latest]`): on the lowest supported
+  Medusa (the pinned devDependencies, 2.24.1, frozen lockfile) and on the newest published one, where a step first sets
+  every `@medusajs/*` package except `@medusajs/ui` to the version `npm view @medusajs/medusa version` reports (2.25.0
+  when this was written).
 
 ## Integration tests
 
@@ -62,10 +63,10 @@ With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflo
 several backend processes would. With `LOCKING_POSTGRES=true` it runs Medusa's Postgres locking provider instead of the
 in-memory or the Redis one. The CI runs the test files `payment-link*`, `reconciliation` and `authorization-void*` once
 more with it (a step before the `webhook-retry` step); three tests there (a lock row of a dead owner, the lock of the
-payment link, a webhook refused the session of a running reconciliation) are written for that provider. Otherwise the
-switch is not set. With `REDIS_URL` the test files run one after another, without it up to 8 at a time. `webhook-retry`
-checks with Redis that Medusa runs a failed webhook again and the order is placed once, and without Redis that the
-webhook is dropped.
+payment link, a webhook refused the session of a running reconciliation) are written for that provider. Otherwise only
+`processes` sets the switch, by itself. With `REDIS_URL` the test files run one after another, without it up to 8 at a
+time. `webhook-retry` checks with Redis that Medusa runs a failed webhook again and the order is placed once, and
+without Redis that the webhook is dropped.
 
 `processes` runs only with `REDIS_URL`. It starts two servers and two workers as separate processes
 (`medusa-process.mts`, started by `medusa-processes.ts`) against the database of the test and one Redis, first with the
@@ -73,9 +74,9 @@ Redis and then with the Postgres locking provider, and lets them meet: two compl
 webhook, two refunds (also of a canceled order), a refund and the hourly run, two hourly runs. With the Postgres
 provider the processes get the `lock_timeout` that [Setup](setup.md#postgres-locking-with-several-processes) asks for;
 without it the last race fails. The PayPal calls of all processes reach `fakePayPal()` in the test process, which holds
-back the answer of the first one until the second one asks for the lock, so the overlap does not depend on timing. The
-processes write their log to the `LOG_FILE` of the test (`medusa-paypal-integration-<pid>.log` in the temporary folder).
-The file takes about a minute:
+back the answer of the first one until the second one asks for the lock (between two hourly runs: until the second one
+ended), so the overlap does not depend on timing. The processes write their log to the `LOG_FILE` of the test
+(`medusa-paypal-integration-<pid>.log` in the temporary folder). The file takes about a minute:
 
 ```bash
 docker run -d --name medusa-paypal-redis -p 127.0.0.1:6379:6379 redis:8
