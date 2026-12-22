@@ -52,7 +52,7 @@ Fachlogik liegt in einem Modul unter `src/workflows/<name>/` oder `src/providers
   `client.ts`).
 - **Dünne Aufrufer:** Routen, Seiten und Dateien direkt in `src/` lesen die Eingabe, rufen Einstiegspunkte auf und geben
   das Ergebnis weiter; die Abbildung des Ergebnisses auf Antwort, Statuscode oder Redirect gehört dazu. Entsteht dort
-  Fachlogik, wird sie eine Funktion in `lib/` eines Moduls: Der Rahmen liegt außerhalb von Abdeckung und Mutationstests.
+  Fachlogik, wird sie eine Funktion in `lib/` eines Moduls: Der Rahmen liegt außerhalb der Abdeckung.
 - **Gruppen und Richtungen:** Jede Code-Datei gehört zu genau einer Gruppe der Tabelle. Ein neuer Ordner, den
   `pnpm run lint:boundaries` als `unknown-folder` meldet, bekommt im selben Diff eine Gruppe in `groups` in
   `.dependency-cruiser.cjs` und eine Zeile in dieser Tabelle.

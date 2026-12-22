@@ -32,16 +32,15 @@ tests read Medusa's `dist` files on purpose.
 
 `pnpm run test` is `vitest run --coverage && vitest run --root storefront && vitest run --root examples/storefront`. The
 first run fails when lines, functions, branches or statements are covered below 90 % (`vitest.config.mts`). Each run
-ends with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests (on
-2026-12-22: 2497, 25 and 65). `pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the
-other runs) names the tests, but prints a test written with `it.each` once, as its template, so it shows fewer lines
-than tests run.
+ends with a summary line `Tests <n> passed (<n>)`; the three numbers together are the count of executed tests.
+`pnpm exec vitest list` (with `--root storefront` or `--root examples/storefront` for the other runs) names the tests,
+but prints a test written with `it.each` once, as its template, so it shows fewer lines than tests run.
 
 The CI workflow (`.github/workflows/ci.yml`) runs on every push to any branch:
 
 - `check`, on Node 22, 24 and 26: `pnpm run check`, the same command as [locally](#local-checks).
 - `integration`, on the Node version from `.node-version`, with the services `postgres:17` and `redis:8`:
-  `pnpm run test:integration` without Redis, then `payment-link` and `reconciliation` again with
+  `pnpm run test:integration` without Redis, then `payment-link`, `reconciliation` and `authorization-void` again with
   `LOCKING_POSTGRES=true`, then the test file `webhook-retry` again with `REDIS_URL` set. It runs twice (matrix
   `medusa: [lowest, latest]`): on the lowest supported Medusa (the pinned devDependencies, 2.24.1, frozen lockfile) and
   on the newest published one, where a step first sets every `@medusajs/*` package except `@medusajs/ui` to the version
@@ -61,11 +60,12 @@ DB_PASSWORD=postgres pnpm run test:integration
 
 With `REDIS_URL` set, the example backend runs Medusa's Redis event bus, workflow engine, caching and locking, as
 several backend processes would. With `LOCKING_POSTGRES=true` and no `REDIS_URL`, it runs Medusa's Postgres locking
-provider instead of the in-memory one. The CI runs the test files `payment-link*` and `reconciliation` once more with it
-(a step before the `webhook-retry` step); two tests there (a lock row of a dead owner, the lock of the payment link) are
-written for that provider. Otherwise the switch is not set. With `REDIS_URL` the test files run one after another,
-without it up to 8 at a time. `webhook-retry` checks with Redis that Medusa runs a failed webhook again and the order is
-placed once, and without Redis that the webhook is dropped.
+provider instead of the in-memory one. The CI runs the test files `payment-link*`, `reconciliation` and
+`authorization-void*` once more with it (a step before the `webhook-retry` step); three tests there (a lock row of a
+dead owner, the lock of the payment link, a webhook refused the session of a running reconciliation) are written for
+that provider. Otherwise the switch is not set. With `REDIS_URL` the test files run one after another, without it up to
+8 at a time. `webhook-retry` checks with Redis that Medusa runs a failed webhook again and the order is placed once, and
+without Redis that the webhook is dropped.
 
 ## Recorded PayPal answers
 
@@ -122,8 +122,9 @@ open one as the sandbox buyer in PayPal's Resolution Center on an order the plug
 the tests of `vitest.mutation.config.mts` against each mutant, in a fresh process
 (`pnpm exec vitest run --bail 1 -c vitest.mutation.config.mts`), 8 at a time.
 
-- Mutated: `src/providers/**`, `src/workflows/**` (without `hooks/`), `src/shared/**` and
-  `src/jobs/reconcile-paypal-payments.ts`, without `__tests__` and `_testing.ts`.
+- Mutated: `src/providers/**`, `src/workflows/**` (without `hooks/`), `src/shared/**`, `src/admin/**`, `src/api/**`,
+  `src/subscribers/**`, `src/jobs/reconcile-paypal-payments.ts` and the component in `storefront/`, without `__tests__`
+  and `_testing.ts`.
 - Reports: `reports/mutation/mutation.html` and `reports/mutation/mutation.json`.
 - Threshold: `thresholds.break` in `stryker.config.mjs` is 80; a lower score fails the run.
 - `pnpm run test:mutation:changed` mutates only the files changed against `MUTATION_BASE` (default `origin/main`).
