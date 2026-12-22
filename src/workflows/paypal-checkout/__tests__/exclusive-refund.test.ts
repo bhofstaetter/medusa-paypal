@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { MedusaError } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { inMemoryLocking } from '../../paypal-reconciliation/_testing';
+import { countingLocking } from '../_testing';
 import { executeOnce, refundPaymentExclusively } from '../index';
 
 const lockFree = { execute: async <T>(_keys: string | string[], job: () => Promise<T>) => job() };
@@ -38,6 +40,28 @@ describe('refundPaymentExclusively', () => {
 
     expect(refused).toMatchObject({ code: 'payment_refund_busy' });
     expect(refund.mock.calls.length).toBe(0);
+  });
+
+  it('refuses a second refund of the payment in the same process after 30 s without asking the locking provider', async () => {
+    vi.useFakeTimers();
+    const locking = countingLocking(inMemoryLocking());
+    let finishFirst: ((result: string) => void) | undefined;
+    const firstRefund = new Promise<string>((done) => (finishFirst = done));
+    const first = refundPaymentExclusively(locking, 'pay_1', () => firstRefund);
+    const refunded: string[] = [];
+
+    const second = refundPaymentExclusively(locking, 'pay_1', () => Promise.resolve(refunded.push('second'))).catch(
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    finishFirst?.('first');
+
+    expect({ first: await first, most: locking.count.most, refunded }).toEqual({
+      first: 'first',
+      most: 1,
+      refunded: [],
+    });
+    expect(await second).toMatchObject({ type: MedusaError.Types.CONFLICT, code: 'payment_refund_busy' });
   });
 
   it('returns the result of the refund', async () => {

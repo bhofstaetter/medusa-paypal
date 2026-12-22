@@ -511,12 +511,12 @@ Limits of the Postgres provider, measured with Medusa 2.24.1 and 2.25.0:
   for 2 s, 35.5 s for 30 s). Whatever the timeout, its database connection keeps waiting for the lock until the holder
   ends: the 5 s are knex giving up on the rollback (`lib/execution/transaction.js`, line 143), and knex then puts the
   connection back into the pool while it still waits, so the next query that gets it waits as well (measured: 13.5 s and
-  4.5 s, until the holder ended). For the plugin's keys this means: a refund that finds another refund of the same
-  payment running answers 409 `payment_refund_busy` after about 35 s instead of 30 s, and its connection waits until the
-  other refund ends; a skipped session of the reconciliation (`paypal-reconciliation:<session id>`) answers after about
-  6 s and its connection waits until the other reconciliation of that session ends; a skipped run
-  (`paypal-reconciliation`) answers after about 6 s and its connection waits until the running run ends
-  ([Reconciliation load](operations.md#reconciliation-load)). Before you retry a refund, look at the refunds of the
+  4.5 s, until the holder ended). When that next query is the holder's own, the holder waits for its own lock and never
+  ends (measured until it was stopped after 70 s and 161 s). So the plugin waits for a key that a job of the same
+  process holds in the process and does not ask the provider: a second refund of the same payment answers 409
+  `payment_refund_busy` after 30 s, a skipped session or run of the reconciliation after 1 s, and none of them holds a
+  connection while it waits. When another backend process holds the key, the answer still takes about 35 s and 6 s, and
+  the connection waits until the job of the other process ends. Before you retry a refund, look at the refunds of the
   payment: the other refund may already cover it.
 - Each running `execute` holds one connection of the database pool (maximum 10 by default). The reconciliation reads 2
   sessions at a time and at most 2 admin refunds run at once for this reason

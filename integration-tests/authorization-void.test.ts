@@ -26,12 +26,13 @@ import {
   fakePayPal,
   loggedFromNow,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
 import { apiOf, completionBody } from './http';
-import { advisoryLocksByKeyOf, advisoryLocksOf } from './lock-holders';
+import { advisoryLocksByKeyOf, advisoryLocksOf, endsWithin } from './lock-holders';
 
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 
@@ -209,6 +210,30 @@ medusaIntegrationTestRunner({
         voids: [],
         kinds: [],
       });
+    });
+
+    it('ends the run when a webhook was refused its session while PayPal had not answered yet', async () => {
+      const container = getContainer();
+      const { paypal, sessionId } = await authorizedPayment(container);
+      const logged = loggedFromNow();
+      const refused = `lock paypal-reconciliation:${sessionId} not acquired`;
+      let orderReads = 0;
+      paypal.routes[`GET /v2/checkout/orders/${PAYPAL_ORDER_ID}`] = async () => {
+        if (++orderReads === 1) {
+          await container.resolve<IEventBusModuleService>(Modules.EVENT_BUS).emit({
+            name: 'paypal.reconcile-session',
+            data: { session_ids: [sessionId], paypal_ids: [] },
+          });
+          await eventually(() =>
+            Promise.resolve(logged('warn').some((message) => message.includes(refused)) || undefined),
+          );
+        }
+        return { body: paypal.orderBody() };
+      };
+
+      const ended = await endsWithin(container, runReconciliationJob(container), 15);
+
+      expect({ ended, voids: voidRequestsOf(paypal) }).toEqual({ ended: true, voids: ONE_VOID });
     });
 
     it('finds the session by a PayPal id when the event names no session, such as a refund Medusa made', async () => {

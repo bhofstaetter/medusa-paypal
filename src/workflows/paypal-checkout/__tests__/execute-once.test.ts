@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { inMemoryLocking } from '../../paypal-reconciliation/_testing';
 import { countingLocking } from '../_testing';
 import { executeOnce } from '../lib/execute-once';
 
 const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function pendingJob() {
+  let finish: (() => void) | undefined;
+  const ended = new Promise<string>((resolve) => {
+    finish = () => resolve('first');
+  });
+  return { job: () => ended, finish: () => finish?.() };
+}
+
+afterEach(() => vi.useRealTimers());
 
 describe('executeOnce', () => {
   it('keeps the result of a finished job when the lock is lost and nobody gave it a logger', async () => {
@@ -90,6 +100,101 @@ describe('executeOnce', () => {
 
     await expect(executeOnce(locking, 'y', () => Promise.resolve('ok'), { timeout: 1 })).resolves.toEqual({
       result: 'ok',
+    });
+  });
+
+  // Medusa's Postgres provider returns the connection of a refused execute to the pool while it still waits for the lock
+  describe('for a key that a job of this process holds', () => {
+    it('answers busy after the timeout, warns and never asks the locking provider', async () => {
+      vi.useFakeTimers();
+      const locking = countingLocking(inMemoryLocking());
+      const warnings: string[] = [];
+      const first = pendingJob();
+      const holder = executeOnce(locking, 'k', first.job, { timeout: 1 });
+      const answers: unknown[] = [];
+
+      const second = executeOnce(locking, 'k', () => Promise.resolve('second'), {
+        timeout: 1,
+        logger: { warn: (message) => void warnings.push(message) },
+      }).then((answer) => answers.push(answer));
+      await vi.advanceTimersByTimeAsync(999);
+      const answeredEarly = answers.length;
+      await vi.advanceTimersByTimeAsync(1);
+      first.finish();
+      await second;
+
+      expect({ answeredEarly, answers, warnings, most: locking.count.most, first: await holder }).toEqual({
+        answeredEarly: 0,
+        answers: [{ busy: new Error('This process still holds the lock.') }],
+        warnings: ['[paypal] lock k not acquired: Error: This process still holds the lock.'],
+        most: 1,
+        first: { result: 'first' },
+      });
+    });
+
+    it('runs the waiting jobs one after the other once it is free, with the rest of their timeout, and leaves no timer', async () => {
+      vi.useFakeTimers();
+      const asked: unknown[] = [];
+      const locking = countingLocking({
+        execute: async <T>(_key: string | string[], job: () => Promise<T>, args?: { timeout?: number }) => {
+          asked.push(args?.timeout);
+          return job();
+        },
+      });
+      const first = pendingJob();
+      const holder = executeOnce(locking, 'k', first.job, { timeout: 30, unlimited: true });
+      const waiting = ['second', 'third'].map((name) =>
+        executeOnce(locking, 'k', () => Promise.resolve(name), { timeout: 30, unlimited: true }),
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      first.finish();
+
+      const results = await Promise.all([holder, ...waiting]);
+
+      expect({ results, asked, most: locking.count.most, timers: vi.getTimerCount() }).toEqual({
+        results: [{ result: 'first' }, { result: 'second' }, { result: 'third' }],
+        asked: [30, 20, 20],
+        most: 1,
+        timers: 0,
+      });
+    });
+
+    it('runs the waiting job after the holder failed, and only the holder gets the error', async () => {
+      const locking = countingLocking(inMemoryLocking());
+      const first = pendingJob();
+      const boom = new Error('boom');
+      const failing = () => first.job().then(() => Promise.reject(boom));
+      const holder = executeOnce(locking, 'k', failing, { timeout: 1 }).catch((error: unknown) => error);
+      const second = executeOnce(locking, 'k', () => Promise.resolve('second'), { timeout: 1 });
+      first.finish();
+
+      expect({ holder: await holder, second: await second, most: locking.count.most }).toEqual({
+        holder: boom,
+        second: { result: 'second' },
+        most: 1,
+      });
+    });
+
+    it('lets a job inside a chain wait for it too: the refund booking of a session after an admin refund', async () => {
+      const locking = countingLocking(inMemoryLocking());
+      const first = pendingJob();
+      const adminRefund = executeOnce(locking, 'refund', first.job, { timeout: 1, unlimited: true });
+      const session = executeOnce(
+        locking,
+        'session',
+        () => {
+          const booking = executeOnce(locking, 'refund', () => Promise.resolve('booked'), { timeout: 1 });
+          first.finish();
+          return booking;
+        },
+        { timeout: 1 },
+      );
+
+      expect({ adminRefund: await adminRefund, session: await session, most: locking.count.most }).toEqual({
+        adminRefund: { result: 'first' },
+        session: { result: { result: 'booked' } },
+        most: 2,
+      });
     });
   });
 });

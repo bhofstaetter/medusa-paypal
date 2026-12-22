@@ -4,19 +4,7 @@ import type { ILockingModule } from '@medusajs/framework/types';
 
 type Logger = { warn: (message: string) => void };
 
-// For a key that only the plugin takes and only inside one call: execute is enough, and on Postgres it is an advisory lock
-// that ends with the connection, where an acquire row of a crashed process would block the key for good (docs: the row of
-// a dead owner is refused to everybody, advisory-lock.js:49-78). The locking providers word "not acquired" differently, so
-// no text is read: an execute that fails before the job started never held the lock; an error of the job passes on.
-// Measured on Postgres 2.24.1 (scratchT/P2/postgres-stuck-lock.md, addendum): a refused execute answered 6.0 s (timeout 1)
-// and 7.0 s (timeout 2) while the holder held for 9 s and for 25 s, so not when the holder ended. The extra 5 s are knex's
-// rollback timeout (knex transaction.js:143): for every timeout (1 s, 30 s) the connection still waits on
-// pg_advisory_xact_lock until the holder ends, back in the pool, so the next query on it waits too (scratchT/N12/
-// rollback-why.txt, 2.24.1 and 2.25.0). This holds for the run key, the session keys and the refund key. Each running execute
-// pins a connection of the pool for the whole job (knex default max 10): 10 pinned made a query wait until they ended
-// With the Postgres provider every running execute pins a connection of the pool (and its job needs another one for its
-// queries), whether the hourly run, a webhook or a refund started it. So the plugin runs at most this many chains of jobs at
-// once in a process, whatever the mix; the others wait their turn before they ask for the lock (this wait is not the timeout)
+// On Postgres each running execute pins a connection of the pool (knex default: 10) for the whole job, and its job needs another one for its queries (docs/operations.md#reconciliation-load)
 const MAX_CHAINS = 2;
 let freeTurns = MAX_CHAINS;
 const waiting: (() => void)[] = [];
@@ -47,6 +35,7 @@ async function inTurn<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+// Only for a key that only the plugin takes: on Postgres execute ends with its connection, but an acquire row of a crashed process would block the key for good, and the two never block each other (docs/setup.md#locking-providers)
 export async function executeOnce<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
@@ -57,7 +46,42 @@ export async function executeOnce<T>(
   return options.unlimited ? lockOnce(locking, key, job, options) : inTurn(() => lockOnce(locking, key, job, options));
 }
 
+// On Postgres a refused execute returns its connection to the pool while it still waits for the lock; the holder's next query would get it and wait for its own lock forever (knex transaction.js:143)
+const heldInProcess = new Map<string, Promise<unknown>>();
+
 async function lockOnce<T>(
+  locking: Pick<ILockingModule, 'execute'>,
+  key: string,
+  job: () => Promise<T>,
+  options: { timeout: number; logger?: Logger | undefined },
+): Promise<{ result: T } | { busy: unknown }> {
+  const holder = heldInProcess.get(key);
+  if (!holder) {
+    const attempt = lockAtProvider(locking, key, job, options);
+    const free = () => heldInProcess.delete(key);
+    heldInProcess.set(key, attempt.then(free, free));
+    return attempt;
+  }
+  const askedAt = Date.now();
+  if (!(await endsInTime(holder, options.timeout * 1000))) {
+    const busy = new Error('This process still holds the lock.');
+    options.logger?.warn(`[paypal] lock ${key} not acquired: ${String(busy)}`);
+    return { busy };
+  }
+  return lockOnce(locking, key, job, { ...options, timeout: options.timeout - (Date.now() - askedAt) / 1000 });
+}
+
+async function endsInTime(holder: Promise<unknown>, timeoutMs: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const inTime = await Promise.race([holder.then(() => true), timedOut]);
+  clearTimeout(timer);
+  return inTime;
+}
+
+async function lockAtProvider<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
   job: () => Promise<T>,

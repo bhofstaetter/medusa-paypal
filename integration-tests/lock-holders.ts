@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import type { ILockingModule, MedusaContainer } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
@@ -78,4 +80,17 @@ export function advisoryLocksByKeyOf(container: MedusaContainer, keys: string[])
       new Map(await earlierKeys).set(key, await locking.execute(key, () => advisoryLocksOf(container))),
     Promise.resolve(new Map<string, string[]>()),
   );
+}
+
+export async function endsWithin(container: MedusaContainer, run: Promise<unknown>, seconds: number) {
+  const ended = run.then(() => true);
+  if (await Promise.race([ended, sleep(seconds * 1000, false)])) {
+    return true;
+  }
+  await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).raw(
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = current_database() AND state LIKE 'idle in transaction%'`,
+  );
+  await ended.catch(() => undefined);
+  return false;
 }

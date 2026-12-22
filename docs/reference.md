@@ -59,12 +59,13 @@ these routes from its own tool with its own admin login. On Medusa's refund rout
 - `POST /admin/payment-links/:id/abandon` answers 409 with a reason if nothing was changed.
 - `POST /admin/payments/:id/refund` of a PayPal payment also works on canceled orders and blocks concurrent refunds of
   the same payment: a second refund waits up to 30 s and then answers 409 `payment_refund_busy` (on the Postgres locking
-  provider after about 35 s, [Locking providers](setup.md#locking-providers)). A second refund is not started when the
-  backend sees its connection close while it waits (not every abort reaches the backend: check the refunds before a
-  retry). It takes no turn behind the locked jobs of reconciliation; instead at most 2 admin refunds of PayPal payments
-  run at once per backend process (running or waiting for the lock), a third answers 409 `payment_refund_busy` at once
-  with its own text ([Reconciliation load](operations.md#reconciliation-load)). Nothing is started in either 409 case,
-  and a retry with the same idempotency key is safe. Refunds of other providers' payments stay Medusa's unchanged.
+  provider after about 35 s if another process runs the first one, [Locking providers](setup.md#locking-providers)). A
+  second refund is not started when the backend sees its connection close while it waits (not every abort reaches the
+  backend: check the refunds before a retry). It takes no turn behind the locked jobs of reconciliation; instead at most
+  2 admin refunds of PayPal payments run at once per backend process (running or waiting for the lock), a third answers
+  409 `payment_refund_busy` at once with its own text ([Reconciliation load](operations.md#reconciliation-load)).
+  Nothing is started in either 409 case, and a retry with the same idempotency key is safe. Refunds of other providers'
+  payments stay Medusa's unchanged.
 
 The store routes for the payment link page: [Payment link page](storefront.md#payment-link-page). The store routes the
 plugin guards: [PayPal holds money](storefront.md#paypal-holds-money) and

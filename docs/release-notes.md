@@ -85,6 +85,9 @@ For everyone who updates the plugin: what changed in each version and what to do
 - A provider of another plugin without `id`, or with `id: 'paypal'`, in `medusa-config.ts` no longer keeps the plugin
   from finding its own entry; before, reconciliation, the status page and the check of a cart with a paid session
   stopped working, or used the options of the other provider.
+- With Medusa's Postgres locking provider, a reconciliation of a session that took longer than about 6 s, for example
+  because PayPal answered slowly, no longer hangs until the restart when a webhook asks for the same session meanwhile
+  ([Locking providers](setup.md#locking-providers)).
 - The payment link routes answer 409 `payment_link_busy` while another request holds the payment link, with Medusa's
   in-memory locking as well; before, only Redis locking gave 409 and the in-memory one a 500
   ([Payment link page](storefront.md#payment-link-page)).
