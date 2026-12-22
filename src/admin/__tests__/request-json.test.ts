@@ -102,6 +102,14 @@ describe('requestJson reaches the backend as the dashboard does', () => {
     expect(sentRequest().authorization).toBe('Bearer shop-token');
   });
 
+  it('reads the token from the default key in an admin built without a storage key setting', async () => {
+    vi.stubGlobal('__AUTH_TYPE__', 'jwt');
+
+    await requestJson('/admin/paypal/status', anyAnswer);
+
+    expect(sentRequest()).toStrictEqual({ url: '/admin/paypal/status', ...TOKEN });
+  });
+
   it('sends the token, the method and the JSON body of a POST', async () => {
     buildAdminWith({ authType: 'jwt' });
 
