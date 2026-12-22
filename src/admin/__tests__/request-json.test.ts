@@ -7,12 +7,10 @@ import { requestJson } from '../lib/request-json';
 const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 const anyAnswer = z.object({});
 
-type AdminBuild = { backendUrl?: string; authType?: string; tokenKey?: string };
-
-const buildAdminWith = ({ backendUrl, authType, tokenKey }: AdminBuild) => {
+const buildAdminWith = ({ backendUrl, authType, jwtTokenStorageKey }: Partial<typeof AdminBuild>) => {
   vi.stubGlobal('__BACKEND_URL__', backendUrl);
   vi.stubGlobal('__AUTH_TYPE__', authType);
-  vi.stubGlobal('__JWT_TOKEN_STORAGE_KEY__', tokenKey);
+  vi.stubGlobal('__JWT_TOKEN_STORAGE_KEY__', jwtTokenStorageKey);
 };
 
 const sentRequest = () => {
@@ -93,7 +91,7 @@ describe('requestJson reaches the backend as the dashboard does', () => {
   });
 
   it('reads the token from the storage key of the shop', async () => {
-    buildAdminWith({ authType: 'jwt', tokenKey: 'shop_token' });
+    buildAdminWith({ authType: 'jwt', jwtTokenStorageKey: 'shop_token' });
     localStorage.setItem('shop_token', 'shop-token');
 
     await requestJson('/admin/paypal/status', anyAnswer);

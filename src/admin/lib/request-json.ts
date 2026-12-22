@@ -12,7 +12,7 @@ function backendUrlOf(path: string): string {
   return origin + pathname.replace(/\/$/, '') + path;
 }
 
-function dashboardLogin(): { credentials: RequestCredentials; headers?: { Authorization: string } } {
+function dashboardLogin(): Required<Pick<RequestInit, 'credentials'>> & { headers?: { Authorization: string } } {
   if (typeof __AUTH_TYPE__ === 'undefined' || __AUTH_TYPE__ === 'session') {
     return { credentials: 'include' };
   }
