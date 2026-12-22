@@ -4,13 +4,11 @@ import type { ILockingModule, MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@medusajs/framework/workflows-sdk';
 import { z } from '@medusajs/framework/zod';
-import { vi } from 'vitest';
 
 import {
   acquirePaymentLinkLockStep,
   releasePaymentLinkLockStep,
 } from '../.medusa/server/src/workflows/payment-links/steps/acquire-lock';
-import { postgresProviderOf } from '../.medusa/server/src/workflows/paypal-checkout/lib/postgres-lock';
 
 const linkLockHolders = new Map<string, { entered: () => void; gate: Promise<void> }>();
 const holdUntilReleasedStep = createStep('hold-until-released', async (input: { payment_collection_id: string }) => {
@@ -62,13 +60,6 @@ export async function holdRefundLock(container: MedusaContainer, paymentId: stri
     gate.resolve();
     await run;
   };
-}
-
-// The plugin takes the lock of Medusa's Postgres provider itself (postgres-lock.ts); it hashes the key once per request
-export function spyOnLockRequests(container: MedusaContainer) {
-  const locking = container.resolve<ILockingModule>(Modules.LOCKING);
-  const postgres = postgresProviderOf(locking);
-  return postgres ? vi.spyOn(postgres, 'hashStringToInt') : vi.spyOn(locking, 'execute');
 }
 
 const advisoryLockIds = z.object({ rows: z.array(z.object({ id: z.string() })) });

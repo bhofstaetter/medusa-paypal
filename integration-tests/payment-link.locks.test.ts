@@ -5,7 +5,7 @@ import { StepResponse, WorkflowResponse, createStep, createWorkflow } from '@med
 import { z } from '@medusajs/framework/zod';
 import { updateRegionsWorkflow } from '@medusajs/medusa/core-flows';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import {
   acquirePaymentLinkLockStep,
@@ -27,7 +27,7 @@ import {
 } from './helpers';
 import type { Store } from './helpers';
 import { apiOf, medusaErrorBody, orderBody, paymentCollectionBody } from './http';
-import { holdPaymentLinkLock, holdRefundLock, spyOnLockRequests } from './lock-holders';
+import { holdPaymentLinkLock, holdRefundLock } from './lock-holders';
 
 const HANG_UP_REACHES_SERVER_MS = 500;
 const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });
@@ -123,7 +123,8 @@ medusaIntegrationTestRunner({
       const finishOtherRefund = await holdRefundLock(container, payment.id);
       const locking = container.resolve<ILockingModule>(Modules.LOCKING);
       const key = `payment-refund:${payment.id}`;
-      const requests = spyOnLockRequests(container);
+      // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+      const execute = vi.spyOn(locking, 'execute');
       const hangUp = new AbortController();
       const refund = () =>
         api
@@ -144,14 +145,14 @@ medusaIntegrationTestRunner({
       await Promise.all(callers);
       await new Promise((resolve) => setTimeout(resolve, HANG_UP_REACHES_SERVER_MS));
       await finishOtherRefund();
-      await eventually(() => Promise.resolve(requests.mock.calls.length >= 2 || undefined));
-      await Promise.allSettled(requests.mock.results.map(({ value }: { value: unknown }) => value));
+      await eventually(() => Promise.resolve(execute.mock.calls.length >= 2 || undefined));
+      await Promise.allSettled(execute.mock.results.map(({ value }): unknown => value));
       const timeForAnotherAdmittedRefundToAsk = new Promise((resolve) =>
         setTimeout(resolve, HANG_UP_REACHES_SERVER_MS),
       );
       await timeForAnotherAdmittedRefundToAsk;
-      const keys = requests.mock.calls.map(([called]) => called);
-      requests.mockRestore();
+      const keys = execute.mock.calls.map(([called]) => called);
+      execute.mockRestore();
       await locking.execute(key, () => Promise.resolve(), { timeout: 30 });
 
       const oneLockForEachOfTheTwoAdmittedRefunds = [key, key];
@@ -251,15 +252,16 @@ medusaIntegrationTestRunner({
       const orderId = orderBody.parse(placed.data).order.id;
       await container.resolve(Modules.ORDER).cancel(orderId);
       const releaseRefundLock = await holdRefundLock(container, payment.id);
-      const requests = spyOnLockRequests(container);
+      // oxlint-disable-next-line vitest/no-restricted-vi-methods -- number and keys of the locks, spy on the real locking module
+      const execute = vi.spyOn(container.resolve<ILockingModule>(Modules.LOCKING), 'execute');
 
       const refund = await api.post(
         `/admin/payments/${payment.id}/refund`,
         { amount: 5 },
         { headers, validateStatus: () => true },
       );
-      const keys = requests.mock.calls.map(([key]) => key);
-      requests.mockRestore();
+      const keys = execute.mock.calls.map(([key]) => key);
+      execute.mockRestore();
       await releaseRefundLock();
 
       expect({

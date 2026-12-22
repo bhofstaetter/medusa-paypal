@@ -36,14 +36,16 @@ export function postgresProviderOf(locking: Pick<ILockingModule, 'execute'>): Po
 
 // Takes the lock of the provider's execute, which on a timeout returns its connection to the pool still waiting for the lock: the next query on it hangs (docs/setup.md#locking-providers)
 export async function executeWithoutWaitingConnection<T>(
-  manager: SqlManager,
-  lockId: number,
+  provider: PostgresProvider,
+  key: string,
   job: () => Promise<T>,
   timeoutSeconds: number,
 ): Promise<T> {
   const askedAt = Date.now();
-  const done = await manager.transactional(async (transaction) => {
-    const answer = await transaction.execute('SELECT pg_try_advisory_xact_lock(?) AS locked', [lockId]);
+  const done = await provider.getManager().transactional(async (transaction) => {
+    const answer = await transaction.execute('SELECT pg_try_advisory_xact_lock(?) AS locked', [
+      provider.hashStringToInt(key),
+    ]);
     return LockAnswer.parse(answer)[0].locked ? { result: await job() } : undefined;
   });
   if (done) {
@@ -53,5 +55,5 @@ export async function executeWithoutWaitingConnection<T>(
     throw new MedusaError(MedusaError.Types.CONFLICT, 'Another process holds the lock.');
   }
   await new Promise((resume) => setTimeout(resume, RETRY_INTERVAL_MS));
-  return executeWithoutWaitingConnection(manager, lockId, job, timeoutSeconds - (Date.now() - askedAt) / 1000);
+  return executeWithoutWaitingConnection(provider, key, job, timeoutSeconds - (Date.now() - askedAt) / 1000);
 }

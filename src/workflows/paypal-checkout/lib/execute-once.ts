@@ -95,12 +95,7 @@ async function lockAtProvider<T>(
   try {
     const postgres = postgresProviderOf(locking);
     const result = await (postgres
-      ? executeWithoutWaitingConnection(
-          postgres.getManager(),
-          postgres.hashStringToInt(key),
-          trackedJob,
-          options.timeout,
-        )
+      ? executeWithoutWaitingConnection(postgres, key, trackedJob, options.timeout)
       : locking.execute(key, trackedJob, { timeout: options.timeout }));
     return { result };
   } catch (error) {
