@@ -41,8 +41,9 @@ These routes need an admin login. The payment-link widget and the PayPal status 
 too. The widgets and the page call the backend like the dashboard does: at `admin.backendUrl`, with the session cookie
 or, with `ADMIN_AUTH_TYPE=jwt`, with the dashboard's token from the browser's local storage
 (`ADMIN_JWT_TOKEN_STORAGE_KEY`). They need no setting of their own, also in an admin hosted on another origin; there the
-dashboard itself needs that origin in `ADMIN_CORS` and `AUTH_CORS`. On Medusa's refund route the plugin adds a
-middleware.
+dashboard itself needs that origin in `ADMIN_CORS` and `AUTH_CORS` and, if it is on another site (another registrable
+domain) and uses the session login, `projectConfig.cookieOptions: { sameSite: 'none' }` or a switch to `jwt`, because
+Medusa sets its session cookie with `SameSite=Lax` in production. On Medusa's refund route the plugin adds a middleware.
 
 | Method and path                          | Input          | Response                                                                      |
 | ---------------------------------------- | -------------- | ----------------------------------------------------------------------------- |
