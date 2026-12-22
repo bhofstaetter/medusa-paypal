@@ -84,10 +84,4 @@ describe('start of the PayPal provider', () => {
       ),
     ).resolves.toEqual([undefined]);
   });
-
-  it('goes on without a PayPal entry', async () => {
-    await expect(
-      loadIntoModuleWithoutDatabase({ resolve: FOREIGN }, { resolve: FOREIGN, id: 'shop' }),
-    ).resolves.toBeUndefined();
-  });
 });

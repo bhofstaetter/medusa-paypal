@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createService, mockPayPal, sessionData } from '../_testing';
-import { type Breakdown, breakdownOf, recordedBody, recordedReply } from './recorded';
+import { breakdownOf, recordedBody, recordedReply } from './recorded';
+import type { recordedOrder, recordedRefund } from './recorded';
 
-type GuestOrder = {
-  payment_source: Record<string, unknown>;
-  purchase_units: { payments: { captures: { seller_receivable_breakdown: Breakdown }[] } }[];
-};
-type GuestRefund = { id: string; seller_payable_breakdown: Breakdown };
+type GuestOrder = ReturnType<typeof recordedOrder> & { payment_source: Record<string, unknown> };
+type GuestRefund = ReturnType<typeof recordedRefund> & { id: string };
 
 const guestReply = (step: string) => recordedReply('guest-card', step);
 const capturedOrder = recordedBody<GuestOrder>('guest-card', 'capture order');
@@ -16,7 +14,7 @@ const paidByCard = {
   ...chosenCard,
   status: 'COMPLETED',
   capture_id: 'CAP1',
-  seller_receivable_breakdown: capturedOrder.purchase_units[0]?.payments.captures[0]?.seller_receivable_breakdown,
+  seller_receivable_breakdown: capturedOrder.purchase_units[0]?.payments?.captures?.[0]?.seller_receivable_breakdown,
 };
 
 afterEach(() => vi.unstubAllGlobals());

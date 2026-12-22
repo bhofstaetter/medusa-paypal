@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ILockingModule } from '@medusajs/framework/types';
 
-type Logger = { warn: (message: string) => void };
+type LockOptions = { timeout: number; logger?: { warn: (message: string) => void } | undefined };
 
 // On Postgres each running execute pins a connection of the pool (knex default: 10) for the whole job, and its job needs another one for its queries (docs/operations.md#reconciliation-load)
 const MAX_CHAINS = 2;
@@ -36,7 +36,7 @@ export async function executeOnce<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
   job: () => Promise<T>,
-  options: { timeout: number; logger?: Logger | undefined; unlimited?: boolean },
+  options: LockOptions & { unlimited?: boolean },
 ): Promise<{ result: T } | { busy: unknown }> {
   return options.unlimited ? lockOnce(locking, key, job, options) : inTurn(() => lockOnce(locking, key, job, options));
 }
@@ -48,7 +48,7 @@ async function lockOnce<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
   job: () => Promise<T>,
-  options: { timeout: number; logger?: Logger | undefined },
+  options: LockOptions,
 ): Promise<{ result: T } | { busy: unknown }> {
   const holder = heldInProcess.get(key);
   if (!holder) {
@@ -80,7 +80,7 @@ async function lockAtProvider<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
   job: () => Promise<T>,
-  options: { timeout: number; logger?: Logger | undefined },
+  options: LockOptions,
 ): Promise<{ result: T } | { busy: unknown }> {
   const attempt: { started: boolean; done?: { result: T } } = { started: false };
   try {

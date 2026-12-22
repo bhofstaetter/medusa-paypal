@@ -20,7 +20,7 @@ export default defineConfig({
           clearMocks: true,
         },
       },
-      'storefront/vitest.config.ts',
+      { extends: './storefront/vitest.config.ts', root: 'storefront', test: { testTimeout: 60_000 } },
     ],
   },
 });

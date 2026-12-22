@@ -103,7 +103,6 @@ describe('executeOnce', () => {
     });
   });
 
-  // Medusa's Postgres provider returns the connection of a refused execute to the pool while it still waits for the lock
   describe('for a key that a job of this process holds', () => {
     it('answers busy after the timeout, warns and never asks the locking provider', async () => {
       vi.useFakeTimers();
