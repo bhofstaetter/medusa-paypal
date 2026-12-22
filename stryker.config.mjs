@@ -5,13 +5,18 @@ export default {
   testRunner: 'command',
   commandRunner: { command: 'pnpm exec vitest run --bail 1 -c vitest.mutation.config.mts' },
   coverageAnalysis: 'off',
-  // the module roots of checks.config.mjs and src/shared/ like coverage in vitest.config.mts, plus the job the project
-  // already mutated
+  // the module roots of checks.config.mjs and src/shared/ like coverage in vitest.config.mts, plus the routes, the
+  // admin extension, the subscribers, the job and the published storefront component
   mutate: [
     'src/providers/**/*.{ts,tsx}',
     'src/workflows/**/*.{ts,tsx}',
     'src/shared/**/*.{ts,tsx}',
+    'src/admin/**/*.{ts,tsx}',
+    'src/api/**/*.ts',
     'src/jobs/reconcile-paypal-payments.ts',
+    'src/subscribers/**/*.ts',
+    'storefront/*.{ts,tsx}',
+    '!storefront/vitest.config.ts',
     // hook handler files that only register a module's entrypoint with a Medusa workflow, no module (moduleRoots)
     '!src/workflows/hooks/**',
     '!src/**/__tests__/**',
