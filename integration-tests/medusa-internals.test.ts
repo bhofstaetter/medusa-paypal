@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
+/* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module and the queue of the Redis event bus */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';

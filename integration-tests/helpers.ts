@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 
 import type {
+  CaptureDTO,
   FulfillmentSetDTO,
   IWorkflowEngineService,
   MedusaContainer,
@@ -490,7 +491,11 @@ const storedPayment = z.looseObject({
   data: z.record(z.string(), z.unknown()),
   captured_at: z.date().nullable(),
   refunds: z.array(z.looseObject({ amount: z.number() })),
-}) satisfies z.ZodType<Pick<PaymentDTO, 'id' | 'data'> & StoredPayment<Pick<RefundDTO, 'amount'>>>;
+  captures: z.array(z.looseObject({ amount: z.number() })),
+}) satisfies z.ZodType<
+  Pick<PaymentDTO, 'id' | 'data'> &
+    StoredPayment<Pick<RefundDTO, 'amount'>> & { captures: Pick<CaptureDTO, 'amount'>[] }
+>;
 const cartPayments = z.looseObject({ payment_collection: z.looseObject({ payments: z.array(storedPayment) }) });
 
 export async function paymentOfCart(container: MedusaContainer, cartId: string) {
@@ -501,6 +506,7 @@ export async function paymentOfCart(container: MedusaContainer, cartId: string) 
       'payment_collection.payments.data',
       'payment_collection.payments.captured_at',
       'payment_collection.payments.refunds.amount',
+      'payment_collection.payments.captures.amount',
     ],
     filters: { id: cartId },
   });

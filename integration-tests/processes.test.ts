@@ -65,7 +65,7 @@ type Race = {
   requestedBy: MedusaProcess[];
 };
 
-// Fails if the second one never asks for the plugin's lock: the result can hide that, because Medusa locks the order too
+// Fails if the second one never asks for the lock: the result can hide that, because Medusa locks the order of a refund too
 async function secondStartsWhileFirstWaitsForPayPal({ gate, second, lock, requestedBy }: Race) {
   await gate.reached();
   const requests = () => requestedBy.reduce((sum, medusa) => sum + medusa.requestsOfLock(lock), 0);
@@ -179,6 +179,7 @@ medusaIntegrationTestRunner({
           orders: orders.map(({ id }) => id),
           captures: callsTo(paypal, CAPTURE),
           captured: payment.captured_at !== null,
+          capturesInMedusa: payment.captures.map(({ amount }) => amount),
           refunds: payment.refunds.map(({ amount }) => amount).toSorted((a, b) => b - a),
           refundIds: payment.data['paypal_refund_ids'],
           alerts: await feedOf(getContainer()),
@@ -189,6 +190,7 @@ medusaIntegrationTestRunner({
         orders: [anyString()],
         captures: 1,
         captured: true,
+        capturesInMedusa: [110],
         refunds: [],
         refundIds: undefined,
         alerts: [],
@@ -255,7 +257,8 @@ medusaIntegrationTestRunner({
         });
 
         answers.push(await first);
-        expect({ answers, sent: callsTo(paypal, REFUND), ...(await outcomeOf(paypal, cartId)) }).toEqual({
+        const outcome = await outcomeOf(paypal, cartId);
+        expect({ answers, sent: callsTo(paypal, REFUND), ...outcome }).toEqual({
           ...paidOnce,
           answers: [200, 200],
           sent: 1,
@@ -284,7 +287,8 @@ medusaIntegrationTestRunner({
         });
 
         answers.push(await first);
-        expect({ answers, sent: callsTo(paypal, REFUND), ...(await outcomeOf(paypal, cartId)) }).toEqual({
+        const outcome = await outcomeOf(paypal, cartId);
+        expect({ answers, sent: callsTo(paypal, REFUND), ...outcome }).toEqual({
           ...paidOnce,
           answers: [200, 200],
           sent: 2,
@@ -313,7 +317,9 @@ medusaIntegrationTestRunner({
           requestedBy: workers,
         });
 
-        expect({ status: await first, sent: callsTo(paypal, REFUND), ...(await outcomeOf(paypal, cartId)) }).toEqual({
+        const status = await first;
+        const outcome = await outcomeOf(paypal, cartId);
+        expect({ status, sent: callsTo(paypal, REFUND), ...outcome }).toEqual({
           ...paidOnce,
           status: 200,
           sent: 1,
@@ -333,9 +339,11 @@ medusaIntegrationTestRunner({
         const first = one?.run('reconcile');
         await gate.reached();
         const second = other?.run('reconcile');
-        await Promise.race([second, eventually(() => Promise.resolve(gate.calls() > 1 || undefined))]);
-        const duringFirstRun = { runsAtPayPal: gate.calls(), slow: other && (await slowReadOf(other)) };
-        gate.open();
+        const untilSecondEnds = async () => {
+          await Promise.race([second, eventually(() => Promise.resolve(gate.calls() > 1 || undefined))]);
+          return { runsAtPayPal: gate.calls(), slow: other && (await slowReadOf(other)) };
+        };
+        const duringFirstRun = await untilSecondEnds().finally(gate.open);
         await Promise.all([first, second]);
 
         expect({ duringFirstRun, ...(await outcomeOf(paypal, cartId)) }).toEqual({
