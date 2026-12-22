@@ -111,7 +111,9 @@ jobs:
           DB_PASSWORD: postgres
       # Medusa's Postgres locking provider behaves differently from the in-memory one (the row of a dead owner never
       # expires for another owner): the files that test the locking of the plugin run once more with it
-      - run: pnpm exec vitest run --config integration-tests/vitest.config.mts payment-link reconciliation
+      - run:
+          pnpm exec vitest run --config integration-tests/vitest.config.mts payment-link reconciliation
+          authorization-void
         env:
           DB_PASSWORD: postgres
           LOCKING_POSTGRES: 'true'
