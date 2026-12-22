@@ -47,7 +47,7 @@ export function assertStartedWithPayPalId({ options, moduleOptions = options }: 
   const ids = PaymentModuleOptions.parse(moduleOptions)
     .providers.filter((entry) => (entry.options ?? moduleOptions) === options)
     .map(({ id }) => id);
-  if (!ids.includes(PROVIDER_CONFIG_ID)) {
+  if (ids.length > 0 && !ids.includes(PROVIDER_CONFIG_ID)) {
     assertPayPalId(ids[0]);
   }
   return Promise.resolve();

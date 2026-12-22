@@ -64,11 +64,25 @@ describe('start of the PayPal provider', () => {
     ['no other provider', []],
     ['another provider without id', [{ resolve: FOREIGN, options: { key: 'foreign' } }]],
     ['another provider without id and options', [{ resolve: FOREIGN }]],
+    ['another provider with the same id and no options', [{ resolve: FOREIGN, id: 'paypal' }]],
     ['another provider with the same id', [{ resolve: FOREIGN, id: 'paypal', options: { key: 'foreign' } }]],
   ])('goes on for a PayPal entry with id paypal next to %s', async (_name, others) => {
     await expect(
       loadIntoModuleWithoutDatabase(...others, { resolve: PAYPAL, id: 'paypal', options: optionsOf() }),
     ).resolves.toBeUndefined();
+  });
+
+  it('goes on when Medusa passes a copy of the options, so that no entry can be told to be the own one', async () => {
+    const providers = [{ resolve: PAYPAL, id: 'paypal', options: optionsOf() }];
+    const container = createMedusaContainer();
+
+    await expect(
+      Promise.all(
+        (payPalProvider.loaders ?? []).map(async (loader) =>
+          loader({ container, options: optionsOf(), moduleOptions: { providers } }),
+        ),
+      ),
+    ).resolves.toEqual([undefined]);
   });
 
   it('goes on without a PayPal entry', async () => {

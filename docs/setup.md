@@ -182,8 +182,9 @@ Rules for the entry:
 
 - Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another id
   or without one, the backend does not start:
-  `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found …`. Providers of other plugins
-  may have any `id` or none.
+  `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found …`. If `resolve` is the provider
+  object itself, not a string, the same error comes only at the first use. Providers of other plugins may have any `id`
+  or none.
 - Middlewares, payment links and reconciliation take `client_id`, `client_secret`, `environment` and `webhook_id` from
   this provider entry, also when `resolve` is a path to the provider instead of
   `@bhofstaetter/medusa-paypal/providers/paypal`; they do not read the environment.
