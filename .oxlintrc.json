@@ -324,6 +324,16 @@
         "eslint/no-restricted-imports": "off",
         "eslint/no-restricted-globals": "off"
       }
+    },
+    {
+      // Medusa's admin build replaces these three names (node_modules/@medusajs/admin-bundler/dist/index.js), only the bare name works
+      "files": ["src/admin/vite-env.d.ts"],
+      "rules": {
+        "eslint/no-underscore-dangle": [
+          "error",
+          { "allow": ["__BACKEND_URL__", "__AUTH_TYPE__", "__JWT_TOKEN_STORAGE_KEY__"] }
+        ]
+      }
     }
   ],
   // every rule of the Medusa plugin except no-non-serializable-step-return and no-workflow-call-without-container: they need

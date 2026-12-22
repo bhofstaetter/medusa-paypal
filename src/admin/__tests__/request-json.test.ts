@@ -7,7 +7,15 @@ import { requestJson } from '../lib/request-json';
 const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 const anyAnswer = z.object({});
 
-const buildAdminWith = ({ backendUrl, authType, jwtTokenStorageKey }: Partial<typeof AdminBuild>) => {
+const buildAdminWith = ({
+  backendUrl,
+  authType,
+  jwtTokenStorageKey,
+}: {
+  backendUrl?: string;
+  authType?: string;
+  jwtTokenStorageKey?: string;
+}) => {
   vi.stubGlobal('__BACKEND_URL__', backendUrl);
   vi.stubGlobal('__AUTH_TYPE__', authType);
   vi.stubGlobal('__JWT_TOKEN_STORAGE_KEY__', jwtTokenStorageKey);
