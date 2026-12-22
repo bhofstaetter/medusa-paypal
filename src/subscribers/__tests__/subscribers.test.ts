@@ -2,12 +2,23 @@
 import type { MedusaContainer } from '@medusajs/framework/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mockPayPal } from '../../providers/paypal/_testing';
 import { setup } from '../../workflows/paypal-notifications/_testing';
+import {
+  ORDER_PATH,
+  authorizedOutsideHourlyWindows,
+  outcomesOf,
+  setup as setupReconciliation,
+  voidedAtPayPal,
+} from '../../workflows/paypal-reconciliation/_testing';
 import { config as paymentLinkConfig, default as paymentLinkCreated } from '../payment-link-created';
 import { config as paypalAlertConfig, default as paypalAlert } from '../paypal-alert';
-import { config } from '../paypal-reconcile-session';
+import { config, default as reconcileSession } from '../paypal-reconcile-session';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- subscribers read only event and container
 const argsOf = (data: object, container: MedusaContainer) => ({ event: { name: 'x', data }, container }) as never;
@@ -47,5 +58,14 @@ describe('subscribers', () => {
 describe('reconciliation on a webhook Medusa does not book', () => {
   it('listens to the reconcile event of the provider', () => {
     expect(config.event).toBe('paypal.reconcile-session');
+  });
+
+  it('reports the lost authorization of the session the event names', async () => {
+    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
+    const { container, logs } = setupReconciliation([authorizedOutsideHourlyWindows()], {});
+
+    await reconcileSession(argsOf({ session_ids: ['payses_1'], paypal_ids: [] }, container));
+
+    expect(outcomesOf(logs)).toEqual(['authorization-lost-at-paypal']);
   });
 });

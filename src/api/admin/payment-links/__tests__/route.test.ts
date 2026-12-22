@@ -2,9 +2,16 @@ import type { PaymentSessionDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mockPayPal } from '../../../../providers/paypal/_testing';
 import { containerOf } from '../../../../workflows/payment-links/_testing';
-import { eventBusOf, inMemoryLocking } from '../../../../workflows/paypal-reconciliation/_testing';
-import { POST } from '../route';
+import {
+  ORDER_PATH,
+  eventBusOf,
+  inMemoryLocking,
+  voidedAtPayPal,
+} from '../../../../workflows/paypal-reconciliation/_testing';
+import { shopOf } from '../../../__tests__/guarded-request';
+import { GET, POST } from '../route';
 
 type Session = Pick<PaymentSessionDTO, 'id' | 'provider_id' | 'status' | 'amount' | 'currency_code'>;
 
@@ -48,6 +55,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe('POST /admin/payment-links', () => {
@@ -73,5 +81,69 @@ describe('POST /admin/payment-links', () => {
 
     await expect(result).rejects.toThrow('Order order_1 has no open payment collection');
     expect(json.mock.calls).toEqual([]);
+  });
+
+  it('stores a new token at the open collection, announces the link and answers with its URL in the storefront', async () => {
+    const collection = { ...linkCollection([]), metadata: {} };
+    const updatePaymentCollections = (id: string, { metadata }: Pick<typeof collection, 'metadata'>) =>
+      Promise.resolve(id === collection.id && Object.assign(collection, { metadata }));
+    const { container, events } = shopOf(
+      { order: [{ id: 'order_1', payment_collections: [collection] }], payment_collection: [collection] },
+      { updatePaymentCollections },
+    );
+    const json = vi.fn<(body: object) => void>();
+
+    await Reflect.apply(POST, undefined, [{ body: { order_id: 'order_1' }, scope: container }, { json }]);
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+
+    const token: unknown = Reflect.get(collection.metadata, 'payment_link_token');
+    expect(token).toMatch(/^[\w-]{43}$/);
+    expect({ body: json.mock.calls, events }).toEqual({
+      body: [
+        [
+          {
+            payment_link: {
+              payment_collection_id: 'paycol_1',
+              amount: 40,
+              currency_code: 'eur',
+              url: `https://shop.example/pay/paycol_1#token=${String(token)}`,
+            },
+          },
+        ],
+      ],
+      events: [{ name: 'payment_link.created', data: { order_id: 'order_1', payment_collection_id: 'paycol_1' } }],
+    });
+  });
+});
+
+describe('GET /admin/payment-links', () => {
+  const stuckCollection = {
+    ...linkCollection([]),
+    status: 'authorized',
+    metadata: { payment_link_token: 'tok' },
+    cart: null,
+    payments: [{ id: 'pay_1', provider_id: 'pp_paypal_paypal', data: { paypal_order_id: 'ORDER1' } }],
+    order: { id: 'order_1', canceled_at: null },
+  };
+
+  async function stuckPaymentOf(order_id: string) {
+    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
+    const { container } = shopOf({
+      order: [
+        { id: 'order_1', payment_collections: [stuckCollection], summary: { pending_difference: 0 } },
+        { id: 'order_2', payment_collections: [] },
+      ],
+      payment_collection: [stuckCollection],
+    });
+    const json = vi.fn<(body: object) => void>();
+    await Reflect.apply(GET, undefined, [{ query: { order_id }, scope: container }, { json }]);
+    return json.mock.calls;
+  }
+
+  it('names the payment of the asked order whose authorization PayPal has lost, without its token', async () => {
+    expect({ order_1: await stuckPaymentOf('order_1'), order_2: await stuckPaymentOf('order_2') }).toEqual({
+      order_1: [[{ stuck_payment: { payment_collection_id: 'paycol_1', amount: 40, currency_code: 'eur' } }]],
+      order_2: [[{ stuck_payment: null }]],
+    });
   });
 });

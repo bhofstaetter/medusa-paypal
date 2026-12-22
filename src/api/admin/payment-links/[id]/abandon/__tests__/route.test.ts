@@ -1,9 +1,15 @@
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mockPayPal } from '../../../../../../providers/paypal/_testing';
 import { containerOf } from '../../../../../../workflows/payment-links/_testing';
 import { configRegistrationOf, providerEntryOf } from '../../../../../../workflows/paypal-checkout/_testing';
-import { inMemoryLocking } from '../../../../../../workflows/paypal-reconciliation/_testing';
+import {
+  ORDER_PATH,
+  inMemoryLocking,
+  voidedAtPayPal,
+} from '../../../../../../workflows/paypal-reconciliation/_testing';
+import { shopOf } from '../../../../../__tests__/guarded-request';
 import { POST } from '../route';
 
 const stuckLinkCollection = {
@@ -42,6 +48,7 @@ function call(collection: object = stuckLinkCollection, locking = inMemoryLockin
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('POST /admin/payment-links/:id/abandon', () => {
@@ -79,5 +86,28 @@ describe('POST /admin/payment-links/:id/abandon', () => {
 
     await expect(result).rejects.toThrow('Payment link not found');
     expect(json.mock.calls).toEqual([]);
+  });
+
+  it('cancels the payment and the collection PayPal no longer pays and names the collection', async () => {
+    mockPayPal({ [ORDER_PATH]: voidedAtPayPal });
+    const collection = { ...stuckLinkCollection };
+    const canceled: string[] = [];
+    const { container } = shopOf(
+      { payment_collection: [collection], order: [{ id: 'order_1', summary: { pending_difference: 0 } }] },
+      {
+        cancelPayment: (id: string) => Promise.resolve(void canceled.push(id)),
+        updatePaymentCollections: (id: string, { status }: Pick<typeof collection, 'status'>) =>
+          Promise.resolve(id === collection.id && Object.assign(collection, { status })),
+      },
+    );
+    const json = vi.fn<(body: object) => void>();
+
+    await Reflect.apply(POST, undefined, [{ params: { id: 'paycol_1' }, scope: container }, { json }]);
+
+    expect({ body: json.mock.calls, canceled, status: collection.status }).toEqual({
+      body: [[{ payment_collection_id: 'paycol_1' }]],
+      canceled: ['pay_1'],
+      status: 'canceled',
+    });
   });
 });
