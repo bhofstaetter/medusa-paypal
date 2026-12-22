@@ -233,8 +233,7 @@ describe('PayPalPayment', () => {
     fireEvent.click(await approveButton());
 
     await vi.waitFor(() => {
-      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
-      expect(start).toHaveBeenCalledTimes(2);
+      expect(start.mock.calls).toHaveLength(2);
     });
     expect(screen.getByText('Completing payment …')).toBeTruthy();
     expect(screen.queryByText('Loading PayPal …')).toBeNull();

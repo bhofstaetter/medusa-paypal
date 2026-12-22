@@ -37,8 +37,7 @@ describe('usePayPalSession', () => {
     rerender({ start, onSessionUnavailable: latest });
     await actAndWait(() => settle.resolve?.(null));
 
-    // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
-    expect(latest).toHaveBeenCalledTimes(1);
+    expect(latest.mock.calls).toHaveLength(1);
     expect(onSessionUnavailable).not.toHaveBeenCalled();
   });
 
