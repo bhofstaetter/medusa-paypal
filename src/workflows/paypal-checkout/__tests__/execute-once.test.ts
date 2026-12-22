@@ -125,8 +125,8 @@ describe('executeOnce', () => {
 
       expect({ answeredEarly, answers, warnings, most: locking.count.most, first: await holder }).toEqual({
         answeredEarly: 0,
-        answers: [{ busy: new Error('This process still holds the lock.') }],
-        warnings: ['[paypal] lock k not acquired: Error: This process still holds the lock.'],
+        answers: [{ busy: new Error('Another job of this process holds the lock or waits for it.') }],
+        warnings: ['[paypal] lock k not acquired: Error: Another job of this process holds the lock or waits for it.'],
         most: 1,
         first: { result: 'first' },
       });

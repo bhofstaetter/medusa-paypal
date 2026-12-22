@@ -185,8 +185,7 @@ async function lockCompletionUntilAnswered(req: MedusaRequest, res: MedusaRespon
   });
 }
 
-// An admin refund takes no turn of the plugin's locks (it must not wait behind session jobs), but on Postgres it holds a
-// pool connection (maximum 10) while it waits for its lock and runs: more at once are refused, the pool keeps room
+// Admin refunds take no turn of MAX_CHAINS, and on Postgres a running one pins about 2 of the 10 pool connections (docs/operations.md#reconciliation-load)
 const MAX_ADMIN_REFUNDS = 2;
 let adminRefunds = 0;
 

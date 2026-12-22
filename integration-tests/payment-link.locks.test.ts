@@ -147,6 +147,10 @@ medusaIntegrationTestRunner({
       await finishOtherRefund();
       await eventually(() => Promise.resolve(execute.mock.calls.length >= 2 || undefined));
       await Promise.allSettled(execute.mock.results.map(({ value }): unknown => value));
+      const anotherAdmittedRefundWouldHaveAsked = new Promise((resolve) =>
+        setTimeout(resolve, HANG_UP_REACHES_SERVER_MS),
+      );
+      await anotherAdmittedRefundWouldHaveAsked;
       const keys = execute.mock.calls.map(([called]) => called);
       execute.mockRestore();
       await locking.execute(key, () => Promise.resolve(), { timeout: 30 });

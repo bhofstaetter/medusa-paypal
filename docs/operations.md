@@ -218,12 +218,12 @@ plugin therefore runs at most 2 chains of locked jobs per process, whatever star
 others wait in the process for a turn, and a lock taken inside a job (the refund booking of a session) uses its chain's
 turn. With the run's own lock that holds at most 5 connections (measured: with 10 held, a query waited 5005 ms; with the
 limit, the run plus 12 webhooks held at most 5). An admin refund takes no turn, so that it answers within its 30 s lock
-budget whatever the sessions do; each admin refund running or waiting for its lock adds about 2 connections (its lock
-and the queries of Medusa's refund). So at most 2 admin refunds of PayPal payments run at once per process; a third
-answers 409 `payment_refund_busy` at once. Measured on Postgres with Medusa 2.24.1: a run over 10 sessions used at most
-3 connections, with 2 refunds at most 7; 10 refunds sent at once during a run used at most 8, none waited for a
-connection, and a store request answered in 10 ms. Without the limit the same 10 refunds exhausted the pool: 500 after
-60 s, a store request waited 60 s and the run failed.
+budget whatever the sessions do; each running admin refund adds about 2 connections (its lock and the queries of
+Medusa's refund), and one that waits for a refund of the same payment in the same process adds none. So at most 2 admin
+refunds of PayPal payments run at once per process; a third answers 409 `payment_refund_busy` at once. Measured on
+Postgres with Medusa 2.24.1: a run over 10 sessions used at most 3 connections, with 2 refunds at most 7; 10 refunds
+sent at once during a run used at most 8, none waited for a connection, and a store request answered in 10 ms. Without
+the limit the same 10 refunds exhausted the pool: 500 after 60 s, a store request waited 60 s and the run failed.
 
 ## Checklist before the first live purchase
 

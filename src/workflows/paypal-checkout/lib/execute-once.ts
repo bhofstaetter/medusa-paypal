@@ -8,10 +8,6 @@ type Logger = { warn: (message: string) => void };
 const MAX_CHAINS = 2;
 let freeTurns = MAX_CHAINS;
 const waiting: (() => void)[] = [];
-// A job that takes another lock inside itself (the refund in a session) is part of its chain: it must not wait for a turn,
-// as all turns could be held by chains that wait for exactly that
-// Limit: work that a job schedules and that runs after the job ended still counts as inside the chain (no such path exists).
-// The turns are counted per copy of this module, so a second copy in the process would double the bound
 const inChain = new AsyncLocalStorage<true>();
 
 async function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -40,7 +36,6 @@ export async function executeOnce<T>(
   locking: Pick<ILockingModule, 'execute'>,
   key: string,
   job: () => Promise<T>,
-  // unlimited: the job of the hourly run, whose own key already allows one at a time; its sessions take the turns
   options: { timeout: number; logger?: Logger | undefined; unlimited?: boolean },
 ): Promise<{ result: T } | { busy: unknown }> {
   return options.unlimited ? lockOnce(locking, key, job, options) : inTurn(() => lockOnce(locking, key, job, options));
@@ -64,7 +59,7 @@ async function lockOnce<T>(
   }
   const askedAt = Date.now();
   if (!(await endsInTime(holder, options.timeout * 1000))) {
-    const busy = new Error('This process still holds the lock.');
+    const busy = new Error('Another job of this process holds the lock or waits for it.');
     options.logger?.warn(`[paypal] lock ${key} not acquired: ${String(busy)}`);
     return { busy };
   }
@@ -103,7 +98,6 @@ async function lockAtProvider<T>(
     return { result };
   } catch (error) {
     if (attempt.done) {
-      // the job is done: a lock that was lost (Redis lease) or cannot be released must not turn it into an error
       options.logger?.warn(`[paypal] lock ${key} was lost or could not be released after the job: ${String(error)}`);
       return attempt.done;
     }

@@ -50,18 +50,23 @@ describe('refundPaymentExclusively', () => {
     const first = refundPaymentExclusively(locking, 'pay_1', () => firstRefund);
     const refunded: string[] = [];
 
+    const answers: unknown[] = [];
     const second = refundPaymentExclusively(locking, 'pay_1', () => Promise.resolve(refunded.push('second'))).catch(
-      (error: unknown) => error,
+      (error: unknown) => answers.push(error),
     );
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(29_999);
+    const answeredEarly = answers.length;
+    await vi.advanceTimersByTimeAsync(1);
+    await second;
     finishFirst?.('first');
 
-    expect({ first: await first, most: locking.count.most, refunded }).toEqual({
+    expect({ answeredEarly, first: await first, most: locking.count.most, refunded }).toEqual({
+      answeredEarly: 0,
       first: 'first',
       most: 1,
       refunded: [],
     });
-    expect(await second).toMatchObject({ type: MedusaError.Types.CONFLICT, code: 'payment_refund_busy' });
+    expect(answers).toMatchObject([{ type: MedusaError.Types.CONFLICT, code: 'payment_refund_busy' }]);
   });
 
   it('returns the result of the refund', async () => {
