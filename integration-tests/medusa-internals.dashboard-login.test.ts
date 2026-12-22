@@ -6,8 +6,10 @@ import { MedusaError } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-const nodeRequire = createRequire(join(process.cwd(), 'package.json'));
-const dashboardRequire = createRequire(nodeRequire.resolve('@medusajs/dashboard/package.json'));
+const backendRequire = createRequire(join(process.cwd(), 'package.json'));
+const medusaRequire = createRequire(backendRequire.resolve('@medusajs/medusa/package.json'));
+const bundlerRequire = createRequire(medusaRequire.resolve('@medusajs/admin-bundler/package.json'));
+const dashboardRequire = createRequire(bundlerRequire.resolve('@medusajs/dashboard/package.json'));
 type BuildAdmin = (options: {
   path: string;
   outDir: string;
@@ -26,7 +28,6 @@ describe('login of the dashboard that the admin widgets share (admin/lib/request
     vi.stubEnv('ADMIN_AUTH_TYPE', 'jwt');
     vi.stubEnv('ADMIN_JWT_TOKEN_STORAGE_KEY', 'shop_token');
     onTestFinished(() => void vi.unstubAllEnvs());
-    const medusaRequire = createRequire(nodeRequire.resolve('@medusajs/medusa/package.json'));
     const { build } = adminBundler.parse(medusaRequire('@medusajs/admin-bundler'));
     let viteConfig = {};
     const built = build({
