@@ -13,11 +13,11 @@ import {
   eventually,
   fakePayPal,
   first,
+  runReconciliationJob,
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
 import { collectionId, completionBody, medusaErrorBody } from './http';
-import { runReconciliationJob } from './reconciliation-job.mts';
 
 const anyArray: unknown = expect.any(Array);
 

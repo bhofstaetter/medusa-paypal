@@ -24,13 +24,13 @@ import {
   fakePayPal,
   first,
   loggedFromNow,
+  runReconciliationJob,
   seedStore,
   startPayPalSession,
 } from './helpers';
 import { apiOf } from './http';
 import { advisoryLocksOf } from './lock-holders';
 import { locksAndRowChangesInOrder, orderWithOpenCollection, sessionOf } from './payment-link-order';
-import { runReconciliationJob } from './reconciliation-job.mts';
 
 const backendRequire = createRequire(join(process.cwd(), 'package.json'));
 const medusaRequire = createRequire(backendRequire.resolve('@medusajs/medusa/package.json'));
@@ -222,7 +222,7 @@ medusaIntegrationTestRunner({
       },
     );
 
-    it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (reconciliation-job.mts)', async () => {
+    it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (helpers.ts runReconciliationJob)', async () => {
       fakePayPal();
 
       await expect(runReconciliationJob(getContainer())).resolves.toBeUndefined();

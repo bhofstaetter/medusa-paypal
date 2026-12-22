@@ -21,13 +21,13 @@ import {
   fakePayPal,
   loginAsAdmin,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   startPayPalSession,
 } from './helpers';
 import type { Store } from './helpers';
 import { apiOf, medusaErrorBody, orderBody, paymentCollectionBody } from './http';
 import { holdPaymentLinkLock, holdRefundLock } from './lock-holders';
-import { runReconciliationJob } from './reconciliation-job.mts';
 
 const HANG_UP_REACHES_SERVER_MS = 500;
 const rejected = z.object({ response: z.object({ status: z.number(), data: z.unknown() }) });

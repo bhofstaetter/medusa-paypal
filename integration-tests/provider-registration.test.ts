@@ -8,9 +8,8 @@ import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { fakePayPal, loginAsAdmin } from './helpers';
+import { fakePayPal, loginAsAdmin, runReconciliationJob } from './helpers';
 import { apiOf } from './http';
-import { runReconciliationJob } from './reconciliation-job.mts';
 
 const PAYPAL = '@bhofstaetter/medusa-paypal/providers/paypal';
 const PAYPAL_BY_PATH = resolve('node_modules/@bhofstaetter/medusa-paypal/.medusa/server/src/providers/paypal');

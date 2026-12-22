@@ -26,13 +26,13 @@ import {
   fakePayPal,
   loggedFromNow,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
 import { apiOf, completionBody } from './http';
 import { advisoryLocksByKeyOf, advisoryLocksOf, endsWithin } from './lock-holders';
-import { runReconciliationJob } from './reconciliation-job.mts';
 
 process.env['PAYPAL_AUTO_CAPTURE'] = 'false';
 

@@ -3,8 +3,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { expect, it } from 'vitest';
 
 import { captureIntentCheckoutSuite } from './checkout-suite';
-import { loggedFromNow } from './helpers';
-import { runReconciliationJob } from './reconciliation-job.mts';
+import { loggedFromNow, runReconciliationJob } from './helpers';
 import { capturedPayPalOrder, eventsBesidesRowEventsFromNow, refundAt, refundsOfPayment } from './stored-refunds';
 import type { PayPalRefund } from './stored-refunds';
 

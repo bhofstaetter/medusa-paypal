@@ -15,6 +15,7 @@ import {
   loggedFromNow,
   loginAsAdmin,
   paymentOfCart,
+  runReconciliationJob,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
@@ -22,7 +23,6 @@ import {
 } from './helpers';
 import type { Store } from './helpers';
 import { apiOf, completionBody } from './http';
-import { runReconciliationJob } from './reconciliation-job.mts';
 
 type Payment = Record<string, unknown> & { status?: string; status_details?: object };
 type DisputedUnit = { payments: { captures: [Payment]; refunds: [Payment] } };
