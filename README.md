@@ -86,7 +86,7 @@ reconciliation with PayPal and alerts for what needs a person.
 
 - Unit tests of the backend, the storefront component and the storefront examples: `pnpm run test`.
 - Integration tests run the example backend as a real Medusa app against Postgres, with PayPal's HTTP API stubbed. In CI
-  two test files also run on Redis: webhook-retry, and processes with two servers and two workers.
+  some also run on Redis, one of them with two servers and two workers.
 - Tests read PayPal answers recorded from the PayPal sandbox and check each against PayPal's OpenAPI files. A test fails
   if a line of a test file under `src/` or `integration-tests/` has a key that marks a PayPal payload, such as
   `purchase_units: [{` or `event_type: 'PAYMENT.…'` ([details](docs/contributing.md#recorded-paypal-answers)). Exempt

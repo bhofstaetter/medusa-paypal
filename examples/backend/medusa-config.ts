@@ -10,7 +10,7 @@ const redisUrl = process.env.REDIS_URL;
 const lockingPostgres = process.env.LOCKING_POSTGRES === 'true';
 
 module.exports = defineConfig({
-  // A server without a built admin (medusa build) starts only with DISABLE_MEDUSA_ADMIN=true
+  // Only for the integration tests: their servers run without a built admin
   admin: { disable: process.env.DISABLE_MEDUSA_ADMIN === 'true' },
   plugins: [{ resolve: '@bhofstaetter/medusa-paypal', options: {} }],
   modules: [

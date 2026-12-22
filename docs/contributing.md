@@ -159,5 +159,5 @@ to npm after the owner's approval and creates the GitHub release with notes from
 
 Before publishing, the release workflow (`.github/workflows/release.yml`) runs `format:check`, `build`, `lint`,
 `typecheck`, `test` and the integration tests against `postgres:17` once, on the Node version from `.node-version`,
-without Redis, so `processes` and the Redis case of `webhook-retry` do not run there. It then packs the package and
-publishes that file in a separate job in the GitHub environment `npm`.
+without Redis, so `processes` and the Redis cases of `webhook-retry` and `medusa-internals` do not run there. It then
+packs the package and publishes that file in a separate job in the GitHub environment `npm`.

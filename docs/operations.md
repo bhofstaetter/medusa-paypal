@@ -240,8 +240,7 @@ the limit the same 10 refunds exhausted the pool: 500 after 60 s, a store reques
 - [ ] `STOREFRONT_URL` is the public shop URL. The page `/pay/<id>` exists.
 - [ ] `SHOP_ALERT_EMAIL` set, providers for `email` and `feed` registered,
       [test mail](troubleshooting.md#no-alert-mails) received.
-- [ ] Redis registered, or exactly one backend process is guaranteed ([Redis](setup.md#redis)). With
-      `MEDUSA_WORKER_MODE=server`, at least one worker runs.
+- [ ] Redis registered, or exactly one backend process is guaranteed ([Redis](setup.md#redis)).
 - [ ] `pp_paypal_paypal` enabled in the region. Currency in the [list](setup.md#supported-currencies).
 - [ ] PayPal account verified. Receiving limits and receiving preferences per currency clarified
       ([account settings](setup.md#paypal-account-settings)).

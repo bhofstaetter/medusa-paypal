@@ -7,11 +7,9 @@ For everyone who updates the plugin: what changed in each version and what to do
 ### When updating from 0.4.1
 
 - Only if several backend processes share Medusa's Postgres locking provider: set `lock_timeout` to 5 s, or change to
-  the Redis provider. Otherwise requests of a process can hang while another one runs a refund or the reconciliation.
-  With it, a second refund of a payment that another process refunds, and every other wait for a database lock, ends
-  with an error after 5 s ([Postgres locking with several processes](setup.md#postgres-locking-with-several-processes)).
-- Separate servers and workers (`MEDUSA_WORKER_MODE`) against one Redis are now tested; webhooks, alerts and the
-  reconciliation need a running worker ([Redis](setup.md#redis)).
+  the Redis provider. Otherwise requests of a process can hang while another one runs a refund or the reconciliation
+  ([Postgres locking with several processes](setup.md#postgres-locking-with-several-processes)).
+- Separate servers and workers (`MEDUSA_WORKER_MODE`) against one Redis are now tested ([Redis](setup.md#redis)).
 
 ### Fixed
 
