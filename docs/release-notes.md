@@ -2,6 +2,14 @@
 
 For everyone who updates the plugin: what changed in each version and what to do when updating. Newest version first.
 
+## 0.4.2
+
+### Fixed
+
+- The order widgets and the PayPal status page now also work with `ADMIN_AUTH_TYPE=jwt` and in an admin hosted on
+  another origin than the backend; before, they showed their load error there. Build the admin again after the update
+  ([Admin API of the plugin](reference.md#admin-api-of-the-plugin)).
+
 ## 0.4.1
 
 ### When updating from 0.4.0

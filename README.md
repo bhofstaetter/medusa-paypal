@@ -115,9 +115,6 @@ Medusa's database rows. This suite is not in the repository.
 - **Payment links pay with the buttons only,** not by redirect.
 - **One PayPal configuration per backend.**
 - **No recording of disputes and reversals** in Medusa. The plugin reports them.
-- **Admin widgets and status page need Medusa's default admin setup:** served by the backend under `/app`, with session
-  login. They do not work in an admin hosted on another origin or with `ADMIN_AUTH_TYPE=jwt`
-  ([Admin API of the plugin](docs/reference.md#admin-api-of-the-plugin)).
 
 All limits: [Reference](docs/reference.md#limits).
 
