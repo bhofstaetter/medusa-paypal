@@ -169,6 +169,15 @@ describe('refundPayment while PayPal holds refunds Medusa has not booked', () =>
     );
   });
 
+  it('does not call a booked refund failed that PayPal completed when it refuses for a refund made in PayPal', async () => {
+    const booked = payPalRefund({ id: 'REF9', custom_id: 'medusa-refund.refund_0' });
+    mockPayPal({ ...capturedOrderRoute(booked, payPalRefund({ id: 'REF8' })), ...refundRoute });
+
+    await expect(refund(sessionData({ capture_id: 'CAP1', paypal_refund_ids: ['REF9'] }))).rejects.toThrow(
+      'PayPal holds refund REF8 that Medusa has not booked; if Medusa shows less refunded for this payment than PayPal, record it first with idempotency key paypal-refund:REF8:3.00, then refund only',
+    );
+  });
+
   it('names only the refunds made in PayPal to record while another Medusa refund is unbooked too', async () => {
     const otherMedusaRefund = payPalRefund({ id: 'REF9', custom_id: 'medusa-refund.refund_0' });
     mockPayPal({ ...capturedOrderRoute(otherMedusaRefund, payPalRefund({ id: 'REF8' })), ...refundRoute });
