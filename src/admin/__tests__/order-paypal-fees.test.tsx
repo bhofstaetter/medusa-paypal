@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import OrderPaypalFees from '../widgets/order-paypal-fees';
+import OrderPaypalFees, { config } from '../widgets/order-paypal-fees';
 import { adminI18nIn } from './admin-i18n';
 import recordedBreakdowns from './recorded-breakdowns.json';
 
@@ -44,6 +44,10 @@ afterEach(() => {
 });
 
 describe('OrderPaypalFees', () => {
+  it('erscheint in der Seitenspalte der Bestellung', () => {
+    expect(config).toMatchObject({ zone: 'order.details.side' });
+  });
+
   it('zeigt Brutto, PayPal-Gebühr und Netto im deutschen Format', async () => {
     stubPayments([{ id: 'pay_1', data: { seller_receivable_breakdown: breakdown } }]);
     renderWidget();

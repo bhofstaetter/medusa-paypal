@@ -112,6 +112,26 @@ describe('PayPalPayment', () => {
     expect(providerOptions.mock.lastCall).toStrictEqual([{ clientId: 'client', currency: 'EUR', intent: 'authorize' }]);
   });
 
+  it('shows the loading hint until the session is there, then only the buttons', async () => {
+    let resolveStart: ((value: Session) => void) | undefined;
+    setup({
+      start: vi.fn<() => Promise<Session | null>>(
+        () =>
+          new Promise((resolve) => {
+            resolveStart = resolve;
+          }),
+      ),
+    });
+    expect(screen.getByText('Loading PayPal …')).toBeTruthy();
+    expect(screen.queryByText('Completing payment …')).toBeNull();
+
+    resolveStart?.(session);
+    await approveButton();
+
+    expect(screen.queryByText('Loading PayPal …')).toBeNull();
+    expect(screen.queryByText('Completing payment …')).toBeNull();
+  });
+
   it('reports an unavailable session once and shows no buttons', async () => {
     const { props } = setup({ start: vi.fn<() => Promise<Session | null>>(() => Promise.resolve(null)) });
 
@@ -161,6 +181,17 @@ describe('PayPalPayment', () => {
     expect(createdOrders).not.toHaveBeenCalledWith('STALE');
   });
 
+  it('starts again after the retry click without onRetryClick', async () => {
+    const start = vi
+      .fn<() => Promise<Session | null>>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(session);
+    setup({ start });
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await approveButton()).toBeTruthy();
+  });
+
   it('shows a failed alert and starts again after the retry click', async () => {
     const start = vi
       .fn<() => Promise<Session | null>>()
@@ -187,6 +218,26 @@ describe('PayPalPayment', () => {
     expect(await screen.findByText('Completing payment …')).toBeTruthy();
     // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
     expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows only the completing hint while the approval waits for a restarted session', async () => {
+    const start = vi
+      .fn<() => Promise<Session | null>>()
+      .mockResolvedValueOnce(session)
+      .mockReturnValue(new Promise(() => {}));
+    const onApprove = vi.fn<(controls: { restart: () => Promise<void> }) => Promise<void>>(async ({ restart }) => {
+      await restart();
+      await new Promise(() => {});
+    });
+    setup({ start, onApprove });
+    fireEvent.click(await approveButton());
+
+    await vi.waitFor(() => {
+      // oxlint-disable-next-line vitest/no-restricted-matchers -- prop callback
+      expect(start).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByText('Completing payment …')).toBeTruthy();
+    expect(screen.queryByText('Loading PayPal …')).toBeNull();
   });
 
   it('hands the PayPal order of the approved buttons to the approval', async () => {
@@ -369,6 +420,10 @@ describe('PayPalPayment', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe('PayPal konnte nicht gestartet werden.');
     expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeTruthy();
+  });
+
+  it('leaves no text of the German set empty', () => {
+    expect(Object.entries(PAYPAL_PAYMENT_MESSAGES_DE).filter(([, text]) => text.trim() === '')).toEqual([]);
   });
 
   it('starts no second session when re-rendered with the same start', async () => {

@@ -5,17 +5,18 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import OrderPaymentLink from '../widgets/order-payment-link';
+import OrderPaymentLink, { config } from '../widgets/order-payment-link';
 import { adminI18nIn } from './admin-i18n';
 
 type Collection = { status: string; amount: number; currency_code: string };
-type Reply = { status?: number; body: unknown };
+type Reply = { status?: number; statusText?: string; body: unknown };
 
 const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 const copied: string[] = [];
 const clipboard = { denied: false };
 
-const reply = ({ status = 200, body }: Reply) => Promise.resolve(Response.json(body, { status }));
+const reply = ({ status = 200, statusText = '', body }: Reply) =>
+  Promise.resolve(Response.json(body, { status, statusText }));
 
 const NO_STUCK_PAYMENT: Reply = { body: { stuck_payment: null } };
 const stuckPayment: Reply = {
@@ -82,6 +83,10 @@ afterEach(() => {
 });
 
 describe('OrderPaymentLink', () => {
+  it('erscheint in der Seitenspalte der Bestellung', () => {
+    expect(config).toMatchObject({ zone: 'order.details.side' });
+  });
+
   it('zeigt nichts, wenn keine offene Zahlung existiert', async () => {
     stubBackend([{ ...openCollection, status: 'completed' }]);
     renderWidget();
@@ -97,6 +102,7 @@ describe('OrderPaymentLink', () => {
     renderWidget();
 
     expect(await screen.findByText('40,00 €')).toBeTruthy();
+    expect(screen.getByText('Offene Zahlung')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Zahlungslink erstellen und kopieren' })).toBeTruthy();
   });
 
@@ -133,6 +139,18 @@ describe('OrderPaymentLink', () => {
     expect(await screen.findByText('Zahlungslink kopiert')).toBeTruthy();
   });
 
+  it('sendet die Link-Erstellung als JSON mit dem Session-Cookie des Dashboards', async () => {
+    stubBackend([openCollection], { body: { payment_link: { url: 'https://shop.test/pay/abc' } } });
+    renderWidget();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zahlungslink erstellen und kopieren' }));
+
+    await screen.findByText('https://shop.test/pay/abc');
+    const [, init] = fetchMock.mock.calls.find(([path]) => path === '/admin/payment-links') ?? [];
+    expect(init?.credentials).toBe('include');
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
+  });
+
   it('weist auf manuelles Kopieren hin, wenn die Zwischenablage fehlschlägt', async () => {
     clipboard.denied = true;
     stubBackend([openCollection], { body: { payment_link: { url: 'https://shop.test/pay/abc' } } });
@@ -153,6 +171,15 @@ describe('OrderPaymentLink', () => {
     expect(await screen.findByText('Zahlungslink konnte nicht erstellt werden')).toBeTruthy();
     expect(await screen.findByText('STOREFRONT_URL fehlt')).toBeTruthy();
     expect(copied).toEqual([]);
+  });
+
+  it('nennt den HTTP-Status, wenn die Fehlerantwort kein Objekt mit einer Meldung ist', async () => {
+    stubBackend([openCollection], { status: 502, statusText: 'Bad Gateway', body: 'upstream down' });
+    renderWidget();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zahlungslink erstellen und kopieren' }));
+
+    expect(await screen.findByText('Bad Gateway')).toBeTruthy();
   });
 
   it('zeigt einen Hinweis, wenn die Zahlungen nicht geladen werden können', async () => {
@@ -187,6 +214,14 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     expect(screen.queryByRole('button', { name: 'Link-Zahlung aufgeben' })).toBeNull();
   });
 
+  it('erklärt, dass die Zahlung hängt und die Bestellung deshalb gesperrt ist', async () => {
+    stubBackend([authorized], undefined, stuckPayment);
+    renderWidget();
+
+    expect(await screen.findByText('Zahlung per Link hängt')).toBeTruthy();
+    expect(screen.getByText(/für Änderungen gesperrt/)).toBeTruthy();
+  });
+
   it('fragt vor dem Aufgeben nach und nennt die Folgen', async () => {
     stubBackend([authorized], undefined, stuckPayment);
     renderWidget();
@@ -194,6 +229,7 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
 
     const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Link-Zahlung aufgeben?')).toBeTruthy();
     expect(within(dialog).getByText(/100,00.€ wird storniert/)).toBeTruthy();
     expect(within(dialog).getByText(/Es wird kein Geld eingezogen oder erstattet/)).toBeTruthy();
     expect(within(dialog).getByText(/Der bisherige Link wird ungültig/)).toBeTruthy();
@@ -244,6 +280,28 @@ describe('OrderPaymentLink bei hängender Link-Zahlung', () => {
     expect(abandonCalls()).toHaveLength(1);
     expect(abandonCalls()[0]?.[1]?.method).toBe('POST');
     await vi.waitFor(() => expect(stuckReads().length).toBeGreaterThan(readsBefore));
+  });
+
+  it('lädt nach dem Aufgeben auch dann neu, wenn die Antwort keinen Body hat', async () => {
+    fetchMock.mockImplementation((path) => {
+      if (path.endsWith('/abandon')) {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return reply(
+        path.startsWith('/admin/payment-links?')
+          ? stuckPayment
+          : { body: { order: { payment_collections: [authorized] } } },
+      );
+    });
+    renderWidget();
+    fireEvent.click(await screen.findByRole('button', { name: 'Link-Zahlung aufgeben' }));
+    await vi.waitFor(() => expect(stuckReads()).toHaveLength(1));
+
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Link-Zahlung aufgeben' }),
+    );
+
+    await vi.waitFor(() => expect(stuckReads()).toHaveLength(2));
   });
 
   it('meldet die Ablehnung des Servers im Klartext', async () => {

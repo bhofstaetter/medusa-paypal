@@ -64,6 +64,22 @@ describe('PayPal status page', () => {
     expect(config).toMatchObject({ label: 'PayPal' });
   });
 
+  it('trägt den Titel auch, solange die Prüfung läuft', () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+
+    expect(screen.getByRole('heading', { name: 'PayPal-Status' })).toBeTruthy();
+  });
+
+  it('zeigt den Webhook als unbekannt, wenn PayPal nicht gefragt werden konnte', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json(status({ webhook: { state: 'unknown', reason: 'no PayPal access token' } }))),
+    );
+    renderPage();
+
+    expect(await rowText('Webhook')).toBe('WebhookUnbekanntno PayPal access token');
+  });
+
   it('zeigt jede Prüfung mit ihrem Zustand in Worten, Grund und Details', async () => {
     fetchMock.mockImplementation(() => Promise.resolve(Response.json(status())));
     renderPage();
