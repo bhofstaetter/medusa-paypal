@@ -77,12 +77,15 @@ describe('requestJson reaches the backend as the dashboard does', () => {
     expect(sentRequest()).toStrictEqual({ url, ...COOKIE });
   });
 
-  it('sends nothing, not even to its own origin, when the backend URL is no URL', async () => {
-    buildAdminWith({ backendUrl: 'api.example', authType: 'jwt' });
+  it.each(['api.example', 'localhost:9000'])(
+    'sends nothing, not even to its own origin, with the backend URL "%s"',
+    async (backendUrl) => {
+      buildAdminWith({ backendUrl, authType: 'jwt' });
 
-    await expect(requestJson('/admin/paypal/status', anyAnswer)).rejects.toThrow(/Invalid URL/);
-    expect(fetchMock.mock.calls).toStrictEqual([]);
-  });
+      await expect(requestJson('/admin/paypal/status', anyAnswer)).rejects.toThrow(/Invalid URL/);
+      expect(fetchMock.mock.calls).toStrictEqual([]);
+    },
+  );
 
   it('sends the session cookie to its own origin in an admin built without these settings', async () => {
     await requestJson('/admin/paypal/status', anyAnswer);
