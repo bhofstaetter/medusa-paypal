@@ -16,7 +16,7 @@ const GROUP_INDEPENDENT = [
   {
     name: 'not-to-unresolvable',
     comment:
-      'Nicht auflösbare Importe würden Grenzverstöße verstecken. Pfad-Aliasse liest dependency-cruiser aus den paths der tsconfig.json.',
+      'Unresolvable imports would hide boundary violations. dependency-cruiser reads path aliases from the paths of tsconfig.json.',
     severity: 'error',
     from: {},
     to: { couldNotResolve: true },
@@ -24,14 +24,14 @@ const GROUP_INDEPENDENT = [
   {
     name: 'no-non-package-json',
     comment:
-      'Nur Pakete aus der package.json importieren; ein Paket, das nur zufällig in node_modules liegt (gehoistet oder transitiv), fehlt nach dem nächsten Install.',
+      'Import only packages from package.json; a package that is in node_modules only by chance (hoisted or transitive) is missing after the next install.',
     severity: 'error',
     from: {},
     to: { dependencyTypes: ['npm-no-pkg', 'npm-unknown'] },
   },
   {
     name: 'no-circular',
-    comment: 'Keine zyklischen Abhängigkeiten.',
+    comment: 'No circular dependencies.',
     severity: 'error',
     from: {},
     to: { circular: true, viaOnly: { dependencyTypesNot: ['type-only'] } },
@@ -39,7 +39,7 @@ const GROUP_INDEPENDENT = [
 ];
 
 /**
- * @param {string[]} testGroups Pfade der Gruppen, die ganz aus Tests bestehen (Integrationstests, E2E)
+ * @param {string[]} testGroups paths of the groups that consist entirely of tests (integration tests, E2E)
  * @returns {import('dependency-cruiser').IForbiddenRuleType[]}
  */
 const fixedForbidden = (testGroups) => {
@@ -48,21 +48,21 @@ const fixedForbidden = (testGroups) => {
   return [
     {
       name: 'tests-folder-is-private',
-      comment: '__tests__/ ist privat: nur Testcode importiert ihn.',
+      comment: '__tests__/ is private: only test code imports it.',
       severity: 'error',
       from: { pathNot: TEST_CODE },
       to: { path: TEST_FOLDER },
     },
     {
       name: 'testing-entrypoint-only-for-tests',
-      comment: '_testing.ts eines Moduls ist der Einstiegspunkt für Testwerkzeuge und nur für Testcode.',
+      comment: '_testing.ts of a module is the entrypoint for test tools and only for test code.',
       severity: 'error',
       from: { pathNot: TEST_CODE },
       to: { path: TESTING_ENTRYPOINT },
     },
     {
       name: 'tests-in-tests-folder',
-      comment: 'Tests liegen in __tests__/ ihrer Gruppe oder in einer Gruppe mit tests: true.',
+      comment: 'Tests live in __tests__/ of their group or in a group with tests: true.',
       severity: 'error',
       from: { path: '[.](?:spec|test)[.][cm]?[jt]sx?$', pathNot: [TEST_FOLDER, ...testGroups] },
       to: {},
@@ -70,12 +70,12 @@ const fixedForbidden = (testGroups) => {
     {
       name: 'not-to-dev-dep',
       comment:
-        'Produktivcode importiert keine devDependencies, die fehlen in einer Produktionsinstallation. Tests und Konfigurationen dürfen es.',
+        'Production code imports no devDependencies, they are missing in a production install. Tests and configurations may.',
       severity: 'error',
       from: { path: PRODUCTION_CODE, pathNot: TESTS_AND_CONFIGS },
       to: {
         dependencyTypes: ['npm-dev'],
-        // peerDependencies stellt der Nutzer des Pakets; ein Plugin führt sie zusätzlich als devDependency
+        // the user of the package provides peerDependencies; a plugin also lists them as devDependency
         dependencyTypesNot: ['type-only', 'triple-slash-type-reference', 'npm-peer'],
         pathNot: ['node_modules/@types/'],
       },
@@ -84,7 +84,7 @@ const fixedForbidden = (testGroups) => {
   ];
 };
 
-// weitere Ausgabeordner des Projekts (Framework-Build) nennt es in buildOutputs in .dependency-cruiser.cjs
+// the project names its other output folders (framework build) in buildOutputs in .dependency-cruiser.cjs
 const BUILD_OUTPUTS = ['^(dist|coverage|reports|\\.stryker-tmp)/'];
 
 /** @type {import('dependency-cruiser').ICruiseOptions} */
@@ -94,8 +94,8 @@ const OPTIONS = {
   doNotFollow: { path: 'node_modules' },
   tsPreCompilationDeps: true,
   tsConfig: { fileName: 'tsconfig.json' },
-  // nur Repo-Pfade, sonst fiele node_modules/<paket>/dist mit heraus und die npm-Regeln sähen keine Importe
-  // .stryker-tmp: Sandbox-Kopien der Mutationstests, erzeugen sonst tausende Zyklen
+  // repo paths only, otherwise node_modules/<package>/dist would drop out too and the npm rules would see no imports
+  // .stryker-tmp: sandbox copies of the mutation tests, otherwise create thousands of cycles
   enhancedResolveOptions: {
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'],
     exportsFields: ['exports'],
@@ -111,7 +111,7 @@ const OPTIONS = {
  */
 const allowedFor = (groups, knownGroups) => [
   {
-    comment: 'Pakete aus node_modules und Node-Builtins; welche erlaubt sind, regeln die npm-Regeln unter forbidden.',
+    comment: 'Packages from node_modules and Node builtins; the npm rules under forbidden govern which are allowed.',
     from: { path: knownGroups },
     to: {
       dependencyTypes: [
@@ -127,28 +127,28 @@ const allowedFor = (groups, knownGroups) => [
     },
   },
   {
-    comment: 'Ein Modul importiert eigene Dateien frei.',
+    comment: 'A module imports its own files freely.',
     from: { path: `^(${MODULE})/` },
     to: { path: '^$1/' },
   },
   {
-    comment: 'Module nutzen andere Module über Einstiegspunkte und geteilten Code.',
+    comment: 'Modules use shared code, and other modules through entrypoints.',
     from: { path: `^${MODULE}/` },
     to: { path: [MODULE_ENTRYPOINTS, SHARED] },
   },
   {
-    comment: 'Geteilter Code (src/shared) ist generisch und kennt keine Module.',
+    comment: 'Shared code (src/shared) is generic and knows no modules.',
     from: { path: SHARED },
     to: { path: SHARED },
   },
   {
     comment:
-      'Der Rahmen (Dateien in src/) nutzt sich selbst, Module über Einstiegspunkte, geteilten Code und die Gruppen des Projekts.',
+      'The frame (files in src/) uses itself, modules through entrypoints, shared code and the groups of the project.',
     from: { path: APP_FRAME },
     to: { path: [APP_FRAME, MODULE_ENTRYPOINTS, SHARED, ...groups.map(({ path }) => path)] },
   },
   {
-    comment: 'Konfigurationen und Prüfskripte (Repo-Root, .guardrails/) nutzen einander.',
+    comment: 'Configurations and check scripts (repo root, .guardrails/) use each other.',
     from: { path: REPO_TOOLING },
     to: { path: REPO_TOOLING },
   },
@@ -163,22 +163,21 @@ const allowedFor = (groups, knownGroups) => [
 const unknownFolderRules = (knownGroups) => [
   {
     name: 'unknown-folder',
-    comment:
-      'Datei liegt in keiner Gruppe; neue Ordner brauchen eine Gruppe mit Richtungen in groups in .dependency-cruiser.cjs.',
+    comment: 'File is in no group; new folders need a group with directions in groups in .dependency-cruiser.cjs.',
     severity: 'error',
     from: { pathNot: knownGroups },
     to: {},
   },
   {
     name: 'unknown-folder-without-imports',
-    comment: 'Datei ohne Importe liegt in keiner Gruppe (groups in .dependency-cruiser.cjs).',
+    comment: 'File without imports is in no group (groups in .dependency-cruiser.cjs).',
     severity: 'error',
     from: { orphan: true, pathNot: knownGroups },
     to: {},
   },
   {
     name: 'to-unknown-folder',
-    comment: 'Importiert eine Datei, die in keiner Gruppe von .dependency-cruiser.cjs liegt.',
+    comment: 'Imports a file that is in no group of .dependency-cruiser.cjs.',
     severity: 'error',
     from: {},
     to: { pathNot: [...knownGroups, '(^|/)node_modules/'], dependencyTypesNot: ['core'], couldNotResolve: false },

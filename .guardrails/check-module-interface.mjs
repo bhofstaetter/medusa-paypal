@@ -8,7 +8,7 @@ import project from '../checks.config.mjs';
 const MODULE_ROOT_FILE = new RegExp(`^(${project.moduleRoots.join('|')})/(?!_testing[.])[^/]+$`);
 
 /** @type {{ modules: { source: string, dependents: string[] }[] }} */
-// oxlint-disable-next-line typescript/no-unsafe-assignment -- Ausgabeformat von dependency-cruiser, dessen Version die package.json festlegt
+// oxlint-disable-next-line typescript/no-unsafe-assignment -- output format of dependency-cruiser, whose version package.json pins
 const graph = JSON.parse(readFileSync(0, 'utf8'));
 
 const internal = graph.modules
@@ -21,9 +21,9 @@ const internal = graph.modules
 
 if (internal.length > 0) {
   console.error(
-    `Datei im Modul-Root, die keine andere Gruppe importiert; nach lib/ des Moduls verschieben (Tests nach __tests__/).
-Im Modul-Root liegen nur Einstiegspunkte (siehe Deep Modules in CODING_STANDARDS.md). Lädt etwas anderes als ein
-Import die Datei (Framework, Pfad-String), ihr Muster in entrypointsWithoutImporter in checks.config.mjs eintragen.
+    `File in the module root that no other group imports; move it to lib/ of the module (tests to __tests__/).
+Only entrypoints live in the module root (see Deep Modules in CODING_STANDARDS.md). If something other than an
+import loads the file (framework, path string), enter its pattern in entrypointsWithoutImporter in checks.config.mjs.
 ${internal.join('\n')}\n`,
   );
   process.exit(1);

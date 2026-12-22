@@ -13,38 +13,38 @@ const BYTES_PER_TOKEN = 4;
 
 const CHECKED = [/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|scss|css|sh|md)$/, /^\.githooks\//];
 
-// Projektspezifische Ausnahmen stehen in tokenLimitIgnored in checks.config.mjs
+// Project-specific exceptions are in tokenLimitIgnored in checks.config.mjs
 const IGNORED = [
-  // generierte Dateien, werden nie von Hand bearbeitet
+  // generated files, never edited by hand
   /\.gen\.ts$/,
   ...project.tokenLimitIgnored,
 ];
 
-const SPLIT_GUIDANCE = `Code aufteilen, nicht kürzen um jeden Preis: entlang der Zuständigkeiten schneiden, keine Sammelbecken
-wie utils.ts oder <name>Part2.ts.
+const SPLIT_GUIDANCE = `Split the code, do not shorten it at any price: cut along the responsibilities, no catch-all files
+like utils.ts or <name>Part2.ts.
 
-- Tests: nach dem geprüften Verhalten aufteilen, eine Datei je Bereich (z. B. <name>.validation.test.ts,
-  <name>.access.test.ts); gemeinsames Setup und Fixtures in __tests__/ bzw. _testing.ts des Moduls.
-- Module: Logik in lib/ des Moduls auslagern; der Einstiegspunkt behält das Interface, Aufrufer importieren weiter
-  von dort (siehe Deep Modules in CODING_STANDARDS.md).
+- Tests: split by the behavior they check, one file per area (e.g. <name>.validation.test.ts,
+  <name>.access.test.ts); shared setup and fixtures in __tests__/ or _testing.ts of the module.
+- Modules: move logic into lib/ of the module; the entrypoint keeps the interface, callers keep importing
+  from there (see Deep Modules in CODING_STANDARDS.md).
 
-Danach erneut committen.`;
+Then commit again.`;
 
 const HUMAN_DOCS = /(^|\/)(README\.md$|docs\/.*\.md$)/;
 
-const HUMAN_DOCS_GUIDANCE = `README und Docs liest ein Mensch: je kürzer und klarer, desto eher werden sie gelesen. Kein hartes Limit, aber prüfen:
+const HUMAN_DOCS_GUIDANCE = `A human reads README and docs: the shorter and clearer they are, the more likely they are read. No hard limit, but check:
 
-- Steht das Wichtigste oben, und findet ein neuer Leser in einer Minute, was er tun soll?
-- Streichen, was der Code zeigt; das Warum bleibt.
-- Wiederholungen, Einleitungen und Aufzählungen von Selbstverständlichem entfernen.
-- Ein eigenes Thema bekommt eine eigene Datei unter docs/, mit Verweis.`;
+- Is the most important part at the top, and does a new reader find within a minute what to do?
+- Remove what the code shows; the why stays.
+- Remove repetitions, introductions and lists of the obvious.
+- A separate topic gets its own file under docs/, with a link.`;
 
-const SHORTEN_GUIDANCE = `Markdown kürzen statt in mehrere Dateien zerlegen: diese Dateien lädt ein Agent ganz in sein Kontextfenster.
+const SHORTEN_GUIDANCE = `Shorten Markdown instead of breaking it into several files: an agent loads these files in full into its context window.
 
-- Streichen, was der Code zeigt; das Warum bleibt.
-- Wiederholungen, Einleitungen und Aufzählungen von Selbstverständlichem entfernen.
+- Remove what the code shows; the why stays.
+- Remove repetitions, introductions and lists of the obvious.
 
-Danach erneut committen.`;
+Then commit again.`;
 
 const all = process.argv.includes('--all');
 
@@ -74,7 +74,7 @@ const humanDocs = tooLarge.filter((file) => HUMAN_DOCS.test(file.path));
 const rejected = tooLarge.filter((file) => !HUMAN_DOCS.test(file.path));
 
 if (humanDocs.length > 0) {
-  console.error(`Hinweis, kein Fehler: über ${MAX_TOKENS} Tokens (Bytes / ${BYTES_PER_TOKEN}):\n`);
+  console.error(`Note, not an error: over ${MAX_TOKENS} tokens (bytes / ${BYTES_PER_TOKEN}):\n`);
   console.error(`${list(humanDocs)}\n\n${HUMAN_DOCS_GUIDANCE}\n`);
 }
 
@@ -82,7 +82,7 @@ if (rejected.length > 0) {
   const markdown = rejected.filter((file) => file.path.endsWith('.md'));
   const code = rejected.filter((file) => !file.path.endsWith('.md'));
 
-  console.error(`Diese Dateien haben über ${MAX_TOKENS} Tokens (Bytes / ${BYTES_PER_TOKEN}):\n`);
+  console.error(`These files have over ${MAX_TOKENS} tokens (bytes / ${BYTES_PER_TOKEN}):\n`);
   if (code.length > 0) console.error(`${list(code)}\n\n${SPLIT_GUIDANCE}\n`);
   if (markdown.length > 0) console.error(`${list(markdown)}\n\n${SHORTEN_GUIDANCE}\n`);
   process.exit(1);

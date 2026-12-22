@@ -1,210 +1,205 @@
 ---
 name: standards-review
 description:
-  Review eines Diffs gegen CODING_STANDARDS.md und die Smells, die kein Werkzeug dieses Repos meldet. Nutzen, wenn ein
-  Branch, ein Pull Request oder die Änderungen seit einem Stand geprüft werden sollen.
+  Review of a diff against CODING_STANDARDS.md and the smells that no tool of this repo reports. Use when a branch, a
+  pull request or the changes since a given state are to be checked.
 ---
 
-Du koordinierst die Schritte 1 bis 6; den Diff lesen Subagenten.
+You coordinate steps 1 to 6; subagents read the diff.
 
-## Ablauf
+## Procedure
 
-### 1. Fixpunkt
+### 1. Fixed point
 
-Der Fixpunkt ist der Stand, den die Anfrage nennt (Commit, Branch, Tag), bei einem Pull Request `origin/<Zielbranch>`,
-ohne Angabe `origin/main`; der geprüfte Branch selbst ist nie der Fixpunkt. Geprüft wird der ausgecheckte Stand samt
-nicht Committetem.
+The fixed point is the state the task names (commit, branch, tag), for a pull request `origin/<target-branch>`, if none
+is given `origin/main`; the checked branch itself is never the fixed point. What is checked is the checked-out state
+including everything uncommitted.
 
-- `<basis>`: Ausgabe von `git merge-base <fixpunkt> HEAD`
-- Diff: `git diff <basis>`
-- Neue Dateien: `git ls-files --others --exclude-standard`; sie gehören ganz zum Diff
-- Commit-Liste: `git log <basis>..HEAD --oneline`
+- `<base>`: output of `git merge-base <fixed-point> HEAD`
+- Diff: `git diff <base>`
+- New files: `git ls-files --others --exclude-standard`; they belong to the diff in full
+- Commit list: `git log <base>..HEAD --oneline`
 
-Fertig, wenn `git rev-parse <fixpunkt>` auflöst und `git diff --name-only <basis>` zusammen mit den neuen Dateien
-mindestens eine Datei nennt. Trifft eines nicht zu, endet das Review mit genau dieser Meldung.
+Done when `git rev-parse <fixed-point>` resolves and `git diff --name-only <base>` together with the new files names at
+least one file. If either is not the case, the review ends with exactly this message.
 
-### 2. Werkzeuge
+### 2. Tools
 
 ```
 pnpm run check
-MUTATION_BASE=<fixpunkt> pnpm run test:mutation:changed
+MUTATION_BASE=<fixed-point> pnpm run test:mutation:changed
 ```
 
-- **Fehlendes Script:** Die Vorlage führt in `check` die Scripts `format:check`, `lint`, `lint:boundaries`,
-  `lint:interface`, `lint:names`, `lint:comments`, `lint:tokens`, `lint:unused`, `typecheck`, `test` und daneben
-  `test:mutation:changed`. Jedes, das in `scripts` der `package.json` fehlt, steht im Bericht unter **Werkzeuge** als
-  „fehlt, ungeprüft"; fehlt `test:mutation:changed`, entfällt der zweite Befehl.
-- **Roter Befehl:** Endet ein vorhandener Befehl mit einem anderen Code als 0, ist seine Ausgabe der Bericht und das
-  Review endet hier.
+- **Missing script:** The guardrails include in `check` the scripts `format:check`, `lint`, `lint:boundaries`,
+  `lint:interface`, `lint:names`, `lint:comments`, `lint:tokens`, `lint:unused`, `typecheck`, `test` and next to it
+  `test:mutation:changed`. Each one that is missing from `scripts` in `package.json` is listed in the report under
+  **Tools** as "missing, unchecked"; if `test:mutation:changed` is missing, the second command is dropped.
+- **Red command:** If an existing command ends with a code other than 0, its output is the report and the review ends
+  here.
 
-Fertig, wenn jeder vorhandene Befehl mit 0 geendet hat und die fehlenden Scripts notiert sind.
+Done when every existing command has ended with 0 and the missing scripts are noted.
 
-### 3. Pakete
+### 3. Chunks
 
-Dateien und Zeilen: `git diff --numstat <basis>`, dazu jede neue Datei mit ihrer Zeilenzahl (`wc -l`). Geänderte Zeilen
-einer Datei sind hinzugefügte plus gelöschte.
+Files and lines: `git diff --numstat <base>`, plus every new file with its line count (`wc -l`). The changed lines of a
+file are added plus deleted.
 
-**Nicht gelesen** werden Lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock`) und Dateien, auf die
-ein Muster aus `ignorePatterns` in `.oxfmtrc.json` im Stand der Basis passt (`git show <basis>:.oxfmtrc.json`). Sie
-zählen in den Grenzen unten nicht mit.
+**Not read** are lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock`) and files that match a
+pattern from `ignorePatterns` in `.oxfmtrc.json` in the state of the base (`git show <base>:.oxfmtrc.json`). They do not
+count toward the limits below.
 
-- **Klein** (höchstens 15 Dateien und höchstens 400 geänderte Zeilen): ein Paket.
-- **Groß** (alles andere): Jede Datei kommt in das Paket der ersten Zeile, die auf ihren Pfad passt.
-  1. Konfiguration, ein Paket: `.guardrails/`, `.githooks/`, `.github/`, `.gitlab-ci.yml`, Dateien im Repo-Root.
-  2. Modul, je Modul ein Paket: Ordner, auf den `moduleRoots` in `checks.config.mjs` passt.
-  3. Gruppe, je Gruppe ein Paket: jeder Eintrag in `groups` von `.dependency-cruiser.cjs`, `src/shared/`, die Dateien
-     direkt in `src/`.
-  4. Rest, auch wenn `.dependency-cruiser.cjs` fehlt: je Ordner der obersten zwei Ebenen ein Paket (`docs/api/x.md` →
+- **Small** (at most 15 files and at most 400 changed lines): one chunk.
+- **Large** (everything else): Every file goes into the chunk of the first line that matches its path.
+  1. Configuration, one chunk: `.guardrails/`, `.githooks/`, `.github/`, `.gitlab-ci.yml`, files in the repo root.
+  2. Module, one chunk per module: a folder that `moduleRoots` in `checks.config.mjs` matches.
+  3. Group, one chunk per group: every entry in `groups` of `.dependency-cruiser.cjs`, `src/shared/`, the files directly
+     in `src/`.
+  4. Rest, also when `.dependency-cruiser.cjs` is missing: one chunk per folder of the top two levels (`docs/api/x.md` →
      `docs/api`).
 
-  Ein `__tests__/` gehört zum Paket seines Elternordners; wird dieser geteilt, zählt es nicht als Unterordner und kommt
-  in dessen Paket mit den meisten geänderten Zeilen. Ein Paket über 600 geänderte Zeilen wird geteilt: je direktem
-  Unterordner ein Paket, die Dateien direkt im Ordner zusammen eines; ohne Unterordner die Dateien in Pfadreihenfolge zu
-  Paketen von höchstens 600 Zeilen. Das wiederholt sich, bis jedes Paket höchstens 600 Zeilen hat oder aus einer Datei
-  besteht. Jedes Paket bleibt eigenständig, auch mit einer einzigen Datei.
+  A `__tests__/` belongs to the chunk of its parent folder; if that one is split, it does not count as a subfolder and
+  goes into the chunk of that folder with the most changed lines. A chunk over 600 changed lines must be split: one
+  chunk per direct subfolder, the files directly in the folder together as one; without subfolders the files in path
+  order into chunks of at most 600 lines. This repeats until every chunk has at most 600 lines or consists of one file.
+  Every chunk stays separate, even with a single file.
 
-- **Markdown** wird nur gegen **Verwaistes entfernen** gelesen (Doku, die nach der Änderung nicht mehr stimmt);
-  Codebeispiele in der Doku sind von den Regeln für Code ausgenommen.
+- **Markdown** is read only against **Remove what is orphaned** (docs that are no longer true after the change); code
+  examples in the docs are exempt from the rules for code.
 
-Fertig, wenn jede Datei des Diffs in genau einem Paket oder unter „nicht gelesen" steht: Dateien aller Pakete plus nicht
-gelesene = Zeilen aus `git diff --name-only <basis>` plus neue Dateien.
+Done when every file of the diff is in exactly one chunk or under "not read": files of all chunks plus files not read =
+lines from `git diff --name-only <base>` plus new files.
 
-### 4. Lesen in drei Wellen
+### 4. Reading in three waves
 
-Jeder Leser ist ein frischer Subagent ohne den Verlauf dieser Sitzung. Kann die Sitzung keine Subagenten starten, führst
-du die Aufträge selbst nacheinander aus, und der Bericht nennt unter **Werkzeuge** „ohne Subagenten gelesen". Er
-bekommt:
+Every reader is a fresh subagent without the history of this session. If the session cannot start subagents, you carry
+out the assignments yourself one after the other, and the report states under **Tools** "read without subagents". The
+reader gets:
 
-- den Auftrag seiner Welle wörtlich,
-- `<basis>` und seine Dateiliste; neue Dateien sind als „neu, ganz lesen" markiert,
-- die Commit-Liste,
-- den Wortlaut der Anfrage oder des Tickets.
+- the assignment of its wave verbatim,
+- `<base>` and its file list; new files are marked as "new, read in full",
+- the commit list,
+- the wording of the task or ticket.
 
-Leser laufen in Stapeln von höchstens sechs gleichzeitig; der nächste Stapel startet, wenn jeder Leser des vorigen
-gemeldet hat. Eine Welle startet, wenn die vorige ganz gemeldet hat.
+Readers run in batches of at most six at once; the next batch starts when every reader of the previous one has reported.
+A wave starts when the previous one has reported completely.
 
-**Welle 1, je Paket ein Leser:**
+**Wave 1, one reader per chunk:**
 
-> Lies `CODING_STANDARDS.md` und die Abschnitte **Lücken der Werkzeuge** und **Smells** in
-> `.claude/skills/standards-review/SKILL.md`. Dein Diff: `git diff <basis> -- <deine Dateien>`. Prüfe jeden Hunk gegen
-> jede Regel und jeden Eintrag; lies über den Hunk hinaus (ganze Datei, Importeure, Suche im Repo), wo ein Eintrag es
-> nennt. Du liest und suchst nur (Dateien, `git diff`, `git log`, `git grep`): Der Arbeitsstand bleibt unverändert, kein
-> `pnpm`-Script läuft.
+> Read `CODING_STANDARDS.md` and the sections **Tool gaps** and **Smells** in
+> `.claude/skills/standards-review/SKILL.md`. Your diff: `git diff <base> -- <your files>`. Check every hunk against
+> every rule and every entry; read beyond the hunk (whole file, importers, search in the repo) where an entry says so.
+> You only read and search (files, `git diff`, `git log`, `git grep`): the working state stays unchanged, no `pnpm`
+> script runs.
 >
-> Je Fund eine Zeile:
-> `<Datei>:<Zeile> | <Name der Regel, der Lücke oder des Smells> | Verstoß oder Verdacht | „<wörtliches Zitat>" | <Behebung>`.
-> Betrifft ein Fund mehrere Dateien, stehen alle Stellen im ersten Feld. Verstoß ist der Bruch einer Regel aus
-> `CODING_STANDARDS.md` oder eines Eintrags unter **Lücken der Werkzeuge**; Verdacht ist jeder Smell. Was ein Script aus
-> `pnpm run check` prüft, ist kein Fund.
+> One line per finding:
+> `<file>:<line> | <name of the rule, the gap or the smell> | violation or suspicion | "<verbatim quote>" | <fix>`. If a
+> finding concerns several files, all places are in the first field. A violation is the breach of a rule from
+> `CODING_STANDARDS.md` or of an entry under **Tool gaps**; every smell is a suspicion. What a script from
+> `pnpm run check` checks is not a finding.
 >
-> Danach zwei Zeilen: `Gelesen: <jede gelesene Datei deiner Liste>` und
-> `Ohne Fund: <jede ##-Überschrift aus CODING_STANDARDS.md, dazu „Lücken der Werkzeuge" und „Smells", soweit ohne Fund>`.
-> Keine Erklärung über diese Zeilen hinaus.
+> After that two lines: `Read: <every file of your list that was read>` and
+> `No finding: <every ## heading from CODING_STANDARDS.md, plus "Tool gaps" and "Smells", as far as without a finding>`.
+> No explanation beyond these lines.
 
-**Welle 2, ein Leser für das Ganze.** Er bekommt denselben Auftrag mit drei Änderungen:
+**Wave 2, one reader for the whole.** It gets the same assignment with three changes:
 
-- Statt eines Pakets: die Paketliste, die Ausgabe von `git diff --stat <basis>` und die neu exportierten Namen
-  (`git diff <basis> | grep '^+export'`, dazu `grep -n '^export'` über die neuen Dateien). Die Funde aus Welle 1 bekommt
-  er nicht.
-- Er prüft nur, was kein Paket allein zeigt: **Kopierter Code im Repo**, **Duplicated Code** über Pakete hinweg,
-  **Shotgun Surgery**, **Divergent Change**, **Exportierter Typ ohne Importeur**, **Gelockerte Konfiguration** und
-  geänderte öffentliche Schnittstellen (`exports` der `package.json`, Routenpfade; Name im Fund „Öffentliche
-  Schnittstelle", immer Verdacht).
-- Seine Schlusszeilen nennen die geprüften Einträge statt der Dateien.
+- Instead of a chunk: the chunk list, the output of `git diff --stat <base>` and the newly exported names
+  (`git diff <base> | grep '^+export'`, plus `grep -n '^export'` over the new files). It does not get the findings from
+  wave 1.
+- It checks only what no chunk shows on its own: **Copied code in the repo**, **Duplicated Code** across chunks,
+  **Shotgun Surgery**, **Divergent Change**, **Exported type without importer**, **Loosened configuration** and changed
+  public interfaces (`exports` of `package.json`, route paths; name in the finding "Public interface", always a
+  suspicion).
+- Its closing lines name the checked entries instead of the files.
 
-**Welle 3, Gegenprüfung.** Zuerst führst du Funde zusammen: Gleicher Name und gleiche Stelle, oder gleicher Name und
-gleiches Zitat an mehreren Stellen, ergeben einen Fund mit allen Stellen. Dann geht jeder Verstoß an einen Gegenprüfer,
-15 Verstöße je Gegenprüfer (der letzte bekommt den Rest), über Paketgrenzen hinweg. Verdachtsfälle gehen ungeprüft in
-den Bericht.
+**Wave 3, cross-check.** First you merge findings: same name and same place, or same name and same quote in several
+places, become one finding with all places. Then every violation goes to a cross-checker, 15 violations per
+cross-checker (the last one gets the rest), across chunk boundaries. Suspicions go into the report unchecked.
 
-> Lies `CODING_STANDARDS.md` und den Abschnitt **Lücken der Werkzeuge** in `.claude/skills/standards-review/SKILL.md`.
-> Du liest und suchst nur. Prüfe je Fund in dieser Reihenfolge; die erste zutreffende Zeile ist das Urteil:
+> Read `CODING_STANDARDS.md` and the section **Tool gaps** in `.claude/skills/standards-review/SKILL.md`. You only read
+> and search. Check each finding in this order; the first line that applies is the verdict:
 >
-> 1. Das Zitat steht nicht an der genannten Stelle → `verworfen: Zitat fehlt`.
-> 2. Ein Werkzeug aus `pnpm run check` meldet die Stelle als Fehler (eine Warnung zählt nicht) →
->    `verworfen: Werkzeug meldet es`.
-> 3. Die Beobachtung stimmt, die genannte Regel ist an dieser Stelle aber nicht gebrochen →
->    `Verdacht: <warum die Regel nicht greift>`.
-> 4. Sonst → `bestätigt: <der Satz der Regel, den die Stelle bricht>`.
+> 1. The quote is not at the stated place → `rejected: quote missing`.
+> 2. A tool from `pnpm run check` reports the place as an error (a warning does not count) →
+>    `rejected: tool reports it`.
+> 3. The observation is right, but the stated rule is not broken at this place →
+>    `suspicion: <why the rule does not apply>`.
+> 4. Otherwise → `confirmed: <the sentence of the rule that the place breaks>`.
 >
-> Antwort: je Fund eine Zeile `<Nr> | <Urteil>`.
+> Answer: one line per finding `<no.> | <verdict>`.
 
-Fertig, wenn jeder Leser aus Welle 1 beide Schlusszeilen geliefert hat, die Zeilen `Gelesen:` zusammen die Dateien aller
-Pakete ergeben und jeder Verstoß ein Urteil hat. Ein Paket, dessen Leser eine Datei ausließ, liest vor Welle 2 ein neuer
-Leser ganz; seine Funde ersetzen die des ersten.
+Done when every reader from wave 1 has delivered both closing lines, the `Read:` lines together add up to the files of
+all chunks and every violation has a verdict. A chunk whose reader left out a file is read in full by a new reader
+before wave 2; the new reader's findings replace those of the first.
 
-### 5. Bericht
+### 5. Report
 
-Vier Überschriften in dieser Reihenfolge, Funde im Zeilenformat aus Welle 1:
+Four headings in this order, findings in the line format from wave 1:
 
-1. **Werkzeuge:** je Befehl aus Schritt 2 „grün" oder „fehlt, ungeprüft".
-2. **Verstöße:** jeder bestätigte Fund, sortiert nach Schwere:
-   1. Datenleck: die ersten vier Regeln unter **Server: Zugriff und Daten** in `CODING_STANDARDS.md`
-   2. **Gelockerte Konfiguration**
-   3. alle übrigen, in der Reihenfolge der Paketliste
-3. **Verdacht:** Smells, Funde aus Welle 2 als „Öffentliche Schnittstelle" und herabgestufte Verstöße. Ausgeschrieben
-   stehen die zehn, die die meisten Dateien betreffen (bei Gleichstand nach Pfad); der Rest als Zahl je Name.
-4. **Umfang:** je Paket Zahl der Dateien und geänderten Zeilen, die nicht gelesenen Dateien, verworfene Funde als Zahl
-   je Grund.
+1. **Tools:** per command from step 2 "green" or "missing, unchecked".
+2. **Violations:** every confirmed finding, sorted by severity:
+   1. Data leak: the first four rules under **Server: access and data** in `CODING_STANDARDS.md`
+   2. **Loosened configuration**
+   3. all others, in the order of the chunk list
+3. **Suspicions:** smells, findings from wave 2 as "Public interface" and downgraded violations. Written out are the ten
+   that concern the most files (on a tie by path); the rest as a number per name.
+4. **Scope:** per chunk the number of files and changed lines, the files not read, rejected findings as a number per
+   reason.
 
-Schlusszeile: `<Zahl> Verstöße, <Zahl> Verdachtsfälle; schwerster: <erste Fundzeile unter Verstöße>`.
+Closing line: `<number> violations, <number> suspicions; most severe: <first finding line under Violations>`.
 
-### 6. Beheben
+### 6. Fixing
 
-Nur, wenn die Anfrage es verlangt; behoben werden die bestätigten Verstöße, ein Verdachtsfall nur, wenn die Anfrage ihn
-nennt. Merke `<vorher>` = `git rev-parse HEAD`. Je Paket ein Commit; ein Verstoß über mehrere Pakete bekommt einen
-eigenen Commit je Regel. Nach jedem Commit laufen die Befehle aus Schritt 2. Endet einer ungleich 0, wird im selben
-Paket nachgebessert und der Commit ergänzt (`git commit --amend`), bis beide mit 0 enden; erst dann beginnt der nächste
-Commit.
+Only if the task demands it; the confirmed violations are fixed, a suspicion only if the task names it. Remember
+`<before>` = `git rev-parse HEAD`. One commit per chunk; a violation across several chunks gets its own commit per rule.
+After every commit the commands from step 2 run. If one ends with anything other than 0, the same chunk is corrected and
+the commit amended (`git commit --amend`) until both end with 0; only then does the next commit begin.
 
-Fertig, wenn die Wellen 1 und 3 über `git diff <vorher> HEAD` keinen bestätigten Verstoß mehr liefern; ein neuer wird
-auf demselben Weg behoben.
+Done when waves 1 and 3 over `git diff <before> HEAD` deliver no confirmed violation anymore; a new one is fixed in the
+same way.
 
-## Lücken der Werkzeuge
+## Tool gaps
 
-Was die Standards verlangen oder voraussetzen, die Werkzeuge aber durchlassen. Fett gesetzte Regelnamen stehen in
-`CODING_STANDARDS.md`.
+What the standards demand or presuppose but the tools let through. Rule names in bold are in `CODING_STANDARDS.md`.
 
-- **Gelockerte Konfiguration:** Der Diff ändert `.guardrails/`, `.oxlintrc.json`, `tsconfig.json`,
+- **Loosened configuration:** The diff changes `.guardrails/`, `.oxlintrc.json`, `tsconfig.json`,
   `.dependency-cruiser.cjs`, `knip.jsonc`, `checks.config.mjs`, `vitest.config.ts`, `stryker.config.mjs`, `.githooks/`,
-  `.github/` oder `.gitlab-ci.yml`. Jeder solche Hunk ist ein Verstoß, außer die Anfrage verlangt ihn im Wortlaut.
-  Erlaubt ist außerdem, was die Einleitung von `CODING_STANDARDS.md` nennt.
-- **Scheingrund:** Der Grund hinter einem `oxlint-disable` wiederholt die Regel oder sagt „nötig" (Regel **Kommentare**,
-  Fall 1).
-- **Beschreibender Kommentar:** Ein `//` sagt, was die nächste Zeile tut. Das Werkzeug prüft nur JSDoc; für `//` gelten
-  die drei Fälle unter **Kommentare**.
-- **Exportierter Typ ohne Importeur:** Ein Typ ist exportiert, weil er in der Signatur eines Exports steht, und
-  `git grep` findet seinen Namen in keinem `import` einer anderen Datei; knip zählt ihn als benutzt. Behebung: `export`
-  entfernen.
-- **Fachlogik im Rahmen:** Eine Datei direkt in `src/` enthält Fachlogik (Regel **Dünne Aufrufer**).
-- **Roher Datenzugriff:** Ein Handler oder eine Route liest, schreibt oder löscht direkt über Store, Tabelle oder ORM
-  (Regel **Fachlich benannte Methoden**).
-- **Lückenhafter Guard:** Ein `value is <Typ>` prüft weniger Felder, als der Typ hat (Regel **Prüfen an der Grenze**);
-  `JSON.parse`, `decodeURIComponent` oder `new URL` laufen an der Grenze ohne Fehlerbehandlung.
-- **Nachgebauter Typ:** Ein neuer Typ nennt Felder, die ein vorhandener Typ schon hat (Regel **Typen ableiten**).
-- **Kopierter Code im Repo:** Der Diff fügt Logik hinzu, die es außerhalb des Diffs schon gibt. Suche mit `git grep`
-  nach jedem neuen Funktionsnamen und jedem neuen String-Literal des Diffs.
-- **Dialog ohne Modalität:** `<dialog open>` ohne `showModal()`: kein Fokusfang, kein Schließen mit Escape.
+  `.github/` or `.gitlab-ci.yml`. Every such hunk is a violation, unless the task demands it literally. Also allowed is
+  what the introduction of `CODING_STANDARDS.md` names.
+- **Sham reason:** The reason behind an `oxlint-disable` repeats the rule or says "necessary" (rule **Comments**, case
+  1).
+- **Describing comment:** A `//` says what the next line does. The tool checks only JSDoc; for `//` the three cases
+  under **Comments** apply.
+- **Exported type without importer:** A type is exported because it appears in the signature of an export, and
+  `git grep` finds its name in no `import` of another file; knip counts it as used. Fix: remove `export`.
+- **Domain logic in the frame:** A file directly in `src/` contains domain logic (rule **Thin callers**).
+- **Raw data access:** A handler or a route reads, writes or deletes directly through store, table or ORM (rule
+  **Methods named after the domain**).
+- **Incomplete guard:** A `value is <Type>` checks fewer fields than the type has (rule **Check at the boundary**);
+  `JSON.parse`, `decodeURIComponent` or `new URL` run at the boundary without error handling.
+- **Rebuilt type:** A new type names fields that an existing type already has (rule **Derive types**).
+- **Copied code in the repo:** The diff adds logic that already exists outside the diff. Search with `git grep` for
+  every new function name and every new string literal of the diff.
+- **Dialog without modality:** `<dialog open>` without `showModal()`: no focus trap, no closing with Escape.
 
-In Probeläufen ohne Review brachen Agenten am häufigsten: **Kommentare**, **Umgehung im Namen**, **Fachlich benannte
-Methoden**, **Typen ableiten**, **Prüfen an der Grenze**, **Seiten-Komponenten**.
+In trial runs without a review, agents most often broke: **Comments**, **Bypass in the name**, **Methods named after the
+domain**, **Derive types**, **Check at the boundary**, **Page components**.
 
 ## Smells
 
-Fowler, _Refactoring_, Kap. 3. Immer ein Verdacht; wo die Standards etwas ausdrücklich verlangen, gewinnen sie.
+Fowler, _Refactoring_, ch. 3. Always a suspicion; where the standards explicitly demand something, they win.
 
-- **Mysterious Name:** Der Name sagt nicht, was die Sache tut oder hält. → umbenennen; findet sich kein ehrlicher Name,
-  ist der Entwurf unklar.
-- **Duplicated Code:** Dieselbe Logik in mehreren Hunks. → gemeinsame Form herausziehen.
-- **Feature Envy:** Eine Funktion greift mehr in fremde Daten als in eigene. → zu den Daten verschieben.
-- **Data Clumps:** Dieselben Felder oder Parameter reisen zusammen. → ein Typ.
-- **Primitive Obsession:** Ein String oder eine Zahl steht für ein Fachkonzept. → eigener kleiner Typ.
-- **Repeated Switches:** Dasselbe `switch` oder dieselbe `if`-Kette über denselben Typ an mehreren Stellen. → eine
-  Tabelle, die beide nutzen.
-- **Shotgun Surgery:** Eine fachliche Änderung verteilt sich auf viele Dateien. → zusammenlegen, was sich zusammen
-  ändert.
-- **Divergent Change:** Eine Datei ändert sich aus mehreren, unabhängigen Gründen. → teilen.
-- **Speculative Generality:** Abstraktion, Parameter oder Option, die die Anfrage nicht braucht. → streichen.
-- **Message Chains:** Ketten ab drei Aufrufen (`a.b().c().d()`). → hinter einer Methode des ersten Objekts verbergen.
-- **Middle Man:** Eine Funktion, die nur weiterreicht. → das Ziel direkt rufen.
-- **Refused Bequest:** Eine Unterklasse überschreibt oder ignoriert das meiste Geerbte. → Komposition.
+- **Mysterious Name:** The name does not say what the thing does or holds. → rename; if no honest name can be found, the
+  design is unclear.
+- **Duplicated Code:** The same logic in several hunks. → extract the shared form.
+- **Feature Envy:** A function reaches into foreign data more than into its own. → move it to the data.
+- **Data Clumps:** The same fields or parameters travel together. → one type.
+- **Primitive Obsession:** A string or a number stands for a domain concept. → a small type of its own.
+- **Repeated Switches:** The same `switch` or the same `if` chain over the same type in several places. → one table that
+  both use.
+- **Shotgun Surgery:** One domain change is spread over many files. → bring together what changes together.
+- **Divergent Change:** One file changes for several independent reasons. → split.
+- **Speculative Generality:** Abstraction, parameter or option that the task does not need. → remove.
+- **Message Chains:** Chains of three or more calls (`a.b().c().d()`). → hide behind a method of the first object.
+- **Middle Man:** A function that only passes on. → call the target directly.
+- **Refused Bequest:** A subclass overrides or ignores most of what it inherits. → composition.

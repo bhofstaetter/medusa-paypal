@@ -40,9 +40,9 @@
         "vitest/no-restricted-matchers": [
           "error",
           {
-            "toHaveBeenCalled": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben",
-            "toHaveBeenCalledWith": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben",
-            "toHaveBeenCalledTimes": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben"
+            "toHaveBeenCalled": "Results instead of calls; at external boundaries allow it through oxlint-disable with a reason",
+            "toHaveBeenCalledWith": "Results instead of calls; at external boundaries allow it through oxlint-disable with a reason",
+            "toHaveBeenCalledTimes": "Results instead of calls; at external boundaries allow it through oxlint-disable with a reason"
           }
         ]
       }
@@ -277,7 +277,7 @@
       }
     },
     {
-      // Seiten-Komponenten (CODING_STANDARDS.md): the admin bundle renders src/admin/routes/**/page.tsx as the page
+      // Page components (CODING_STANDARDS.md): the admin bundle renders src/admin/routes/**/page.tsx as the page
       // (node_modules/@medusajs/admin-vite-plugin/dist/index.js:1324);
       // an override replaces the options of the rule above, so the createRequire and Medusa dist/src entries repeat
       "files": ["src/admin/routes/**/page.tsx"],
@@ -289,7 +289,7 @@
               {
                 "name": "react",
                 "importNames": ["useState", "useReducer", "useEffect"],
-                "message": "Eine Seite enthält nur Provider, Redirects und Seitenrahmen; Zustand und Effekte in eine eigene Komponente (Seiten-Komponenten in CODING_STANDARDS.md)"
+                "message": "A page contains only providers, redirects and the page frame; state and effects go into a component of their own (Page components in CODING_STANDARDS.md)"
               },
               {
                 "name": "node:module",

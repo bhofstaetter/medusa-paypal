@@ -11,7 +11,7 @@ import project from '../checks.config.mjs';
 const SOURCE = 'src';
 const NOT_PRODUCTION =
   /(^|\/)(__tests__|node_modules|dist)\/|\/_testing\.tsx?$|\.(test|spec)\.tsx?$|\.d\.ts$|\.gen\.ts$/;
-// Namen, die Frameworks je Datei verlangen (Route-Handler, Konfigurationsexporte); weitere je Projekt in
+// Names that frameworks demand per file (route handlers, configuration exports); others per project in
 // conventionExportNames in checks.config.mjs
 const CONVENTION_NAMES = new Set([
   'GET',
@@ -102,9 +102,9 @@ function report(problem, lines) {
 }
 
 const duplicates = duplicatesIn(SOURCE);
-report('export * versteckt das Interface; die Namen einzeln exportieren, die Aufrufer brauchen:', exportsEverything);
-report('Komponentendatei exportiert keine Komponente ihres Namens (<Name>.tsx exportiert <Name>):', misnamedComponents);
+report('export * hides the interface; export individually the names that callers need:', exportsEverything);
+report('Component file exports no component of its name (<Name>.tsx exports <Name>):', misnamedComponents);
 report(
-  'Exportierte Namen kommen im Produktivcode mehrfach vor; umbenennen, sodass der Name sagt, was die Funktion tut:',
+  'Exported names occur more than once in production code; rename so that the name says what the function does:',
   duplicates,
 );

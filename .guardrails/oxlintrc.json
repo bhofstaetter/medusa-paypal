@@ -15,7 +15,7 @@
   "env": {
     "builtin": true
   },
-  // .stryker-tmp, reports/mutation: Sandbox-Kopien und Berichte der Mutationstests (Stryker), enthalten instrumentierten Code
+  // .stryker-tmp, reports/mutation: sandbox copies and reports of the mutation tests (Stryker), contain instrumented code
   "ignorePatterns": ["**/.stryker-tmp/**", "**/reports/mutation/**", "**/dist/**", "**/coverage/**"],
   "rules": {
     "eslint/no-warning-comments": "error",
@@ -65,18 +65,18 @@
   },
   "overrides": [
     {
-      // Werkzeuge laden ihre Konfiguration als Default-Export
+      // tools load their configuration as a default export
       "files": ["**/*.config.{ts,mts,cts,js,mjs,cjs}"],
       "rules": {
         "import/no-default-export": "off"
       }
     },
     {
-      // use-*.ts: eigene Hooks liegen in .ts-Dateien, die Hook-Regeln gelten dort genauso
+      // use-*.ts: custom hooks live in .ts files, the hook rules apply there just the same
       "files": ["**/*.{jsx,tsx}", "**/use-*.{ts,js}"],
       "plugins": ["react", "jsx-a11y"],
       "rules": {
-        // automatische JSX-Runtime (jsx: react-jsx), React muss nicht im Scope sein
+        // automatic JSX runtime (jsx: react-jsx), React does not need to be in scope
         "react/react-in-jsx-scope": "off",
         "react/button-has-type": "error",
         "react/no-danger": "error",
@@ -95,22 +95,22 @@
         "vitest/no-focused-tests": "error",
         "vitest/no-commented-out-tests": "error",
         "vitest/expect-expect": "error",
-        // describe-Blöcke sind lange Funktionen; die Grenze gilt dem Produktivcode
+        // describe blocks are long functions; the limit is meant for production code
         "eslint/max-lines-per-function": "off",
         "vitest/no-restricted-vi-methods": [
           "error",
           {
-            "mock": "Eigenen Code nicht mocken; an externen Grenzen per oxlint-disable mit Grund erlauben",
-            "doMock": "Eigenen Code nicht mocken; an externen Grenzen per oxlint-disable mit Grund erlauben",
-            "spyOn": "Eigenen Code nicht ersetzen; an externen Grenzen per oxlint-disable mit Grund erlauben"
+            "mock": "Do not mock own code; at external boundaries allow it through oxlint-disable with a reason",
+            "doMock": "Do not mock own code; at external boundaries allow it through oxlint-disable with a reason",
+            "spyOn": "Do not replace own code; at external boundaries allow it through oxlint-disable with a reason"
           }
         ],
         "vitest/no-restricted-matchers": [
           "error",
           {
-            "toHaveBeenCalled": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben",
-            "toHaveBeenCalledWith": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben",
-            "toHaveBeenCalledTimes": "Ergebnisse statt Aufrufe; an externen Grenzen per oxlint-disable mit Grund erlauben"
+            "toHaveBeenCalled": "Results instead of calls; at external boundaries allow it through oxlint-disable with a reason",
+            "toHaveBeenCalledWith": "Results instead of calls; at external boundaries allow it through oxlint-disable with a reason",
+            "toHaveBeenCalledTimes": "Results instead of calls; at external boundaries allow it through oxlint-disable with a reason"
           }
         ]
       }

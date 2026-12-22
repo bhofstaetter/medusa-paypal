@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Rejects lint suppressions without a reason (a bare disable hides why the rule does not apply here) and JSDoc in
-// src/ outside the files a project lists as its external API (see Kommentare in CODING_STANDARDS.md).
+// src/ outside the files a project lists as its external API (see Comments in CODING_STANDARDS.md).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -8,7 +8,7 @@ import project from '../checks.config.mjs';
 
 const CHECKED = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const DISABLE_WITHOUT_REASON = /(?:oxlint|eslint)-disable(?!.* -- \S)/;
-// Konfigurationen und Skripte außerhalb von src/ brauchen JSDoc für ihre Typen
+// Configurations and scripts outside src/ need JSDoc for their types
 const SOURCE = /^src\/.*\.tsx?$/;
 const JSDOC_START = /^\s*\/\*\*/;
 
@@ -30,14 +30,14 @@ for (const path of execFileSync('git', ['ls-files', '--cached', '--others', '--e
 
 if (unexplained.length > 0) {
   console.error(
-    `Unterdrückung ohne Grund; den Grund nach " -- " anhängen (// oxlint-disable-next-line <regel> -- <grund>):\n${unexplained.join('\n')}\n`,
+    `Suppression without a reason; append the reason after " -- " (// oxlint-disable-next-line <rule> -- <reason>):\n${unexplained.join('\n')}\n`,
   );
 }
 if (jsdoc.length > 0) {
   console.error(
-    `JSDoc im Anwendungscode; was dort steht, wird ein Name, ein Typ oder eine eigene Funktion, ein unsichtbares Warum
-eine Zeile mit //. TSDoc steht nur an API, die außerhalb des Repos genutzt wird: deren Dateien in tsdocFiles in
-checks.config.mjs eintragen.\n${jsdoc.join('\n')}\n`,
+    `JSDoc in application code; what it says becomes a name, a type or a function of its own, an invisible why becomes
+one line with //. TSDoc is allowed only on API that is used outside the repo: enter its files in tsdocFiles in
+checks.config.mjs.\n${jsdoc.join('\n')}\n`,
   );
 }
 if (unexplained.length > 0 || jsdoc.length > 0) process.exit(1);

@@ -1,13 +1,12 @@
 # AGENTS.md
 
-## Coding-Regeln
+## Coding rules
 
-- **Lesen:** Vor der ersten Dateiänderung oder dem ersten Review einer Sitzung `CODING_STANDARDS.md` vollständig lesen.
-  Sie nennt, was `pnpm run check` nicht prüft.
-- **Fertig:** Eine Aufgabe, die Dateien geändert hat, ist erst fertig, wenn `pnpm run check` nach der letzten Änderung
-  mit Exit-Code 0 endet. Eine Meldung wird im Code behoben; was dabei unverändert bleibt und was erlaubt ist, nennt die
-  Einleitung von `CODING_STANDARDS.md`.
-- **`.guardrails/`:** Der Ordner bleibt unverändert. Ausnahmen: eine Anfrage, die die Änderung wörtlich verlangt, und
-  das Update durch den Skill `guardrails-sync`.
-- **Review** eines Branches, Pull Requests oder Diffs: zuerst `.claude/skills/standards-review/SKILL.md` lesen, dann
-  seinem Ablauf folgen.
+- **Read:** Before the first file change or the first review of a session, read `CODING_STANDARDS.md` completely. It
+  states what `pnpm run check` does not check.
+- **Done:** A task that changed files is done only once `pnpm run check` ends with exit code 0 after the last change.
+  What a message reports must be fixed in the code; the introduction of `CODING_STANDARDS.md` states what stays
+  unchanged and what is allowed.
+- **`.guardrails/`:** The folder stays unchanged. Exception: a task that demands the change literally.
+- **Review** of a branch, pull request or diff: first read `.claude/skills/standards-review/SKILL.md`, then follow its
+  procedure.
