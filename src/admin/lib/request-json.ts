@@ -5,7 +5,11 @@ const errorSchema = z.object({ message: z.string().optional() });
 
 function backendUrlOf(path: string): string {
   const backendUrl = typeof __BACKEND_URL__ === 'undefined' ? '' : __BACKEND_URL__;
-  return backendUrl.replace(/\/$/, '') + path;
+  if (backendUrl === '' || backendUrl === '/') {
+    return path;
+  }
+  const { origin, pathname } = new URL(backendUrl);
+  return origin + pathname.replace(/\/$/, '') + path;
 }
 
 function dashboardLogin(): { credentials: RequestCredentials; headers?: { Authorization: string } } {
