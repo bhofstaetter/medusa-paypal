@@ -22,12 +22,12 @@ import {
   fakePayPal,
   loginAsAdmin,
   paymentOfCart,
-  runReconciliationJob,
   seedStore,
   sessionsOfCart,
   startPayPalSession,
 } from './helpers';
 import { apiOf, completionBody, idOnly, orderBody } from './http';
+import { runReconciliationJob } from './reconciliation-job.mts';
 import { payPalLogsOf } from './stored-sessions';
 
 const HOUR_MS = 60 * 60 * 1000;

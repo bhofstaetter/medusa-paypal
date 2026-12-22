@@ -2,8 +2,9 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
 import { recordedReply, stringMatching } from '../src/providers/paypal/_testing';
-import { fakePayPal, loginAsAdmin, loginAsCustomer, runReconciliationJob, seedStore } from './helpers';
+import { fakePayPal, loginAsAdmin, loginAsCustomer, seedStore } from './helpers';
 import { apiOf } from './http';
+import { runReconciliationJob } from './reconciliation-job.mts';
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 

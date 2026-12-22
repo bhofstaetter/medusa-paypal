@@ -2,17 +2,11 @@ import type { CreateRefundDTO } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { expect, it } from 'vitest';
 
-import { refundOf } from '../src/providers/paypal/_testing';
 import { captureIntentCheckoutSuite } from './checkout-suite';
-import { loggedFromNow, runReconciliationJob } from './helpers';
-import { capturedPayPalOrder, eventsBesidesRowEventsFromNow, refundsOfPayment } from './stored-refunds';
-
-type PayPalRefund = ReturnType<typeof refundOf>;
-
-function refundAt(id: string, value: string, status = 'COMPLETED'): PayPalRefund {
-  const { custom_id: _medusaMarker, ...madeInPayPal } = refundOf(status);
-  return { ...madeInPayPal, id, amount: { currency_code: 'EUR', value } };
-}
+import { loggedFromNow } from './helpers';
+import { runReconciliationJob } from './reconciliation-job.mts';
+import { capturedPayPalOrder, eventsBesidesRowEventsFromNow, refundAt, refundsOfPayment } from './stored-refunds';
+import type { PayPalRefund } from './stored-refunds';
 
 captureIntentCheckoutSuite(({ api, getContainer, store }) => {
   async function orderRefundedInPayPal(

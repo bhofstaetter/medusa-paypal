@@ -9,6 +9,7 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { onTestFinished } from 'vitest';
 
+import { refundOf } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   completeCart,
@@ -37,10 +38,18 @@ export async function capturedPayPalOrder(api: Api, store: Store, container: Med
   paypal.routes['POST /v2/payments/captures/CAP1/refund'] = paypal.refundAnswerWithOwnId;
   return {
     paypal,
+    cartId,
     sessionId: session.id,
     orderId: orderBody.parse(placed.data).order.id,
     payment: await paymentOfCart(container, cartId),
   };
+}
+
+export type PayPalRefund = ReturnType<typeof refundOf>;
+
+export function refundAt(id: string, value: string, status = 'COMPLETED'): PayPalRefund {
+  const { custom_id: _medusaMarker, ...madeInPayPal } = refundOf(status);
+  return { ...madeInPayPal, id, amount: { currency_code: 'EUR', value } };
 }
 
 const storedRefunds = z.array(

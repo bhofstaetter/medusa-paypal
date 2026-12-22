@@ -12,7 +12,8 @@ import { z } from '@medusajs/framework/zod';
 import { expect } from 'vitest';
 
 import { authorizationAged, recordedReply } from '../src/providers/paypal/_testing';
-import { PAYPAL_PROVIDER_ID, eventually, fakePayPal, first, loggedFromNow, runReconciliationJob } from './helpers';
+import { PAYPAL_PROVIDER_ID, eventually, fakePayPal, first, loggedFromNow } from './helpers';
+import { runReconciliationJob } from './reconciliation-job.mts';
 
 type PayPal = ReturnType<typeof fakePayPal>;
 

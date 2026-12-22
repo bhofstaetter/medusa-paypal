@@ -1,11 +1,12 @@
 import { container } from '@medusajs/framework';
-import type { ILockingModule, IWorkflowEngineService } from '@medusajs/framework/types';
+import type { ILockingModule } from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import startCommand from '@medusajs/medusa/commands/start';
 import { register } from 'ts-node';
 
 import { config as reconciliationJob } from '../.medusa/server/src/jobs/reconcile-paypal-payments.js';
+import { runReconciliationJob } from './reconciliation-job.mts';
 
 const PAYPAL = 'https://api-m.sandbox.paypal.com';
 // More than the 10 connections of the pool: a connection that still waits for a lock holds up one of them
@@ -14,15 +15,11 @@ const PARALLEL_READS = 20;
 const { fetch: fetchFromNetwork } = globalThis;
 globalThis.fetch = (input, init) =>
   typeof input === 'string' && input.startsWith(PAYPAL)
-    ? fetchFromNetwork(`${process.env['PAYPAL_STAND_IN']}/${input}`, init)
+    ? fetchFromNetwork(`${process.env['PAYPAL_PROXY']}/${input}`, init)
     : fetchFromNetwork(input, init);
 
 const commands = {
-  reconcile: async () => {
-    await container
-      .resolve<IWorkflowEngineService>(Modules.WORKFLOW_ENGINE)
-      .run('job-reconcile-paypal-payments', { throwOnError: true });
-  },
+  reconcile: () => runReconciliationJob(container),
   read: async () => {
     const query = container.resolve(ContainerRegistrationKeys.QUERY);
     await Promise.all(

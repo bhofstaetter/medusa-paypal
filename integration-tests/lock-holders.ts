@@ -49,12 +49,14 @@ export async function holdPaymentLinkLock(container: MedusaContainer, paymentCol
   };
 }
 
+export const refundLockKeyOf = (paymentId: string) => `payment-refund:${paymentId}`;
+
 export async function holdRefundLock(container: MedusaContainer, paymentId: string) {
   const entered = deferred();
   const gate = deferred();
   const run = container
     .resolve<ILockingModule>(Modules.LOCKING)
-    .execute(`payment-refund:${paymentId}`, () => (entered.resolve(), gate.promise), { timeout: 5 });
+    .execute(refundLockKeyOf(paymentId), () => (entered.resolve(), gate.promise), { timeout: 5 });
   await Promise.race([entered.promise, run]);
   return async () => {
     gate.resolve();

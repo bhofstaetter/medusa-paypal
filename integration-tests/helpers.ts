@@ -2,7 +2,6 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 
 import type {
   FulfillmentSetDTO,
-  IWorkflowEngineService,
   MedusaContainer,
   PaymentDTO,
   PaymentSessionDTO,
@@ -52,12 +51,8 @@ export type Store = {
   shippingOptionId: string;
 };
 
-export async function runReconciliationJob(container: MedusaContainer) {
-  const run: unknown = container
-    .resolve<IWorkflowEngineService>(Modules.WORKFLOW_ENGINE)
-    .run('job-reconcile-paypal-payments');
-  await run;
-}
+export const callsTo = (paypal: ReturnType<typeof fakePayPal>, suffix: string) =>
+  paypal.calls.filter((call) => call.path.endsWith(suffix)).length;
 
 export function first<T>(items: T[]): T {
   const [item] = items;

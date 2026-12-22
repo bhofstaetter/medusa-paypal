@@ -41,8 +41,7 @@ async function askFetchOfThisProcess(request: IncomingMessage) {
   return fetch(request.url?.slice(1) ?? '', { method: request.method ?? 'GET', headers, ...(body && { body }) });
 }
 
-// Answers the PayPal calls of the other processes with the fetch that fakePayPal() stubs in this one
-export async function startPayPalStandIn() {
+export async function startProxyToFakePayPal() {
   const server = createServer((request, response) => {
     void askFetchOfThisProcess(request)
       .then(async (reply) => response.writeHead(reply.status, [...reply.headers].flat()).end(await reply.text()))

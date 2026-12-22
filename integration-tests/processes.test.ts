@@ -6,10 +6,11 @@ import { z } from '@medusajs/framework/zod';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { anyString, refundOf } from '../src/providers/paypal/_testing';
+import { anyString } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   SIGNED_HEADERS,
+  callsTo,
   completeCart,
   createCart,
   eventually,
@@ -22,13 +23,13 @@ import {
 } from './helpers';
 import type { Store } from './helpers';
 import { apiOf } from './http';
-import { deferred } from './lock-holders';
-import { apiAt, startMedusa, startPayPalStandIn } from './medusa-processes';
+import { deferred, refundLockKeyOf } from './lock-holders';
+import { apiAt, startMedusa, startProxyToFakePayPal } from './medusa-processes';
 import type { MedusaProcess } from './medusa-processes';
+import { capturedPayPalOrder, refundAt } from './stored-refunds';
 
 // The app of this test process makes and reads the database; as a server it takes no event and no job from the workers
 process.env['MEDUSA_WORKER_MODE'] = 'server';
-// It creates the table of Medusa's Postgres locking provider, which one half of the tests uses
 process.env['LOCKING_POSTGRES'] = 'true';
 
 const SLOW_MS = 3000;
@@ -40,8 +41,7 @@ const REFUND = '/v2/payments/captures/CAP1/refund';
 
 type PayPal = ReturnType<typeof fakePayPal>;
 
-// PayPal does the work of the call, but its answer arrives only once the gate is open
-function gateAt(paypal: PayPal, route: string) {
+function answersHeldBackAt(paypal: PayPal, route: string) {
   const answerRoute = paypal.routes[route];
   const opened = deferred();
   let calls = 0;
@@ -59,16 +59,13 @@ function gateAt(paypal: PayPal, route: string) {
 }
 
 type Race = {
-  gate: ReturnType<typeof gateAt>;
+  gate: ReturnType<typeof answersHeldBackAt>;
   second: () => Promise<unknown>;
   lock: string;
   requestedBy: MedusaProcess[];
 };
 
-const refundLockOf = (paymentId: string) => ({ lock: `payment-refund:${paymentId}` });
-
-// The gate of the first one opens once the second one has asked for the lock; a second one that never asks for it fails
-// the test here, because Medusa's own lock of the order can hide in the result that the lock of the plugin is missing
+// Fails if the second one never asks for the plugin's lock: the result can hide that, because Medusa locks the order too
 async function secondStartsWhileFirstWaitsForPayPal({ gate, second, lock, requestedBy }: Race) {
   await gate.reached();
   const requests = () => requestedBy.reduce((sum, medusa) => sum + medusa.requestsOfLock(lock), 0);
@@ -82,11 +79,8 @@ async function secondStartsWhileFirstWaitsForPayPal({ gate, second, lock, reques
   }
 }
 
-const callsTo = (paypal: PayPal, path: string) => paypal.calls.filter((call) => call.path === path).length;
-
 function refundMadeInPayPal(paypal: PayPal, id: string, value: string, status = 'COMPLETED') {
-  const { custom_id: _medusaMarker, ...recorded } = refundOf(status);
-  const refund = { ...recorded, id, amount: { currency_code: 'EUR', value } };
+  const refund = refundAt(id, value, status);
   paypal.routes[`GET /v2/payments/refunds/${id}`] = { body: refund };
   return refund;
 }
@@ -94,12 +88,6 @@ function refundMadeInPayPal(paypal: PayPal, id: string, value: string, status = 
 async function feedOf(container: MedusaContainer) {
   const entries = await container.resolve(Modules.NOTIFICATION).listNotifications({ channel: 'feed' });
   return entries.map(({ data }) => data?.['title']);
-}
-
-async function cancelOrders(container: MedusaContainer) {
-  const orders = container.resolve(Modules.ORDER);
-  const placed = await orders.listOrders({}, { select: ['id'] });
-  await orders.cancel(placed.map(({ id }) => id));
 }
 
 const openJobs = z
@@ -122,14 +110,14 @@ medusaIntegrationTestRunner({
     const api = apiOf(runnerApi);
     let store: Store;
     let headers: Record<string, string>;
-    let standIn: Awaited<ReturnType<typeof startPayPalStandIn>>;
+    let payPalProxy: Awaited<ReturnType<typeof startProxyToFakePayPal>>;
 
     beforeAll(async () => {
       store = await seedStore(getContainer());
       headers = await loginAsAdmin(api, getContainer());
-      standIn = await startPayPalStandIn();
+      payPalProxy = await startProxyToFakePayPal();
     });
-    afterAll(() => standIn.stop());
+    afterAll(() => payPalProxy.stop());
 
     describe.runIf(process.env['REDIS_URL']).each([
       ['Redis', { LOCKING_POSTGRES: 'false' }, ''],
@@ -141,7 +129,7 @@ medusaIntegrationTestRunner({
       const apiOfServer = (index: number) => apiAt(servers[index]?.origin ?? '', api);
 
       beforeAll(async () => {
-        const env = { DATABASE_URL: dbConfig.clientUrl + urlOptions, PAYPAL_STAND_IN: standIn.url, ...locking };
+        const env = { DATABASE_URL: dbConfig.clientUrl + urlOptions, PAYPAL_PROXY: payPalProxy.url, ...locking };
         const start = async (mode: 'server' | 'worker', started: MedusaProcess[]) => {
           started.push(await startMedusa(mode, env));
         };
@@ -166,11 +154,9 @@ medusaIntegrationTestRunner({
       }
 
       async function paidCart() {
-        const { paypal, cartId } = await approvedCart();
-        await completeCart(apiOfServer(0), store, cartId);
-        paypal.routes[`POST ${REFUND}`] = paypal.refundAnswerWithOwnId;
+        const { payment, ...order } = await capturedPayPalOrder(apiOfServer(0), store, getContainer());
         await everyEventHandled(getContainer());
-        return { paypal, cartId, paymentId: (await paymentOfCart(getContainer(), cartId)).id };
+        return { ...order, paymentId: payment.id };
       }
 
       const orderIdOf = z.object({ data: z.object({ order: z.object({ id: z.string() }).optional() }) });
@@ -211,7 +197,7 @@ medusaIntegrationTestRunner({
 
       it('captures once and places one order when both servers complete the cart', async () => {
         const { paypal, cartId } = await approvedCart();
-        const gate = gateAt(paypal, `POST ${CAPTURE}`);
+        const gate = answersHeldBackAt(paypal, `POST ${CAPTURE}`);
         const answers: (string | undefined)[] = [];
         const completeAt = async (server: number) => void answers.push(await complete(server, cartId));
 
@@ -226,7 +212,7 @@ medusaIntegrationTestRunner({
 
       it('captures once when the capture webhook reaches a worker while a server completes the cart', async () => {
         const { paypal, cartId } = await approvedCart();
-        const gate = gateAt(paypal, `POST ${CAPTURE}`);
+        const gate = answersHeldBackAt(paypal, `POST ${CAPTURE}`);
 
         const first = complete(0, cartId);
         const second = async () => {
@@ -242,7 +228,7 @@ medusaIntegrationTestRunner({
 
       it('captures once when a server completes the cart while a worker captures for the approval webhook', async () => {
         const { paypal, cartId } = await approvedCart();
-        const gate = gateAt(paypal, `POST ${CAPTURE}`);
+        const gate = answersHeldBackAt(paypal, `POST ${CAPTURE}`);
         const answers: (string | undefined)[] = [];
 
         await sendWebhook(webhookEvent('WH-APPROVED', 'CHECKOUT.ORDER.APPROVED', paypal.orderBody()));
@@ -255,7 +241,7 @@ medusaIntegrationTestRunner({
 
       it('refunds once when both servers get the same refund', async () => {
         const { paypal, cartId, paymentId } = await paidCart();
-        const gate = gateAt(paypal, `POST ${REFUND}`);
+        const gate = answersHeldBackAt(paypal, `POST ${REFUND}`);
         const body = { amount: 30, idempotency_key: 'same-refund' };
         const answers: number[] = [];
 
@@ -264,7 +250,7 @@ medusaIntegrationTestRunner({
         await secondStartsWhileFirstWaitsForPayPal({
           gate,
           second,
-          ...refundLockOf(paymentId),
+          lock: refundLockKeyOf(paymentId),
           requestedBy: servers,
         });
 
@@ -278,15 +264,14 @@ medusaIntegrationTestRunner({
         });
       });
 
-      // Medusa's refund workflow locks the order; the plugin's one for a canceled order does not, so there only the lock
-      // of the plugin is left
+      // Medusa locks no canceled order for a refund: there only the lock of the plugin is left
       it.each([
         ['an order', () => Promise.resolve()],
-        ['a canceled order', () => cancelOrders(getContainer())],
+        ['a canceled order', (orderId: string) => getContainer().resolve(Modules.ORDER).cancel(orderId)],
       ])('keeps both refund ids of PayPal when both servers refund a part of %s', async (_order, prepareOrder) => {
-        const { paypal, cartId, paymentId } = await paidCart();
-        await prepareOrder();
-        const gate = gateAt(paypal, `POST ${REFUND}`);
+        const { paypal, cartId, orderId, paymentId } = await paidCart();
+        await prepareOrder(orderId);
+        const gate = answersHeldBackAt(paypal, `POST ${REFUND}`);
         const answers: number[] = [];
 
         const first = refund(0, paymentId, { amount: 30 });
@@ -294,7 +279,7 @@ medusaIntegrationTestRunner({
         await secondStartsWhileFirstWaitsForPayPal({
           gate,
           second,
-          ...refundLockOf(paymentId),
+          lock: refundLockKeyOf(paymentId),
           requestedBy: servers,
         });
 
@@ -317,14 +302,14 @@ medusaIntegrationTestRunner({
           paypal.state.payments = { captures, refunds: [madeInPayPal, reply.body] };
           return reply;
         };
-        const gate = gateAt(paypal, `POST ${REFUND}`);
+        const gate = answersHeldBackAt(paypal, `POST ${REFUND}`);
 
         const first = refund(0, paymentId, { amount: 30 });
         const second = () => workers[0]?.run('reconcile') ?? Promise.resolve();
         await secondStartsWhileFirstWaitsForPayPal({
           gate,
           second,
-          ...refundLockOf(paymentId),
+          lock: refundLockKeyOf(paymentId),
           requestedBy: workers,
         });
 
@@ -342,7 +327,7 @@ medusaIntegrationTestRunner({
         const recorded = refundMadeInPayPal(paypal, 'R1', '2.00');
         const refunds = [recorded, refundMadeInPayPal(paypal, 'R2', '1.00', 'PENDING')];
         paypal.state.payments = { captures: [paypal.capture('PARTIALLY_REFUNDED')], refunds };
-        const gate = gateAt(paypal, `GET ${ORDER}`);
+        const gate = answersHeldBackAt(paypal, `GET ${ORDER}`);
         const [one, other] = workers;
 
         const first = one?.run('reconcile');

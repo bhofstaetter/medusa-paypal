@@ -15,13 +15,13 @@ import {
   fakePayPal,
   first,
   loggedFromNow,
-  runReconciliationJob,
   seedStore,
   startPayPalSession,
 } from './helpers';
 import { apiOf } from './http';
 import { advisoryLocksOf } from './lock-holders';
 import { locksAndRowChangesInOrder, orderWithOpenCollection, sessionOf } from './payment-link-order';
+import { runReconciliationJob } from './reconciliation-job.mts';
 
 const WRITTEN_AT = new Date('2026-01-02T03:04:05Z');
 const amountOf = (value: number) => ({ amount: value, raw_amount: { value: String(value), precision: 20 } });
@@ -121,7 +121,7 @@ medusaIntegrationTestRunner({
       expect(await advisoryLocksOf(container)).toEqual([]);
     });
 
-    it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (helpers.ts runReconciliationJob)', async () => {
+    it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (reconciliation-job.mts)', async () => {
       fakePayPal();
 
       await expect(runReconciliationJob(getContainer())).resolves.toBeUndefined();

@@ -7,6 +7,7 @@ import type { Call } from '../src/providers/paypal/_testing';
 import {
   PAYPAL_ORDER_ID,
   SIGNED_HEADERS,
+  callsTo,
   createCart,
   eventually,
   fakePayPal,
@@ -26,8 +27,6 @@ const RETRIED_WITHIN_MS = 90_000;
 
 const EVENT_ID = 'WH-RETRY';
 
-const callsTo = (paypal: ReturnType<typeof fakePayPal>, suffix: string) =>
-  paypal.calls.filter((call) => call.path.endsWith(suffix)).length;
 const verification = z.object({ webhook_event: z.object({ id: z.unknown() }).nullish() });
 const isOwnVerification = (call: Call) =>
   call.path.endsWith(VERIFY) &&
