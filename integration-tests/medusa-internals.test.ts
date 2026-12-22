@@ -1,11 +1,18 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, no-underscore-dangle -- reaches the private module container of the payment module */
-import type { IEventBusModuleService, ILockingProvider, MedusaContainer } from '@medusajs/framework/types';
+import { executeOnce } from '@bhofstaetter/medusa-paypal/paypal-checkout';
+import type {
+  IEventBusModuleService,
+  ILockingModule,
+  ILockingProvider,
+  MedusaContainer,
+} from '@medusajs/framework/types';
 import { ContainerRegistrationKeys, Modules, PaymentSessionStatus } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import lockingPostgres from '@medusajs/medusa/locking-postgres';
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { expect, it } from 'vitest';
 
+import { objectContaining } from '../src/providers/paypal/_testing';
 import { ANY_DATE } from './authorization-void-rows';
 import {
   PAYPAL_ORDER_ID,
@@ -119,6 +126,38 @@ medusaIntegrationTestRunner({
 
       expect(during).toEqual([expect.any(String)]);
       expect(await advisoryLocksOf(container)).toEqual([]);
+    });
+
+    it("the locking module hands out its default provider, and the plugin's lock on Medusa's Postgres provider is the one its execute takes (postgres-lock.ts)", async () => {
+      const container = getContainer();
+      const { baseRepository_ } = container.resolve(Modules.PAYMENT) as unknown as {
+        baseRepository_: { getFreshManager: () => unknown };
+      };
+      const [PostgresLocking] = lockingPostgres.services as (new (dependencies: object) => ILockingProvider)[];
+      const provider = PostgresLocking && new PostgresLocking({ manager: baseRepository_.getFreshManager() });
+      const locking = container.resolve<ILockingModule>(Modules.LOCKING);
+      const { providerService_, defaultProviderId } = locking as unknown as {
+        providerService_: { retrieveProviderRegistration: (id: string) => ILockingProvider };
+        defaultProviderId: string;
+      };
+      const onPostgres: Pick<ILockingModule, 'execute'> & Record<'providerService_', object> = {
+        execute: (keys, job, args) => locking.execute(keys, job, args),
+        providerService_: { retrieveProviderRegistration: () => provider },
+      };
+
+      const whileMedusaHolds = await provider?.execute('w4_key', () =>
+        executeOnce(onPostgres, 'w4_key', () => Promise.resolve('ran'), { timeout: 0 }),
+      );
+
+      expect({
+        default: typeof providerService_.retrieveProviderRegistration(defaultProviderId).execute,
+        whileMedusaHolds,
+        afterwards: await executeOnce(onPostgres, 'w4_key', () => advisoryLocksOf(container), { timeout: 0 }),
+      }).toEqual({
+        default: 'function',
+        whileMedusaHolds: { busy: objectContaining({ message: 'Another process holds the lock.' }) },
+        afterwards: { result: [expect.any(String)] },
+      });
     });
 
     it('registers a scheduled job as the workflow job-<config.name>, which the workflow engine runs (helpers.ts runReconciliationJob)', async () => {
