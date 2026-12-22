@@ -180,14 +180,13 @@ switch for the integration tests) and has no `projectConfig`, so copy its parts,
 
 Rules for the entry:
 
-- Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another
-  id, every cart change, payment-link check and reconciliation run fails with
-  `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal) …`. Without `id`, the plugin does not
-  find the entry: the PayPal checks of a cart and the reconciliation do not run, and payment links and the PayPal status
-  page fail.
+- Do not change `id: 'paypal'`. It produces the provider ID `pp_paypal_paypal`, part of the webhook URL. With another id
+  or without one, the backend does not start:
+  `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found …`. Providers of other plugins
+  may have any `id` or none.
 - Middlewares, payment links and reconciliation take `client_id`, `client_secret`, `environment` and `webhook_id` from
-  this provider entry (found by `id: 'paypal'` or by `resolve: '@bhofstaetter/medusa-paypal/providers/paypal'`); they do
-  not read the environment.
+  this provider entry, also when `resolve` is a path to the provider instead of
+  `@bhofstaetter/medusa-paypal/providers/paypal`; they do not read the environment.
 - `flagOf` (from `@bhofstaetter/medusa-paypal/env-flag`) turns an empty, `true` or `false` variable into `undefined` or
   a boolean and stops the start on any other value with `<name> must be empty, "true" or "false", got "<value>"`, which
   names the variable, not the option.

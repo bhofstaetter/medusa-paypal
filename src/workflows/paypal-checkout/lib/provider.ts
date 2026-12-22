@@ -1,18 +1,14 @@
 import type { ConfigModule, MedusaContainer } from '@medusajs/framework/types';
-import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils';
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 
 import { PayPalClient } from '../../../providers/paypal/client';
 import type { PayPalOptions } from '../../../providers/paypal/client';
+import { payPalEntryOf } from '../../../providers/paypal/registration';
+import { isRecord } from '../../../shared/record';
 
 export const PAYPAL_PROVIDER_ID = 'pp_paypal_paypal';
 
-const PROVIDER_RESOLVE = '@bhofstaetter/medusa-paypal/providers/paypal';
-const PROVIDER_CONFIG_ID = 'paypal';
-
-const PaymentModuleConfig = z.object({
-  options: z.object({ providers: z.array(z.looseObject({ resolve: z.unknown(), id: z.unknown().optional() })) }),
-});
 // Medusa has checked these options with validateOptions of the provider before the plugin runs
 const ProviderOptions = z.object({
   client_id: z.string(),
@@ -27,20 +23,8 @@ type Limits = ConstructorParameters<typeof PayPalClient>[3];
 const clients = new WeakMap<ConfigModule, Map<Limits, PayPalClient>>();
 
 function providerEntryOf(config: ConfigModule) {
-  const payment = PaymentModuleConfig.safeParse(config.modules?.[Modules.PAYMENT]);
-  const entry = payment.data?.options.providers.find(
-    (candidate) => 'id' in candidate && (candidate.resolve === PROVIDER_RESOLVE || candidate.id === PROVIDER_CONFIG_ID),
-  );
-  if (!entry) {
-    return undefined;
-  }
-  if (entry.id !== PROVIDER_CONFIG_ID) {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      `Register the PayPal provider with id "${PROVIDER_CONFIG_ID}" (provider ID ${PAYPAL_PROVIDER_ID}); found id "${String(entry.id)}"`,
-    );
-  }
-  return entry;
+  const payment = config.modules?.[Modules.PAYMENT];
+  return isRecord(payment) ? payPalEntryOf(payment['options']) : undefined;
 }
 
 export function payPalWebhookIdOf(container: Pick<MedusaContainer, 'resolve'>): string | undefined {

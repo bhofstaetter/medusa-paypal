@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys } from '@medusajs/framework/utils';
 import { z } from '@medusajs/framework/zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PayPalProviderService } from '../../../providers/paypal/_testing';
 import { PayPalClient } from '../../../providers/paypal/client';
 import { configModuleOf, providerEntryOf } from '../_testing';
 import { payPalClientOf, payPalSettingsOf, payPalWebhookIdOf } from '../index';
@@ -12,6 +13,12 @@ const containerOf = (configModule: unknown) =>
   ({
     resolve: (key: string) => (key === ContainerRegistrationKeys.CONFIG_MODULE ? configModule : undefined),
   }) as MedusaContainer;
+
+const FOREIGN_ENTRY = {
+  resolve: './src/modules/stripe-like',
+  id: 'paypal',
+  options: { client_id: 'foreign', client_secret: 'foreign', webhook_id: 'foreign' },
+};
 
 function stubPayPal() {
   const requests: { url: string; authorization: string | null }[] = [];
@@ -75,21 +82,23 @@ describe('payPalClientOf', () => {
   });
 
   it.each([
-    ['another id', { id: 'shop' }, 'shop'],
-    ['an empty id', { id: '' }, ''],
-    ['an undefined id', { id: undefined }, 'undefined'],
-  ])('refuses a PayPal provider registered with %s', (_name, entry, foundId) => {
+    ['another id', { id: 'shop' }, 'found id "shop"'],
+    ['an empty id', { id: '' }, 'found id ""'],
+    ['an undefined id', { id: undefined }, 'found no id'],
+  ])('refuses a PayPal provider registered with %s', (_name, entry, found) => {
     const container = containerOf(configModuleOf(providerEntryOf({}, entry)));
 
     expect(() => payPalClientOf(container)).toThrow(
-      `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found id "${foundId}"`,
+      `Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); ${found}`,
     );
   });
 
-  it('finds no PayPal for a PayPal provider registered without id, so the checkout of such a shop keeps working', () => {
+  it('refuses a PayPal provider registered without id', () => {
     const { id: _id, ...entry } = providerEntryOf();
 
-    expect(payPalClientOf(containerOf(configModuleOf(entry)))).toBeUndefined();
+    expect(() => payPalClientOf(containerOf(configModuleOf(entry)))).toThrow(
+      'Register the PayPal provider with id "paypal" (provider ID pp_paypal_paypal); found no id',
+    );
   });
 
   it('finds PayPal next to a payment provider without id', () => {
@@ -104,8 +113,24 @@ describe('payPalClientOf', () => {
       {},
       { resolve: './node_modules/@bhofstaetter/medusa-paypal/.medusa/server/src/providers/paypal' },
     );
+    PayPalProviderService.validateOptions(entry.options);
 
     expect(payPalClientOf(containerOf(configModuleOf(entry)))).toBeDefined();
+  });
+
+  it('finds no PayPal for a provider of another plugin with id paypal', () => {
+    expect(payPalClientOf(containerOf(configModuleOf(FOREIGN_ENTRY)))).toBeUndefined();
+  });
+
+  it.each([
+    ['its package name', {}],
+    ['a path', { resolve: './src/modules/paypal' }],
+  ])('takes the own entry, resolved by %s, behind a provider of another plugin with id paypal', (_name, resolve) => {
+    const entry = providerEntryOf({ client_id: 'own', webhook_id: 'own-wh' }, resolve);
+    PayPalProviderService.validateOptions(entry.options);
+    const container = containerOf(configModuleOf(FOREIGN_ENTRY, entry));
+
+    expect([payPalWebhookIdOf(container), payPalSettingsOf(container)?.['client_id']]).toEqual(['own-wh', 'own']);
   });
 });
 

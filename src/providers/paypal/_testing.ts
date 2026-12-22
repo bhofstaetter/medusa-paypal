@@ -18,6 +18,7 @@ import type { PayPalEnvironment } from './lib/types';
 import { reconcileRequestOf, requiresManualAction, webhookActionResultOf } from './lib/webhook';
 import type { WebhookEvent } from './lib/webhook';
 
+export { PayPalProviderService } from './lib/service';
 export { specViolations } from './__tests__/paypal-spec';
 export {
   breakdownOf,

@@ -20,6 +20,10 @@ For everyone who updates the plugin: what changed in each version and what to do
 - Rolling deploy: an old (0.3) and a new instance lock a payment collection under different keys (0.3: the collection
   id; now the cart id, or `paypal:payment-collection:<id>` without cart), so while both run, their payment link requests
   for the same collection do not exclude each other.
+- If your PayPal provider entry has no `id` or another one than `paypal`, the backend no longer starts and names the
+  cause. Set `id: 'paypal'`, enable `pp_paypal_paypal` in your regions and set the [webhook URL](setup.md#webhook).
+  Settle open payments first: Medusa finds no provider for payments under the old provider ID any more
+  ([Rules for the entry](setup.md#medusa-configts)).
 - Install `@paypal/react-paypal-js` 11 in the storefront: `pnpm add @paypal/react-paypal-js@^11.0.0`. Version 10 no
   longer works with `PayPalPayment`, which now imports PayPal's JS SDK v5 components from
   `@paypal/react-paypal-js/sdk-v5`. If your own storefront code imports `PayPalScriptProvider` or `PayPalButtons` from
@@ -78,6 +82,9 @@ For everyone who updates the plugin: what changed in each version and what to do
 
 ### Fixed
 
+- A provider of another plugin without `id`, or with `id: 'paypal'`, in `medusa-config.ts` no longer keeps the plugin
+  from finding its own entry; before, reconciliation, the status page and the check of a cart with a paid session
+  stopped working, or used the options of the other provider.
 - The payment link routes answer 409 `payment_link_busy` while another request holds the payment link, with Medusa's
   in-memory locking as well; before, only Redis locking gave 409 and the in-memory one a 500
   ([Payment link page](storefront.md#payment-link-page)).

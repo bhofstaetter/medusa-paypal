@@ -57,6 +57,7 @@ import { PayPalApiError, PayPalClient, isRetryable, pathId } from './paypal-clie
 import { reauthorize } from './reauthorize';
 import { confirmExternalRefund, createRefund } from './refund-requests';
 import { bookedRefundValuesOf, recordedRefundIdOf, refundIdsOf } from './refunds';
+import { rememberStartedOptions } from './registration';
 import { releaseAuthorization } from './release-authorization';
 import {
   AuthorizableOrder,
@@ -121,6 +122,7 @@ export class PayPalProviderService extends AbstractPaymentProvider<Options> {
 
   static override validateOptions(options: Record<string, unknown>): void {
     validatePayPalOptions(options);
+    rememberStartedOptions(options);
   }
 
   constructor(container: InjectedDependencies, options: Options) {
