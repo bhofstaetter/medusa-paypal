@@ -100,3 +100,9 @@ jobs:
         env:
           DB_PASSWORD: postgres
           REDIS_URL: redis://localhost:6379
+      # Two servers and two workers as separate processes against one Postgres and one Redis; the file itself runs them with
+      # Medusa's Redis locking provider and with its Postgres one
+      - run: pnpm exec vitest run --config integration-tests/vitest.config.mts processes
+        env:
+          DB_PASSWORD: postgres
+          REDIS_URL: redis://localhost:6379
