@@ -9,6 +9,7 @@ import { PayPalClient } from '../../lib/paypal-client';
 import { PayPalProviderService } from '../../lib/service';
 import { PayPalOrder } from '../../lib/types';
 import { approveAsBuyer } from './approve';
+import { approveAsGuest } from './approve-guest';
 import { requiredEnv } from './required-env';
 import { Sanitizer } from './sanitize';
 import type { Exchange } from './sanitize';
@@ -65,6 +66,7 @@ export type Scenario = {
   // Requests that do not belong into the recording, e.g. searching the webhook event list
   quietly: <T>(fn: () => Promise<T>) => Promise<T>;
   approve: (orderId: string, fundingSourceSelector?: string) => Promise<void>;
+  approveAsGuest: (orderId: string) => Promise<void>;
   alias: (real: string, placeholder: string) => void;
 };
 
@@ -165,6 +167,7 @@ function scenarioOf(
       await approveAsBuyer(orderId, isApproved, fundingSourceSelector);
       await poll(async () => ((await isApproved()) ? true : undefined), 30_000);
     },
+    approveAsGuest: (orderId) => approveAsGuest(orderId, approvedOrderCheck(scenario, orderId)),
     alias: (real, placeholder) => {
       aliases[real] = placeholder;
     },

@@ -100,13 +100,14 @@ pnpm fixtures:record capture-order    # scenario files whose name contains "capt
 ```
 
 Each scenario (`src/providers/paypal/__tests__/recorder/*.record.ts`) runs the plugin's own client and provider against
-the sandbox, approves orders as the buyer in a headless browser and rewrites its recording. Ids, people and accounts are
-replaced by fixed placeholders and most times are moved to a fixed date, so `git diff` of the recordings afterwards
-shows only what PayPal changed; a test that fails then points to a change of PayPal's API. The buyer's login is kept in
-`~/.cache/medusa-paypal-recorder/buyer-state.json` (`PAYPAL_BUYER_STATE`); the sandbox locks the buyer's login after too
-many attempts ("maximum number of attempts reached"), so each scenario submits the password at most once. Webhook events
-come from the app's event list (`GET /v1/notifications/webhooks-events`), events the sandbox cannot cause from PayPal's
-simulator. PayPal posts the events the scenarios cause to every webhook URL of the app
+the sandbox, approves orders as the buyer (`guest-card`: as a guest with a random test card) in a headless browser and
+rewrites its recording. Ids, people and accounts are replaced by fixed placeholders and most times are moved to a fixed
+date, so `git diff` of the recordings afterwards shows only what PayPal changed; a test that fails then points to a
+change of PayPal's API. The buyer's login is kept in `~/.cache/medusa-paypal-recorder/buyer-state.json`
+(`PAYPAL_BUYER_STATE`); the sandbox locks the buyer's login after too many attempts ("maximum number of attempts
+reached"), so each scenario submits the password at most once. Webhook events come from the app's event list
+(`GET /v1/notifications/webhooks-events`), events the sandbox cannot cause from PayPal's simulator. PayPal posts the
+events the scenarios cause to every webhook URL of the app
 ([PayPal docs](https://developer.paypal.com/api/rest/webhooks/)); use an app whose webhooks no running shop depends on.
 
 Opening a dispute through the API needs the scope `DISPUTE_CREATE`, which only PayPal can enable
