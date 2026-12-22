@@ -75,7 +75,7 @@
     "lint:typed": "eslint --max-warnings 0 src examples integration-tests",
     "lint:boundaries": "depcruise .",
     "lint:names": "node .guardrails/check-export-names.mjs",
-    "lint:interface": "depcruise . --output-type json | node .guardrails/check-module-interface.mjs",
+    "lint:interface": "depcruise . --output-type json --output-to node_modules/.depgraph.json && node .guardrails/check-module-interface.mjs < node_modules/.depgraph.json",
     "lint:comments": "node .guardrails/check-comments.mjs",
     "lint:tokens": "node .guardrails/check-file-tokens.mjs --all",
     "lint:unused": "knip && knip --production",
